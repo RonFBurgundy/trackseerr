@@ -12,8 +12,11 @@ import { ConfirmDangerButton, SearchBar, StatusChip, TapeDeckButton, type Overfl
 import { ExcludeConfirm } from '@/components/library/ExcludeConfirm';
 import { ItemHistoryModal } from '@/components/library/ItemHistoryModal';
 import { LibraryLink } from '@/components/activity/LibraryLink';
+import { AlbumOverlay } from '@/components/library';
 import { ManualImportModal } from '@/components/manualImport';
 import { ManualSearchModal } from '@/components/manualSearch';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
+import type { Navigate } from '@/hooks/useAppRoute';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import type { ManualImportScope } from '@/types/manualImport';
 import {
@@ -29,6 +32,10 @@ import {
 export interface WantedPanelProps {
   list: WantedListName;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  /** Album modal tools (report keys, track monitoring) and jumps out of the list. */
+  issuesHook: UseIssuesReturn;
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  onNavigate: Navigate;
 }
 
 /** Missing rows have no quality fields; cutoff rows carry both. */
@@ -65,11 +72,18 @@ export function wantedReason(r: Pick<WantedRecord, 'wanted_via' | 'wanted_by' | 
 }
 
 /** Missing / Cutoff Unmet list. Cutoff rows carry current and cutoff quality (absent on missing rows). */
-export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToast }) => {
+export const WantedPanel: React.FC<WantedPanelProps> = ({
+  list: listName,
+  onToast,
+  issuesHook,
+  onToggleTrackMonitored,
+  onNavigate,
+}) => {
   const isCutoff = listName === 'cutoff';
   const [sortKey, setSortKey] = useState<string>('artist');
   const [sortDir, setSortDir] = useState<ListSortDir>('asc');
   const [busy, setBusy] = useState<boolean>(false);
+  const [openAlbumId, setOpenAlbumId] = useState<string | null>(null);
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const [excludeTarget, setExcludeTarget] = useState<{
@@ -149,7 +163,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
         mobile: 'sub',
         render: (r) => (
           <>
-            <LibraryLink kind="album" id={r.album_id} label={r.album} />
+            <LibraryLink kind="album" id={r.album_id} label={r.album} onOpenAlbum={setOpenAlbumId} />
             {r.collecting && (
               <StatusChip tone="collecting" className="ml-2 align-middle">
                 Getting it myself
@@ -159,10 +173,10 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
         ),
       },
       { key: 'title', label: 'Title', sortable: true, width: 'minmax(0,1.2fr)', mobile: 'sub', render: (r) => (r.item_type === 'album' ? '-' : orDash(r.title)) },
-      { key: 'release_date', label: 'Release date', sortable: true, width: '120px', mobile: 'meta', render: (r) => formatCalendarDate(r.release_date) },
+      { key: 'release_date', label: 'Release date', sortable: true, width: '120px', mobile: 'meta', cardLabel: 'Released', render: (r) => formatCalendarDate(r.release_date) },
       // Lidarr has no sort key for last search time or added time, so these columns stay plain in lidarr mode.
-      { key: 'last_searched_at', label: 'Last searched', sortable: !lidarrMode, width: '150px', mobile: 'meta', render: (r) => formatDateTime(r.last_searched_at) },
-      { key: 'added_at', label: 'Added', sortable: !lidarrMode, width: '150px', mobile: 'meta', render: (r) => formatDateTime(r.added_at) },
+      { key: 'last_searched_at', label: 'Last searched', sortable: !lidarrMode, width: '150px', mobile: 'meta', cardLabel: 'Searched', render: (r) => formatDateTime(r.last_searched_at) },
+      { key: 'added_at', label: 'Added', sortable: !lidarrMode, width: '150px', mobile: 'meta', cardLabel: 'Added', render: (r) => formatDateTime(r.added_at) },
     ];
     if (!lidarrMode) {
       cols.push({
@@ -358,6 +372,19 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
         onToast={onToast}
         onGrabbed={() => void list.refresh()}
         onRejected={() => void list.refresh()}
+      />
+      <AlbumOverlay
+        albumId={openAlbumId}
+        isAdmin
+        issuesHook={issuesHook}
+        onToggleTrackMonitored={onToggleTrackMonitored}
+        onToast={onToast}
+        onNavigate={onNavigate}
+        onClose={() => {
+          setOpenAlbumId(null);
+          void list.refresh();
+        }}
+        onChanged={() => void list.refresh()}
       />
       <ManualImportModal
         scope={importScope}

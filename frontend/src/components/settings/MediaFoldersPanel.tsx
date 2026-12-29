@@ -7,6 +7,7 @@ import { updateMediaManagementSettings } from '@/services/settingsService';
 import { NamingFormatsEditor } from '@/components/naming/NamingFormatsEditor';
 import { ApiError } from '@/services/apiClient';
 import { RecycleBinSection } from './RecycleBinSection';
+import { TagOptionsSection } from './TagOptionsSection';
 import { AdvancedSetting } from './AdvancedSetting';
 import { SettingHelp } from './SettingHelp';
 import { inputClass, labelClass } from './formClasses';
@@ -384,6 +385,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                 />
               </div>
             </div>
+            <TagOptionsSection settings={settings} onChange={onChange} showAdvanced={showAdvanced} />
           </div>
         </div>
 

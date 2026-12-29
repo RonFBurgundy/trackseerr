@@ -68,8 +68,8 @@ def seeded_db(test_db):
         {"id": "ar-01", "name": "Artist One", "genres": "Post-Rock, shoegaze", "country": "GB", "monitored": True}
     )
     test_db.conn.execute(
-        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, popularity = ? WHERE id = ?",
-        ("group", 4, 1982, 500, "ar-01"),
+        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, fame = ? WHERE id = ?",
+        ("group", 4, 1982, 50, "ar-01"),
     )
     # Album 1A: 1985, Ambient, album
     test_db.upsert_library_album(
@@ -89,8 +89,8 @@ def seeded_db(test_db):
         {"id": "ar-02", "name": "Artist Two", "genres": "rock", "country": "US", "monitored": True}
     )
     test_db.conn.execute(
-        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, popularity = ? WHERE id = ?",
-        ("person", 1, 1975, 1200, "ar-02"),
+        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, fame = ? WHERE id = ?",
+        ("person", 1, 1975, 90, "ar-02"),
     )
     # Album 2A: 1978, Classic Rock, album
     test_db.upsert_library_album(
@@ -104,8 +104,8 @@ def seeded_db(test_db):
         {"id": "ar-03", "name": "Artist Three", "genres": "electronic, ambient", "country": "DE", "monitored": True}
     )
     test_db.conn.execute(
-        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, popularity = ? WHERE id = ?",
-        ("group", 2, 1992, 300, "ar-03"),
+        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, fame = ? WHERE id = ?",
+        ("group", 2, 1992, 30, "ar-03"),
     )
     # Album 3A: 1998, jazz, album (matches tracks via album genre jazz)
     test_db.upsert_library_album(
@@ -119,8 +119,8 @@ def seeded_db(test_db):
         {"id": "ar-04", "name": "Artist Four", "genres": "Jazz, Blues", "country": "GB", "monitored": True}
     )
     test_db.conn.execute(
-        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, popularity = ? WHERE id = ?",
-        ("group", 5, 1968, 800, "ar-04"),
+        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, fame = ? WHERE id = ?",
+        ("group", 5, 1968, 80, "ar-04"),
     )
     # Album 4A: 1970, Blues, album
     test_db.upsert_library_album(
@@ -134,7 +134,7 @@ def seeded_db(test_db):
         {"id": "ar-05", "name": "Artist Five", "genres": None, "country": "FR", "monitored": True}
     )
     test_db.conn.execute(
-        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = NULL, popularity = NULL WHERE id = ?",
+        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = NULL, fame = NULL WHERE id = ?",
         ("person", 1, "ar-05"),
     )
     # Album 5A: 2005, single
@@ -149,8 +149,8 @@ def seeded_db(test_db):
         {"id": "ar-06", "name": "Artist Six", "genres": "Metal", "country": "GB", "monitored": True}
     )
     test_db.conn.execute(
-        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, popularity = ? WHERE id = ?",
-        ("group", 4, 2001, 100, "ar-06"),
+        "UPDATE library_artists SET artist_type = ?, member_count = ?, begin_year = ?, fame = ? WHERE id = ?",
+        ("group", 4, 2001, 10, "ar-06"),
     )
     # Album 6A: 2003, Metal, album
     test_db.upsert_library_album(
@@ -250,7 +250,7 @@ def test_formed_and_popularity_ranges_ignore_nulls(api, admin_h, seeded_db):
     assert ids1 == {"ar-01", "ar-03", "ar-06"}
 
     # Popularity min ignores NULL popularity
-    res2 = api.get("/api/library/artists/paged", headers=admin_h, params={"popularity_min": 100})
+    res2 = api.get("/api/library/artists/paged", headers=admin_h, params={"popularity_min": 10})
     assert res2.status_code == 200
     ids2 = {r["id"] for r in res2.json()["records"]}
     assert "ar-05" not in ids2
@@ -290,7 +290,7 @@ def test_new_sorts(api, admin_h, seeded_db):
     )
     assert res_pop.status_code == 200
     pop_ids = [r["id"] for r in res_pop.json()["records"]]
-    # 1200 (ar-02), 800 (ar-04), 500 (ar-01), 300 (ar-03), 100 (ar-06), 0/null (ar-05)
+    # fame 90 (ar-02), 80 (ar-04), 50 (ar-01), 30 (ar-03), 10 (ar-06), 0/null (ar-05)
     assert pop_ids[:2] == ["ar-02", "ar-04"]
 
     # Year sort on tracks
@@ -370,7 +370,7 @@ def test_facets_endpoint(api, admin_h, users, seeded_db, test_config):
     assert data["formed_min"] == 1968
     assert data["formed_max"] == 2001
     assert data["members_max"] == 5
-    assert data["popularity_max"] == 1200
+    assert data["popularity_max"] == 90
 
     # Non-admin -> 403
     alice_h = _headers(users["alice"], seeded_db, test_config)
@@ -411,8 +411,8 @@ def test_facet_filter_dict_roundtrip():
         members_max=6,
         formed_from=1975,
         formed_to=1985,
-        popularity_min=100,
-        popularity_max=5000,
+        popularity_min=10,
+        popularity_max=100,
         tag_ids=(1, 2, 3),
     )
     d = f.to_dict()

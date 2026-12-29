@@ -35,12 +35,14 @@ from trackseerr.api.schemas.discovery import (
     ForMeFeed,
     ForMeRowPage,
 )
+from trackseerr.api.routes.account import account_user_or_acting_key
 from trackseerr.artist_links import extract_mbid, normalize_artist_name
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
-from trackseerr.api.routes.library._shared import _versioned_art_url
+from trackseerr.api.routes.library._shared import album_cover_url
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
 from trackseerr.clients.core_client import CoreClient
 from trackseerr.clients.discovery import DiscoveryClient, DiscoveryUpstreamError
+from trackseerr.clients.mbid_enricher import interactive_mb
 from trackseerr.clients.plex import PlexClient
 from trackseerr.media_servers import as_media_server
 from trackseerr.config import Config
@@ -702,7 +704,9 @@ def get_trending(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves trending music tracks and albums annotated with library & request status."""
-    raw_items = discovery.get_trending(limit=limit)
+    from trackseerr import chart_personal
+
+    raw_items = chart_personal.shape_chart(db, discovery, "trending", discovery.get_trending(limit=limit), personal=False, limit=limit)
     annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=_user)
     return {"items": annotated, "count": len(annotated)}
 
@@ -717,7 +721,12 @@ def get_new_releases(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves latest album releases annotated with library & request status."""
-    raw_items = discovery.get_new_releases(limit=limit)
+    from trackseerr import chart_personal
+
+    raw_items = chart_personal.shape_chart(
+        db, discovery, "new_releases", discovery.get_new_releases(limit=limit), personal=False,
+        limit=limit,
+    )
     annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=_user)
     return {"items": annotated, "count": len(annotated)}
 
@@ -770,8 +779,15 @@ def _build_chart_row(
     if not isinstance(raw_items, list) or not raw_items:
         logger.warning("Skipping chart row %s because upstream returned no items", key)
         return None
-    total = len(raw_items)
-    window = raw_items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else raw_items
+    from trackseerr import chart_personal
+
+    raw_items = chart_personal.shape_chart(db, discovery, key, raw_items, str(user["id"]))
+    if key == "trending" and str(raw_items[0].get("id") or "").startswith("musicbrainz:"):
+        title = "Top on ListenBrainz"
+    kept = _filter_chart_rows(db, user, [{"key": key, "title": title, "kind": kind, "items": raw_items}])
+    items = list(kept[0]["items"]) if kept else []
+    total = len(items)
+    window = items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else items
     annotated = _annotate_chart_items(window, db, plex_client, config, user, context=context)
     if window and not annotated:
         logger.warning("Skipping chart row %s because no items remained after annotation", key)
@@ -889,12 +905,14 @@ def _lb_chart_rows(
     slice_limit: Optional[int] = 10,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Return annotated ListenBrainz chart rows and whether a background build is warming."""
-    from trackseerr import discover_charts
+    from trackseerr import chart_personal, discover_charts
 
     raw_rows, warming = discover_charts.get_rows(discovery)
     annotated_rows: list[dict[str, Any]] = []
     for raw_row in raw_rows:
-        raw_items = list(raw_row.get("items") or [])
+        raw_items = chart_personal.shape_chart(
+            db, discovery, raw_row["key"], list(raw_row.get("items") or []), str(user["id"])
+        )
         if not raw_items:
             continue
         window = raw_items[:slice_limit] if slice_limit is not None else raw_items
@@ -912,6 +930,33 @@ def _lb_chart_rows(
     return annotated_rows, warming
 
 
+def _apple_chart_rows(
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+    context: Optional[AnnotationContext],
+    *,
+    only_key: Optional[str] = None,
+    slice_offset: int = 0,
+    slice_limit: Optional[int] = 10,
+) -> list[dict[str, Any]]:
+    """Annotated What's hot rows (Apple Music charts for the user's country) in Apple's own order."""
+    from trackseerr import apple_charts
+
+    out: list[dict[str, Any]] = []
+    for raw in apple_charts.rows_for_user(db, str(user["id"])):
+        if only_key is not None and raw["key"] != only_key:
+            continue
+        kept = _filter_chart_rows(db, user, [raw])
+        items = list(kept[0]["items"]) if kept else []
+        window = items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else items
+        annotated = _annotate_chart_items(window, db, plex_client, config, user, context=context)
+        if annotated:
+            out.append({**raw, "items": annotated, "total": len(items)})
+    return out
+
+
 def _for_me_setup(db: Database, user: dict[str, Any]) -> dict[str, bool]:
     """Which taste inputs the user has set up (cheap reads), so the UI can point at the missing ones."""
     from datetime import timedelta
@@ -926,6 +971,17 @@ def _for_me_setup(db: Database, user: dict[str, Any]) -> dict[str, bool]:
         "has_listens": bool(db.top_artists(user_id, since_iso, limit=1)),
         "listenbrainz_connected": bool(scrobble_cfg.get("listenbrainz_token")),
     }
+
+
+def _profile_source(db: Database, user: dict[str, Any]) -> str:
+    """``library`` when this user's taste profile stands on the shared library rather than their own listening."""
+    from trackseerr import taste_profile
+
+    try:
+        return taste_profile.profile_source(db, str(user["id"]))
+    except sqlite3.Error as exc:
+        logger.warning("Could not tell where user %s's taste profile comes from: %s", user.get("id"), exc)
+        return "personal"
 
 
 def _build_for_me_feed(
@@ -959,6 +1015,9 @@ def _build_for_me_feed(
 
     chart_rows = _chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
+    chart_rows, lb_rows = _filter_chart_rows(db, user, chart_rows), _filter_chart_rows(db, user, lb_rows)
+    for hot_row in _apple_chart_rows(db, plex_client, config, user, ctx, slice_limit=10):
+        rows.append(_shape_chart_row(hot_row))
     trending_rows = [r for r in chart_rows if r["key"] == "trending"]
     other_chart_rows = [r for r in chart_rows if r["key"] != "trending"]
     for chart_row in trending_rows + lb_rows + other_chart_rows:
@@ -976,7 +1035,15 @@ def _build_for_me_feed(
         "built_at": snap.get("built_at"),
         "stale": bool(snap.get("stale", False)) or lb_warming,
         "setup": _for_me_setup(db, user),
+        "profile_source": _profile_source(db, user),
     }
+
+
+def _filter_chart_rows(db: Database, user: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Applies the user's hidden artists/genres to chart rows, without network lookups."""
+    from trackseerr.discovery_feedback import filter_rows, load_feedback
+
+    return filter_rows(db, load_feedback(db, str(user["id"])), rows, library_only=True)
 
 
 @router.get("/for-me", response_model=ForMeFeed, response_model_exclude_unset=True)
@@ -986,14 +1053,14 @@ def get_for_me(
     db: Database = Depends(get_db),
     plex_client: Optional[Any] = Depends(get_media_client),
     config: Config = Depends(get_config),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Returns the personalized For Me discovery feed for the signed-in user."""
     from trackseerr import for_me
 
-    snap = for_me.get_or_build(db, config, discovery, user)
-    if snap.get("stale"):
-        background_tasks.add_task(for_me.get_or_build, db, config, discovery, user, force=True)
+    snap = for_me.get_or_build(db, config, discovery, user, blocking=False)
+    if snap.get("stale") and snap.get("built_at"):
+        for_me._start_background_build(db, config, discovery, user, force=True)
     return _build_for_me_feed(snap, discovery, db, plex_client, config, user)
 
 
@@ -1006,7 +1073,7 @@ def get_for_me_row(
     db: Database = Depends(get_db),
     plex_client: Optional[Any] = Depends(get_media_client),
     config: Config = Depends(get_config),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Returns a paginated slice of a single For Me discovery row."""
     from trackseerr import for_me
@@ -1027,15 +1094,26 @@ def get_for_me_row(
         )
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        page_items = row["items"]
+        kept = _filter_chart_rows(db, user, [row])
+        page_items = kept[0]["items"] if kept else []
         total = row.get("total", len(page_items))
+    elif key in ("hot", "hot_songs"):
+        hot = _apple_chart_rows(db, plex_client, config, user, ctx, only_key=key, slice_offset=offset, slice_limit=limit)
+        if not hot:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
+        row = hot[0]
+        page_items, total = row["items"], row["total"]
     elif key.startswith("lb_"):
-        from trackseerr import discover_charts
+        from trackseerr import chart_personal, discover_charts
 
         row = discover_charts.get_row(discovery, key)
         if row is None or not row.get("items"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        raw_items = list(row["items"])
+        shaped_items = chart_personal.shape_chart(
+            db, discovery, key, list(row["items"]), str(user["id"])
+        )
+        filtered = _filter_chart_rows(db, user, [{**row, "items": shaped_items}])
+        raw_items = list(filtered[0]["items"]) if filtered else []
         total = len(raw_items)
         page_items = _annotate_chart_items(
             raw_items[offset : offset + limit], db, plex_client, config, user, context=ctx
@@ -1044,7 +1122,7 @@ def get_for_me_row(
         if key == "now":
             row = for_me.build_now_row(db, discovery, user, config=config)
         else:
-            snap = for_me.get_or_build(db, config, discovery, user)
+            snap = for_me.get_or_build(db, config, discovery, user, blocking=False)
             row = next((r for r in (snap.get("rows") or []) if r.get("key") == key), None)
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
@@ -1069,7 +1147,7 @@ def refresh_for_me(
     db: Database = Depends(get_db),
     plex_client: Optional[Any] = Depends(get_media_client),
     config: Config = Depends(get_config),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Forces a fresh rebuild of the personalized For Me discovery feed."""
     from trackseerr import for_me
@@ -1081,7 +1159,7 @@ def refresh_for_me(
 @router.get("/for-me/layout", response_model=DiscoverLayout)
 def get_for_me_layout(
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Returns the signed-in user's Discover row order and visibility preferences."""
     return {"rows": discover_layout.get_layout(db, user["id"])}
@@ -1091,7 +1169,7 @@ def get_for_me_layout(
 def update_for_me_layout(
     body: DiscoverLayoutUpdate,
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Replaces the signed-in user's Discover row order and visibility preferences."""
     uid = actor_id(user)
@@ -1168,7 +1246,7 @@ def _library_album_detail(
     cover_url = (
         album.get("cover_url")
         if user.get("forwarded")
-        else _versioned_art_url("album", lib_id, album.get("art_version"), album.get("cover_url"))
+        else album_cover_url(lib_id, album.get("art_version"), album.get("cover_url"))
     )
 
     artist_discovery_id: Optional[str] = None
@@ -1260,7 +1338,8 @@ def get_album(
     if album_id.startswith("library:album:"):
         return _library_album_detail(album_id, discovery, db, plex_client, config, _user)
 
-    album_data = discovery.get_album_details(album_id)
+    with interactive_mb():
+        album_data = discovery.get_album_details(album_id)
     if not album_data:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1344,7 +1423,8 @@ def get_artist(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves artist details and discography grouped into albums, singles_eps, and compilations."""
-    artist_data = discovery.get_artist_details(artist_id)
+    with interactive_mb():
+        artist_data = discovery.get_artist_details(artist_id)
     if not artist_data:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1387,7 +1467,7 @@ def get_artist_profile(
 ) -> dict[str, Any]:
     """Unified artist profile: top tracks plus the full discography merged with what the library owns.
 
-    Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>``) or ``library_artist_id``.
+    Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>`` / ``musicbrainz:artist:<mbid>``) or ``library_artist_id``.
     Admins get the full profile; everyone else gets library-free fields only (see ``shape_for_requester``).
     Library data survives a Deezer or MusicBrainz failure (empty discography, ``link_confidence: "none"``).
     """

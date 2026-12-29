@@ -503,8 +503,9 @@ def test_mirror_paced_to_configured_rps(monkeypatch: pytest.MonkeyPatch, test_db
     assert pytest.approx(sleeps[0], rel=1e-2) == 0.5
 
 
-def test_mirror_concurrency_capped(test_db: Database) -> None:
+def test_mirror_concurrency_capped(test_db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     """Requests to mirror are concurrency-capped by BoundedSemaphore."""
+    monkeypatch.setenv("MUSICBRAINZ_MIRROR_CONCURRENCY", "2")
     store = MbMetadataStore(test_db)
     client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
 
@@ -664,8 +665,8 @@ def test_invalid_env_values_fall_back_to_defaults(
     with caplog.at_level(logging.WARNING):
         gov = _HostGovernor("test-mirror.cc")
 
-    assert gov.rate_limit_rps == 3.0
-    assert gov.max_concurrency == 2
+    assert gov.rate_limit_rps == 10.0
+    assert gov.max_concurrency == 4
     assert any("MUSICBRAINZ_MIRROR_RPS" in r.message for r in caplog.records)
     assert any("MUSICBRAINZ_MIRROR_CONCURRENCY" in r.message for r in caplog.records)
 
@@ -703,3 +704,76 @@ def test_governor_shared_across_client_instances(test_db: Database) -> None:
     assert stats1["hosts"]["api.brainzmash.cc"]["requests_last_hour"] == 2
     assert stats2["hosts"]["api.brainzmash.cc"]["requests_last_hour"] == 2
 
+
+
+def test_interactive_caller_jumps_background_queue() -> None:
+    """Background callers hold the only lane; the interactive caller gets the next permit ahead of queued ones."""
+    from trackseerr.clients.mbid_enricher import interactive_mb
+
+    gov = _HostGovernor("prio.test.org", rps=1000.0, max_concurrency=1)
+    order: list[str] = []
+    gov.acquire_permit(False)  # a background request is in flight
+
+    def _bg(name: str) -> None:
+        gov.acquire_permit(False)
+        order.append(name)
+        gov.semaphore.release()
+
+    def _interactive() -> None:
+        with interactive_mb():
+            from trackseerr.clients.mbid_enricher import _INTERACTIVE
+
+            flag = _INTERACTIVE.get()
+        gov.begin_wait(flag)
+        try:
+            gov.acquire_permit(flag)
+        finally:
+            gov.end_wait(flag)
+        order.append("interactive")
+        gov.semaphore.release()
+
+    bg = [threading.Thread(target=_bg, args=(f"bg{i}",)) for i in range(3)]
+    for t in bg:
+        t.start()
+    time.sleep(0.1)
+    ia = threading.Thread(target=_interactive)
+    ia.start()
+    time.sleep(0.1)
+    gov.semaphore.release()
+    for t in [*bg, ia]:
+        t.join(timeout=5.0)
+    assert order[0] == "interactive"
+    assert sorted(order[1:]) == ["bg0", "bg1", "bg2"]
+
+
+def test_interactive_respects_rate_limit() -> None:
+    """Interactive callers still honour the min interval between requests."""
+    gov = _HostGovernor("rate.test.org", rps=20.0, max_concurrency=2)
+    stamps: list[float] = []
+    for flag in (True, False, True):
+        gov.acquire_slot(flag)
+        stamps.append(time.monotonic())
+    assert stamps[1] - stamps[0] >= 0.045
+    assert stamps[2] - stamps[1] >= 0.045
+
+
+def test_contextvar_resets_after_block() -> None:
+    from trackseerr.clients.mbid_enricher import _INTERACTIVE, interactive_mb
+
+    assert _INTERACTIVE.get() is False
+    with interactive_mb():
+        assert _INTERACTIVE.get() is True
+        with pytest.raises(RuntimeError):
+            with interactive_mb():
+                raise RuntimeError("boom")
+        assert _INTERACTIVE.get() is True
+    assert _INTERACTIVE.get() is False
+
+
+def test_mirror_defaults_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MUSICBRAINZ_MIRROR_RPS", raising=False)
+    monkeypatch.delenv("MUSICBRAINZ_MIRROR_CONCURRENCY", raising=False)
+    gov = _HostGovernor("fresh-mirror.cc")
+    assert gov.rate_limit_rps == 10.0 and gov.max_concurrency == 4
+    mb = _HostGovernor("musicbrainz.org")
+    assert mb.rate_limit_rps == 1.0 and mb.max_concurrency == 1

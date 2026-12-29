@@ -18,7 +18,7 @@ import type {
 } from '@/types/naming';
 
 const REMIX_CREDIT_OPTIONS: readonly RemixCredit[] = ['original', 'remixer', 'as_credited'] as const;
-const FEATURED_ARTISTS_OPTIONS: readonly FeaturedArtists[] = ['in_title', 'in_artist', 'drop'] as const;
+const FEATURED_ARTISTS_OPTIONS: readonly FeaturedArtists[] = ['in_title', 'add_to_title', 'in_artist', 'drop'] as const;
 
 function isRemixCredit(val: string): val is RemixCredit {
   return (REMIX_CREDIT_OPTIONS as readonly string[]).includes(val);
@@ -436,12 +436,13 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
           }}
           className={INPUT_CLASS}
         >
-          <option value="in_title">Keep in the title as MusicBrainz has it</option>
-          <option value="in_artist">Add to the artist (A feat. B)</option>
+          <option value="in_title">Leave the title as MusicBrainz has it</option>
+          <option value="add_to_title">Add to the title: Song (feat. B)</option>
+          <option value="in_artist">Add to the artist: A feat. B</option>
           <option value="drop">Leave out</option>
         </select>
         <SettingHelp>
-          Where feat. credits go in file names and the ARTIST tag.
+          Where feat. credits go in file names. MusicBrainz rarely puts feat. in song titles, so the first choice usually leaves them out.
         </SettingHelp>
       </div>
 

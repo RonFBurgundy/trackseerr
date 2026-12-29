@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useTailoredMixes } from '@/hooks/useTailoredMixes';
+import { useTasteSettings } from '@/hooks/useTasteSettings';
 import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
 import { settingsRouteFor } from '@/hooks/useAppRoute';
 import type { AppRoute } from '@/hooks/useAppRoute';
@@ -13,7 +14,7 @@ import { NewMixForm } from './NewMixForm';
 
 export interface TailoredMixesSectionProps {
   isAdmin: boolean;
-  /** Lets the "not enough listening history" prompt open Settings, Scrobbling. Omit to hide that line. */
+  /** Lets the "not enough listening history" prompt open Settings, Account. Omit to hide that line. */
   onNavigate?: (route: AppRoute) => void;
 }
 
@@ -24,6 +25,8 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
   const m = useTailoredMixes(isAdmin);
   const [showNew, setShowNew] = useState<boolean>(false);
   const favorites = useFavoriteArtists();
+  const taste = useTasteSettings();
+  const suggestedGenres = taste.data?.suggested_genres;
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
   const [lbConnected, setLbConnected] = useState<boolean | null>(null);
   const needsHistory = Boolean(m.error?.includes(NO_HISTORY_MESSAGE));
@@ -77,7 +80,7 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
             showPicks={favorites.data !== null && favorites.data.artists.length === 0}
             showListenBrainz={lbConnected === false && Boolean(onNavigate)}
             onPickArtists={() => setPickerOpen(true)}
-            onSetupListenBrainz={() => onNavigate?.(settingsRouteFor('requests', 'scrobbling'))}
+            onSetupListenBrainz={() => onNavigate?.(settingsRouteFor('account'))}
           />
           <p className="text-xs font-mono text-neutral-400">
             This mix needs some listening history first.{' '}
@@ -127,6 +130,7 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
             <MixCard
               key={mix.id}
               mix={mix}
+              suggestedGenres={suggestedGenres}
               result={m.results[mix.id]}
               preview={m.previews[mix.id]}
               isBusy={m.busyIds.has(mix.id)}

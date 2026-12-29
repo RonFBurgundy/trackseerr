@@ -642,6 +642,17 @@ def test_dismiss_route_removes_findings_and_persists(client, db, config, music, 
     assert client.post("/api/library-health/dismiss", json={"path": "/x", "scope": "bogus"}, headers=h).status_code == 422
 
 
+def test_dismiss_route_refuses_non_path_keys(client, db, config):
+    h = _headers(db, config, admin=True)
+    r = client.post("/api/library-health/dismiss", json={"path": "album:abc", "scope": "folder"}, headers=h)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Only a file or folder path can be dismissed."
+    assert client.get("/api/library-health/count", headers=h).json() == {"count": 0}
+    assert db.list_library_health_dismissals() == []
+    assert client.post("/api/library-health/dismiss", json={"path": "/music/Art/Alb", "scope": "folder"}, headers=h).status_code == 200
+    assert [d["path"] for d in db.list_library_health_dismissals()] == ["/music/Art/Alb"]
+
+
 def test_mapping_routes_save_clear_and_clear_auto_flag(client, db, config):
     h = _headers(db, config, admin=True)
     db.set_media_server_path_mapping({"server_prefix": "/a", "local_prefix": "/b", "auto": True, "server_kind": "plex"})
@@ -795,3 +806,11 @@ def test_mapping_save_reloads_registry(client, db, config, music):
     finally:
         registry._reset_for_tests()
 
+
+
+def test_badge_count_excludes_edition_mismatch(db: Database) -> None:
+    rows = [{"album_id": "a1", "album_title": "T", "artist_name": "A", "album_path": "/m/a", "file_count": 2,
+             "fields": ["musicbrainz_albumid"], "sample": []}]
+    assert lh.record_edition_mismatch_findings(db, rows, "2026-01-01T00:00:00+00:00") == 1
+    assert len(db.list_library_health_findings()) == 1
+    assert db.count_library_health_findings() == 0

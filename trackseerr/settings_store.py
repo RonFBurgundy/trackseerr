@@ -29,13 +29,37 @@ from trackseerr.storage_common import (
     _LEGACY_LIDARR_OVERRIDE_COLUMNS,
 )
 from trackseerr.clients.mbid_enricher import strip_ws2_suffix
+from trackseerr.fallback_sources import FALLBACK_ENV as _FALLBACK_ENV, env_fallback_override, reset_cache as reset_fallback_cache
+from trackseerr.tag_options import (
+    ID3_VERSIONS,
+    TAG_DATE_SOURCES,
+    TAG_FEATURED_ARTIST_MODES,
+    TAG_GENRE_MODES,
+    TAG_OPTION_DEFAULTS,
+)
 from trackseerr.track_credits import (
     FEATURED_ARTIST_MODES,
     REMIX_CREDIT_MODES,
 )
 
 COMPILATION_ALBUM_ARTIST_MODES = ("various", "series_label")
+INTERRUPTED_RUN_MESSAGE = "interrupted by restart"
+PAUSED_RUN_MESSAGE = "paused; will resume"
 IMPORT_FINGERPRINT_MODES = ("off", "unsure", "all")
+
+_TAG_OPTION_CHOICES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("tag_date_source", TAG_DATE_SOURCES),
+    ("id3_version", ID3_VERSIONS),
+    ("tag_genre", TAG_GENRE_MODES),
+    ("tag_featured_artists", TAG_FEATURED_ARTIST_MODES),
+)
+
+
+def _validate_tag_options(settings: dict[str, Any]) -> None:
+    """Validate string tag-writing options when provided in an update payload."""
+    for key, choices in _TAG_OPTION_CHOICES:
+        if settings.get(key) is not None and settings[key] not in choices:
+            raise ValueError(f"{key} must be one of: {', '.join(choices)}")
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +198,22 @@ class SettingsStoreMixin:
             res["compilation_artist_folder"] = (
                 str(res.get("compilation_artist_folder") or "").strip() or "Various Artists"
             )
+            tds = str(res.get("tag_date_source") or TAG_OPTION_DEFAULTS["tag_date_source"])
+            res["tag_date_source"] = tds if tds in TAG_DATE_SOURCES else TAG_OPTION_DEFAULTS["tag_date_source"]
+            iv = str(res.get("id3_version") or TAG_OPTION_DEFAULTS["id3_version"])
+            res["id3_version"] = iv if iv in ID3_VERSIONS else TAG_OPTION_DEFAULTS["id3_version"]
+            tg = str(res.get("tag_genre") or TAG_OPTION_DEFAULTS["tag_genre"])
+            res["tag_genre"] = tg if tg in TAG_GENRE_MODES else TAG_OPTION_DEFAULTS["tag_genre"]
+            res["tag_sort_names"] = bool(res.get("tag_sort_names", 0))
+            res["self_heal_retag"] = bool(res.get("self_heal_retag", 1))
+            for _key, _env in (("deezer_fallback_enabled", "DEEZER_FALLBACK"), ("itunes_fallback_enabled", "ITUNES_FALLBACK")):
+                _forced = env_fallback_override(_env)
+                res[_key] = bool(res.get(_key, 1)) if _forced is None else _forced
+                res[_key + "_from_env"] = _forced is not None
+            tfa = str(res.get("tag_featured_artists") or TAG_OPTION_DEFAULTS["tag_featured_artists"])
+            res["tag_featured_artists"] = (
+                tfa if tfa in TAG_FEATURED_ARTIST_MODES else TAG_OPTION_DEFAULTS["tag_featured_artists"]
+            )
             return res
 
     def update_media_management_settings(self, settings: dict[str, Any]) -> dict[str, Any]:  # noqa: C901
@@ -227,6 +267,14 @@ class SettingsStoreMixin:
             "remix_credit",
             "featured_artists",
             "compilation_artist_folder",
+            "tag_date_source",
+            "id3_version",
+            "tag_genre",
+            "tag_sort_names",
+            "tag_featured_artists",
+            "self_heal_retag",
+            "deezer_fallback_enabled",
+            "itunes_fallback_enabled",
         }
         if settings.get("recycle_bin_cleanup_days") is not None and int(settings["recycle_bin_cleanup_days"]) < 0:
             raise ValueError("recycle_bin_cleanup_days must be 0 or greater")
@@ -246,6 +294,7 @@ class SettingsStoreMixin:
             raise ValueError("remix_credit must be one of: " + ", ".join(REMIX_CREDIT_MODES))
         if settings.get("featured_artists") is not None and settings["featured_artists"] not in FEATURED_ARTIST_MODES:
             raise ValueError("featured_artists must be one of: " + ", ".join(FEATURED_ARTIST_MODES))
+        _validate_tag_options(settings)
         if (
             settings.get("compilation_album_artist") is not None
             and settings["compilation_album_artist"] not in COMPILATION_ALBUM_ARTIST_MODES
@@ -281,8 +330,15 @@ class SettingsStoreMixin:
                     "prefer_local_artwork",
                     "recycle_bin_permanent_delete",
                     "inbox_auto_import",
+                    "tag_sort_names",
+                    "self_heal_retag",
+                    "deezer_fallback_enabled",
+                    "itunes_fallback_enabled",
                 ):
-                    if v is not None:
+                    env_name = _FALLBACK_ENV.get(k)
+                    if env_name and env_fallback_override(env_name) is not None:
+                        logger.info("Ignoring %s change: set by %s", k, env_name)
+                    elif v is not None:
                         updates[k] = 1 if bool(v) else 0
                 elif k == "import_fingerprint":
                     if v in IMPORT_FINGERPRINT_MODES:
@@ -338,6 +394,7 @@ class SettingsStoreMixin:
                 self.conn.execute(query, values)
                 self.conn.commit()
 
+        reset_fallback_cache()
         return self.get_media_management_settings()
 
     # -------------------------------------------------------------------------
@@ -354,20 +411,22 @@ class SettingsStoreMixin:
                 self.conn.commit()
                 cur = self.conn.execute("SELECT * FROM general_settings WHERE id = 1")
                 row = cur.fetchone()
-            res = dict(row) if row else {"id": 1, "application_url": "", "updated_at": None}
+            res = dict(row) if row else {"id": 1, "application_url": "", "display_timezone": "", "updated_at": None}
             res["application_url"] = str(res.get("application_url") or "").strip().rstrip("/")
             if not res["application_url"]:
                 env_url = (os.getenv("APPLICATION_URL") or os.getenv("APP_URL") or "").strip().rstrip("/")
                 res["application_url"] = env_url
+            res["display_timezone"] = str(res.get("display_timezone") or "").strip()
             return res
 
     def update_general_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
         """Updates general system settings (singleton row id=1)."""
-        allowed_keys = {"application_url"}
+        allowed_keys = {"application_url", "display_timezone"}
         updates: dict[str, Any] = {}
         for k, v in settings.items():
             if k in allowed_keys and v is not None:
-                updates[k] = str(v).strip().rstrip("/")
+                val = str(v).strip()
+                updates[k] = val.rstrip("/") if k == "application_url" else val
 
         if updates:
             set_clauses = [f"{k} = ?" for k in updates.keys()]
@@ -577,6 +636,17 @@ class SettingsStoreMixin:
             ).fetchall()
         return {str(r["task_id"]): dict(r) for r in rows}
 
+    def latest_schedulable_task_runs(self) -> dict[str, dict[str, Any]]:
+        """The newest finished run row of every task, excluding runs interrupted by a restart or paused."""
+        with self.reader() as conn:
+            rows = conn.execute(
+                "SELECT * FROM task_runs WHERE id IN "
+                "(SELECT MAX(id) FROM task_runs WHERE status != 'running' "
+                "AND COALESCE(message, '') NOT IN (?, ?) GROUP BY task_id)",
+                (INTERRUPTED_RUN_MESSAGE, PAUSED_RUN_MESSAGE),
+            ).fetchall()
+        return {str(r["task_id"]): dict(r) for r in rows}
+
     def list_running_task_runs(self) -> list[dict[str, Any]]:
         with self.reader() as conn:
             rows = conn.execute(
@@ -592,7 +662,7 @@ class SettingsStoreMixin:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def fail_interrupted_task_runs(self, finished_at: str, message: str = "interrupted by restart") -> int:
+    def fail_interrupted_task_runs(self, finished_at: str, message: str = INTERRUPTED_RUN_MESSAGE) -> int:
         """Startup cleanup: any run still ``running`` belongs to a dead process. Returns how many were closed."""
         with self._lock:
             cur = self.conn.execute(
@@ -635,6 +705,17 @@ class SettingsStoreMixin:
             row = conn.execute(
                 "SELECT * FROM task_runs WHERE task_id = ? AND status != 'running' ORDER BY id DESC LIMIT 1",
                 (str(task_id),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_last_schedulable_task_run(self, task_id: str) -> Optional[dict[str, Any]]:
+        """Newest finished run excluding runs closed as interrupted by a restart or paused."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT * FROM task_runs WHERE task_id = ? AND status != 'running' "
+                "AND COALESCE(message, '') NOT IN (?, ?) "
+                "ORDER BY id DESC LIMIT 1",
+                (str(task_id), INTERRUPTED_RUN_MESSAGE, PAUSED_RUN_MESSAGE),
             ).fetchone()
         return dict(row) if row else None
 

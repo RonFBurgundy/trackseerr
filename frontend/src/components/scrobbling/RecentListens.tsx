@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ListenForwardStatus, UserListen } from '@/types/models';
+import { formatTimestamp } from '@/lib';
 import { MachinedCard } from '@/components/ui';
 
 const STATUS_STYLE: Record<ListenForwardStatus, string> = {
@@ -44,7 +45,7 @@ export const RecentListens: React.FC<RecentListensProps> = ({ listens }) => (
               <StatusDot label="LFM" status={l.lastfm_status} />
               <StatusDot label="LB" status={l.listenbrainz_status} />
               <span className="text-micro font-mono text-neutral-500">
-                {new Date(l.played_at).toLocaleString()}
+                {formatTimestamp(l.played_at)}
               </span>
             </div>
           </li>

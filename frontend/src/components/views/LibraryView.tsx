@@ -3,7 +3,7 @@ import { Disc, Layers, Music, User, X } from 'lucide-react';
 import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
@@ -11,6 +11,7 @@ import { useLibraryFacets } from '@/hooks/useLibraryFacets';
 import { useLibraryFilters } from '@/hooks/useLibraryFilters';
 import { useLibraryInProgress } from '@/hooks/useLibraryInProgress';
 import { useLibraryOwnedOnly } from '@/hooks/useLibraryOwnedOnly';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSmartCollections } from '@/hooks/useSmartCollections';
 import { useTags } from '@/hooks/useTags';
 import { useToast } from '@/hooks/useToast';
@@ -32,6 +33,7 @@ import {
   LibrarySearchResults,
   LibraryStatsBar,
   type LibrarySelectAction,
+  type LibrarySortAction,
   type LibraryStatus,
   type LibraryToolboxHost,
   Toolbox,
@@ -64,10 +66,7 @@ export interface LibraryViewProps {
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   /** Admin report keys on the album modal. */
   issuesHook: UseIssuesReturn;
-  /** Preview playback and request state for the release modal on the artist page. */
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
+  /** Request state for the release modal on the artist page. */
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   onDropOptimistic?: (ids: readonly string[]) => void;
   users?: UserModel[];
@@ -94,9 +93,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onRequestItem,
   onRequestDiscography,
   issuesHook,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
   requestedIds,
   onDropOptimistic,
   users = [],
@@ -139,8 +135,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     [onNavigate]
   );
 
+  const isPhone = useMediaQuery('(max-width: 767px)');
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [selectAction, setSelectAction] = useState<LibrarySelectAction | null>(null);
+  const [sortAction, setSortAction] = useState<LibrarySortAction | null>(null);
   const [searchInput, setSearchInput] = useState<string>('');
   const query = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS);
   const [status, setStatus] = useState<LibraryStatus | null>(null);
@@ -464,9 +462,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onRequestItem={onRequestItem}
             onRequestDiscography={onRequestDiscography}
             onViewInDiscover={(discoveryId) => onNavigate({ tab: 'discover', artistId: discoveryId })}
-            onPlayTrack={onPlayTrack}
-            currentPreviewTrackId={currentPreviewTrackId}
-            isPreviewPlaying={isPreviewPlaying}
             requestedIds={requestedIds}
             onDropOptimistic={onDropOptimistic}
             issuesHook={issuesHook}
@@ -537,6 +532,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     ownedOnly,
     onToggleOwnedOnly: () => setOwnedOnly(!ownedOnly),
     selectAction: selectAction ?? undefined,
+    sortAction: isPhone ? (sortAction ?? undefined) : undefined,
     onImport: () => setImportScope({ kind: 'folder' }),
     onRename: () => setRenameScope({}),
     onRetag: () => setRetagScope({}),
@@ -692,6 +688,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onModeChange={setListMode}
           onToast={showToast}
           onSelectActionChange={setSelectAction}
+          onSortActionChange={setSortAction}
           onAddArtist={handleOpenAddArtist}
         />
       )}
@@ -715,6 +712,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onModeChange={setListMode}
           onToast={showToast}
           onSelectActionChange={setSelectAction}
+          onSortActionChange={setSortAction}
         />
       )}
 
@@ -736,13 +734,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             isAdmin={isAdmin}
             reloadToken={catalogVersion}
             refreshToken={liveRefreshToken}
+            onToggleArtistMonitored={toggleArtistMonitored}
+            onToggleAlbumMonitored={toggleAlbumMonitored}
             onToggleMonitored={toggleTrackMonitored}
             toolbarSlot={toolbarSlot}
             footer={statsFooter}
             onToast={showToast}
             onSelectActionChange={setSelectAction}
+            onSortActionChange={setSortAction}
             onOpenArtist={drill.openArtist}
             onOpenAlbum={openAlbumById}
+            onImportAlbum={openAlbumImport}
+            onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
+            onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
+            onRenameArtist={(artistId) => setRenameScope({ artistId })}
+            onRetagArtist={(artistId) => setRetagScope({ artistId })}
             issues={issuesHook}
           />
         ))}

@@ -1,6 +1,7 @@
 """Endpoints for album management and bulk hydration."""
 
 import logging
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -13,6 +14,11 @@ from pydantic import BaseModel, Field
 from trackseerr import album_editions as album_editions_service
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
+from trackseerr.api.routes.library.tagging import (
+    retag_album_files_in_background,
+    retag_files_in_background,
+)
+from trackseerr.redaction import safe_exc
 from trackseerr.match_suggestions import MIN_SUGGEST_CONFIDENCE
 from trackseerr.api.dependencies import (
     get_config,
@@ -91,7 +97,7 @@ def get_album_server_links(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
     return server_links(db, config, "album", album_id)
 
-from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts, _chunked)
+from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, album_cover_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts, _chunked)
 from .models import (AlbumBulkExcludeRequest, AlbumSearchBulkRequest, AlbumPhysicalRequest, AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
@@ -125,7 +131,7 @@ def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any
     art = db.get_library_artist(result["artist_id"]) if result.get("artist_id") else None
     artist_name = art["name"] if art else None
     result["artist_name"] = artist_name
-    result["cover_url"] = _versioned_art_url("album", album_id, album.get("art_version"), album.get("cover_url"))
+    result["cover_url"] = album_cover_url(album_id, album.get("art_version"), album.get("cover_url"))
     tracks = db.list_library_tracks(album_id=album_id, limit=500)
     for t in tracks:
         t["file"] = db.get_library_file_for_track(t["id"])
@@ -167,7 +173,7 @@ def get_album_cover(
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
     if_none_match: Optional[str] = Header(None),
-    size: Optional[int] = Query(None, description="Thumbnail size: 250 or 500; anything else serves the original"),
+    size: Optional[int] = Query(None, description="Thumbnail size: 64, 250 or 500; anything else serves the original"),
     v: Optional[str] = Query(None, description="Art version token; the response is immutable only when it equals the served file's version"),
     _user: dict[str, Any] = Depends(require_user),
 ) -> Any:
@@ -833,6 +839,22 @@ def list_stored_match_suggestions(
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
+def _album_file_ids(db: Database, album_id: str) -> list[str]:
+    """Returns current library file IDs belonging to ``album_id``."""
+    try:
+        with db.reader() as conn:
+            rows = conn.execute(
+                "SELECT f.id FROM library_files f "
+                "JOIN library_tracks t ON t.id = f.track_id "
+                "WHERE t.album_id = ?",
+                (str(album_id),),
+            ).fetchall()
+        return [str(row[0]) for row in rows if row[0]]
+    except sqlite3.Error as exc:
+        logger.warning("Could not collect file IDs for album %s before match: %s", album_id, safe_exc(exc))
+        return []
+
+
 @router.post(
     "/musicbrainz/suggestions/apply",
     dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)],
@@ -842,10 +864,22 @@ def apply_stored_match_suggestions(
     body: StoredMatchApplyRequest,
     db: Database = Depends(get_db),
     enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    plex_client: Optional[Any] = Depends(get_media_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Applies the stored suggestion of each chosen album; files on disk are not touched."""
-    return {"results": match_suggestions.apply_stored_suggestions(db, enricher, body.album_ids)}
+    """Applies the stored suggestion of each chosen album and retags applied files in the background."""
+    source_files_by_album = {str(aid): _album_file_ids(db, str(aid)) for aid in body.album_ids}
+    results = match_suggestions.apply_stored_suggestions(db, enricher, body.album_ids)
+    retag_ids: list[str] = []
+    for entry in results:
+        if entry.get("status") != "applied":
+            continue
+        aid = str(entry.get("album_id") or "")
+        retag_ids.extend(source_files_by_album.get(aid, []))
+    unique_ids = list(dict.fromkeys(retag_ids))
+    if unique_ids:
+        retag_files_in_background(db, unique_ids, plex_client=plex_client)
+    return {"results": results}
 
 
 @router.get(
@@ -875,20 +909,29 @@ def apply_unlinked_album_match(
     body: MatchApplyRequest,
     db: Database = Depends(get_db),
     enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    plex_client: Optional[Any] = Depends(get_media_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Links an unlinked album to the release group the admin picked; files on disk are not touched."""
+    """Links an unlinked album to the release group the admin picked and retags its files in the background."""
     album = db.get_library_album(album_id)
     if album is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
     if str(album.get("mb_release_group_id") or "").strip():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Album already has a MusicBrainz release group")
+    source_file_ids = _album_file_ids(db, album_id)
     try:
-        return match_suggestions.apply_match(
+        result = match_suggestions.apply_match(
             db, enricher, album_id, body.release_group.model_dump(), body.track_recordings
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    if not result.get("conflict"):
+        final_album_id = str(result.get("album_id") or album_id)
+        if result.get("merged") or final_album_id != str(album_id):
+            retag_files_in_background(db, source_file_ids, plex_client=plex_client)
+        else:
+            retag_album_files_in_background(db, final_album_id, plex_client=plex_client)
+    return result
 
 
 @router.get(
@@ -932,6 +975,7 @@ def link_album_musicbrainz(
     body: MbLinkRequest,
     db: Database = Depends(get_db),
     enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    plex_client: Optional[Any] = Depends(get_media_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Links an album to a MusicBrainz release MBID."""
@@ -940,9 +984,11 @@ def link_album_musicbrainz(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
 
     try:
-        return link_album_release(db, enricher, album_id, body.release_mbid)
+        linked = link_album_release(db, enricher, album_id, body.release_mbid)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    retag_album_files_in_background(db, album_id, plex_client=plex_client)
+    return linked
 
 
 def _edition_http_error(exc: ValueError) -> HTTPException:
@@ -1001,14 +1047,20 @@ def apply_album_edition(
     body: AlbumEditionApplyRequest,
     db: Database = Depends(get_db),
     enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    plex_client: Optional[Any] = Depends(get_media_client),
     admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Applies a MusicBrainz edition to an album and pins it."""
     try:
-        return album_editions_service.apply_edition(
+        result = album_editions_service.apply_edition(
             db, enricher, album_id, body.release_id, actor_user_id=actor_id(admin)
         )
     except ValueError as exc:
         raise _edition_http_error(exc)
+    matched_track_ids = result.pop("matched_track_ids", None)
+    retag_album_files_in_background(
+        db, album_id, plex_client=plex_client, track_ids=matched_track_ids
+    )
+    return result
 
 

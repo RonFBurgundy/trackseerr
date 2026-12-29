@@ -167,7 +167,10 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
                 "(SELECT COUNT(*) FROM library_albums x WHERE x.artist_id = a.id)", "count", "albums"
             ),
             "formed": SortDef("COALESCE(CAST(a.begin_year AS TEXT), '')", "date"),
-            "popularity": SortDef("COALESCE(a.popularity, 0)", "count", "fans"),
+            # Stored fame score (0-100); NULL (unknown) already sorts below every score, so no COALESCE is needed
+            # and the index groups keep a clean "Unknown" bucket instead of a fake -1 value.
+            "popularity": SortDef("a.fame", "count", "popularity"),
+            "genre": SortDef("COALESCE(NULLIF(LOWER(TRIM(COALESCE(a.genres, ''))), ''), '~')", "name"),
         },
         default_sort="name",
         clean_columns=("a.search_clean",),
@@ -175,6 +178,8 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         monitored_column="a.monitored",
         filter_columns={},
         mapper=lambda db: db._map_library_artist,
+        # Unary + on hf.has_file stops SQLite from using idx_lib_tracks_hf_duration instead of idx_lib_tracks_artist.
+        has_file_column="(EXISTS (SELECT 1 FROM library_tracks hf WHERE hf.artist_id = a.id AND +hf.has_file = 1))",
         status_clauses=_ARTIST_STATUS_CLAUSES,
         base_clause=ARTIST_HAS_CONTENT_CLAUSE,
     ),
@@ -187,7 +192,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
             "artist": SortDef("COALESCE(ar.sort_name, '')", "name"),
             "release_date": SortDef(_ALBUM_DATE, "date"),
             "added_at": SortDef("al.created_at", "event"),
-            "popularity": SortDef("COALESCE(ar.popularity, 0)", "count", "fans"),
+            "popularity": SortDef("ar.fame", "count", "popularity"),
         },
         default_sort="title",
         clean_columns=("al.search_clean", "ar.search_clean"),
@@ -212,12 +217,22 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         tiebreak="t.id",
         sorts={
             "title": SortDef("t.sort_title", "name"),
-            "artist": SortDef("t.artist_sort", "name"),
-            "album": SortDef("t.album_sort", "name"),
+            "artist": SortDef(
+                "t.artist_sort",
+                "name",
+                then=("t.album_date", "t.album_sort", "t.album_id", "t.disc_number", "t.track_number"),
+            ),
+            "album": SortDef("t.album_sort", "name", then=("t.album_id", "t.disc_number", "t.track_number")),
             "added_at": SortDef("t.created_at", "event"),
             "size_bytes": SortDef("t.max_size_bytes", "size"),
-            "year": SortDef("t.album_date", "date"),
-            "popularity": SortDef("COALESCE(ar.popularity, 0)", "count", "fans"),
+            "year": SortDef(
+                "t.album_date",
+                "date",
+                then=("t.album_sort", "t.album_id", "t.disc_number", "t.track_number"),
+                nulls_last=True,
+            ),
+            "duration": SortDef("t.duration_seconds", "count", "seconds"),
+            "popularity": SortDef("ar.fame", "count", "popularity"),
         },
         default_sort="title",
         clean_columns=("t.search_clean", "al.search_clean", "ar.search_clean"),
@@ -314,15 +329,15 @@ def _where(
     return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
 
-def _from(spec: LibraryListSpec, where: str, sort: SortDef) -> str:
-    """The ``FROM`` clause, joining only the tables a filter, the search or the sort actually reads.
+def _from(spec: LibraryListSpec, where: str, sort: SortDef, extra_sql: str = "") -> str:
+    """The ``FROM`` clause, joining only the tables a filter, the search, the sort or ``extra_sql`` actually reads.
 
     SQLite does not eliminate the unused LEFT JOINs of the tracks list, and carrying them made every count and page
     walk three tables for no reason.
     """
     if spec.base_frm is None:
         return spec.frm
-    touched = where + " " + sort.expr
+    touched = where + " " + sort.expr + " " + extra_sql
     needed = [clause for alias, clause in spec.joins if re.search(rf"\b{alias}\.", touched)]
     return " ".join([spec.base_frm, *needed])
 
@@ -346,7 +361,7 @@ def page_queries(
     where, params = _where(
         spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file, status=status
     )
-    order = order_clause(sort, sort_dir, spec.tiebreak)
+    order = order_clause(sort, sort_dir, spec.tiebreak, nulls_last=bool(has_file is True and sort.nulls_last))
     offset = (int(page) - 1) * int(page_size)
     frm = _from(spec, where, sort)
     page_sql = f"{spec.select} {frm}{where} {order} LIMIT ? OFFSET ?"
@@ -408,4 +423,68 @@ def index_library(
         spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file, status=status
     )
     with db.reader() as conn:
-        return build_index(conn, f"{_from(spec, where, sort)}{where}", params, sort, sort_dir)
+        return build_index(
+            conn,
+            f"{_from(spec, where, sort)}{where}",
+            params,
+            sort,
+            sort_dir,
+            nulls_last=bool(has_file is True and sort.nulls_last),
+        )
+
+
+LITE_CAP = 60_000
+
+_LITE_SELECTS: dict[str, str] = {
+    "artists": "SELECT a.id, a.name",
+    "albums": "SELECT al.id, al.title, ar.name",
+    "tracks": "SELECT t.id, t.title, ar.name, al.title",
+}
+
+
+def _format_lite_row(kind: str, row: Any) -> list[str]:
+    row_id = str(row[0])
+    title = str(row[1] or "")
+    if kind == "artists":
+        return [row_id, title, ""]
+    if kind == "albums":
+        return [row_id, title, str(row[2] or "")]
+    artist = str(row[2] or "")
+    album = str(row[3] or "")
+    subtitle = f"{artist} · {album}" if artist and album else (artist or album)
+    return [row_id, title, subtitle]
+
+
+def lite_library(
+    db: Database,
+    kind: str,
+    sort_key: str,
+    sort_dir: str,
+    query: Optional[str] = None,
+    monitored_only: bool = False,
+    filters: Optional[dict[str, Optional[str]]] = None,
+    facets: Optional[LibraryFacetFilter] = None,
+    has_file: Optional[bool] = None,
+    status: Optional[str] = None,
+    cap: int = LITE_CAP,
+) -> tuple[int, list[list[str]], bool]:
+    """``(total, rows, capped)`` of compact ``[id, title, subtitle]`` rows in the exact order of ``page_library``."""
+    spec = LIBRARY_LISTS[kind]
+    sort = spec.sorts[sort_key]
+    where, params = _where(
+        spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file, status=status
+    )
+    order = order_clause(sort, sort_dir, spec.tiebreak, nulls_last=bool(has_file is True and sort.nulls_last))
+    select_sql = _LITE_SELECTS[kind]
+    frm = _from(spec, where, sort, extra_sql=select_sql)
+    lite_sql = f"{select_sql} {frm}{where} {order} LIMIT ?"
+    count_sql = f"SELECT COUNT(*) {_from(spec, where, sort)}{where}"
+    with db.reader() as conn:
+        raw_rows = conn.execute(lite_sql, [*params, int(cap) + 1]).fetchall()
+        capped = len(raw_rows) > cap
+        if capped:
+            raw_rows = raw_rows[:cap]
+            total = int(conn.execute(count_sql, params).fetchone()[0])
+        else:
+            total = len(raw_rows)
+    return total, [_format_lite_row(kind, row) for row in raw_rows], capped

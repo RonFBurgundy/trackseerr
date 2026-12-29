@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from trackseerr.artist_repair import primary_credit
-from trackseerr.models import LibraryAlbum, LibraryArtist
+from trackseerr.models import LibraryAlbum, LibraryArtist, LibraryTrack
 from trackseerr.storage import Database
 
 
@@ -189,4 +189,172 @@ def test_album_lookup_ignores_year_and_single_suffix(db: Database):
     )
     hit_with_year = db.get_library_album_by_title(artist["id"], "Fashion Nugget (1996)")
     assert hit_with_year is not None and hit_with_year["id"] == plain["id"]
+
+
+def test_get_library_album_by_title_prefers_linked_row(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-ss", name="Stealing Sheep"))
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-unlinked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    rg_only = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-rg-only",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            mb_release_id=None,
+            mb_release_group_id="rg-1",
+        )
+    )
+    hit_rg = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit_rg is not None and hit_rg["id"] == rg_only["id"]
+
+    rel_linked = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-rel-linked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            mb_release_id="rel-1",
+            mb_release_group_id="rg-1",
+        )
+    )
+    hit_rel = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit_rel is not None and hit_rel["id"] == rel_linked["id"]
+
+
+def _add_tracks(db: Database, artist_id: str, album_id: str, count: int) -> None:
+    for i in range(1, count + 1):
+        db.upsert_library_track(
+            LibraryTrack(
+                id=f"{album_id}-t{i}",
+                album_id=album_id,
+                artist_id=artist_id,
+                title=f"Track {i}",
+                track_number=i,
+            )
+        )
+
+
+def test_pick_prefers_single_with_tracks_over_empty_album(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-pick-1", name="Stealing Sheep"))
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-empty",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="album",
+            total_tracks=None,
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    linked_single = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single-linked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            total_tracks=None,
+            mb_release_id="rel-single-1",
+            mb_release_group_id="rg-single-1",
+        )
+    )
+    _add_tracks(db, artist["id"], linked_single["id"], 2)
+    hit = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit is not None and hit["id"] == linked_single["id"]
+
+
+def test_pick_prefers_full_album_over_single_both_with_tracks(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-pick-2", name="Stealing Sheep"))
+    full_album = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-full",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="album",
+            total_tracks=None,
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    _add_tracks(db, artist["id"], full_album["id"], 9)
+    linked_single = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single-linked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            total_tracks=None,
+            mb_release_id="rel-single-1",
+            mb_release_group_id="rg-single-1",
+        )
+    )
+    _add_tracks(db, artist["id"], linked_single["id"], 1)
+    hit = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit is not None and hit["id"] == full_album["id"]
+
+
+def test_pick_prefers_linked_when_types_equal(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-pick-3", name="Stealing Sheep"))
+    unlinked_single = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single-unlinked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            total_tracks=None,
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    _add_tracks(db, artist["id"], unlinked_single["id"], 3)
+    linked_single = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single-linked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            total_tracks=None,
+            mb_release_id="rel-single-1",
+            mb_release_group_id="rg-single-1",
+        )
+    )
+    _add_tracks(db, artist["id"], linked_single["id"], 2)
+    hit = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit is not None and hit["id"] == linked_single["id"]
+
+
+def test_pick_ignores_null_total_tracks(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-pick-4", name="Stealing Sheep"))
+    empty_with_total = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-empty-with-total",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="album",
+            total_tracks=12,
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    assert empty_with_total["total_tracks"] == 12
+    single_with_tracks = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single-real",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            total_tracks=None,
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    _add_tracks(db, artist["id"], single_with_tracks["id"], 2)
+    hit = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit is not None and hit["id"] == single_with_tracks["id"]
 

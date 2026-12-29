@@ -8,6 +8,7 @@ import { RejectCurrentButton } from '@/components/library/RejectCurrentButton';
 import { historyRelativeTime } from '@/components/library/itemHistoryFormat';
 import { formatBytes } from '@/components/lists';
 import { checkExclusion } from '@/services/exclusionsService';
+import { formatTimestamp } from '@/lib';
 
 export interface ManualSearchModalProps {
   /** Null closes the modal. Pass a stable object (state); a new object restarts the search. */
@@ -49,8 +50,7 @@ function formatAge(value: string | null | undefined): string {
 
 /** Local date-time for a server timestamp; the raw text when it does not parse. */
 function formatWhen(value: string): string {
-  const t = Date.parse(value);
-  return Number.isNaN(t) ? value : new Date(t).toLocaleString();
+  return formatTimestamp(value);
 }
 
 /** Blocklist match carried on a release: reason/date as one line for the badge tooltip, or null when not blocklisted. */
@@ -414,7 +414,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
               <span className="text-xs font-mono text-neutral-400 mr-auto" aria-live="polite">
                 {search.loading ? 'Searching' : `${search.results.length} of ${search.total} releases`}
               </span>
-              <div role="group" aria-label="Filter releases" className="tape-transport-bay flex items-center gap-1">
+              <TabStrip aria-label="Filter releases">
                 {FILTERS.map((f) => (
                   <TapeDeckButton
                     key={f.value}
@@ -425,7 +425,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
                     {f.label}
                   </TapeDeckButton>
                 ))}
-              </div>
+              </TabStrip>
               <label htmlFor={sortId} className="sr-only">
                 Sort releases
               </label>

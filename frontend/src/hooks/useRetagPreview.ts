@@ -10,6 +10,7 @@ import { errorMessage } from '@/services/apiClient';
 export interface UseRetagPreviewOptions {
   artistId?: string | null;
   albumId?: string | null;
+  trackId?: string | null;
   enabled?: boolean;
 }
 
@@ -34,6 +35,7 @@ export interface UseRetagPreviewReturn {
 export function useRetagPreview({
   artistId,
   albumId,
+  trackId,
   enabled = true,
 }: UseRetagPreviewOptions): UseRetagPreviewReturn {
   const [items, setItems] = useState<RetagPreviewItem[]>([]);
@@ -53,6 +55,7 @@ export function useRetagPreview({
       const data = await getRetagPreview({
         artist_id: artistId ?? undefined,
         album_id: albumId ?? undefined,
+        track_id: trackId ?? undefined,
         limit: 200,
         offset: 0,
       });
@@ -67,7 +70,7 @@ export function useRetagPreview({
     } finally {
       setLoading(false);
     }
-  }, [artistId, albumId, enabled]);
+  }, [artistId, albumId, trackId, enabled]);
 
   useEffect(() => {
     void reload();

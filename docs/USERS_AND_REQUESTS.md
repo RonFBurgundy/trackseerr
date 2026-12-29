@@ -84,8 +84,14 @@ Users see what they have left in **Settings > Account**.
 ## Making a request
 
 1. Open **Discover** and search for an artist, album, or track.
-2. Open the album or artist page. Play previews if you want.
+2. Open the album or artist page. Use **Listen & buy** to hear it elsewhere.
 3. Click request on a track, an album, or the whole discography.
+
+### Discover and the taste map
+
+Discover is built ahead of time, so it opens ready. It shows music you don't have yet, picked from your listening, favourites and genres, with a taste map you can explore. "More like this" and "Not for me" tune your picks. See the [Discover guide](DISCOVER.md) for every row and how picks are chosen.
+
+Admins: the **Discover Warm-up** task rebuilds Discover every 6 hours, and **Relink Deezer/iTunes ids** (never automatic, safe to run twice) moves old Deezer or iTunes links to MusicBrainz. Both are on the Tasks page.
 
 Follow requests in **Requests**. Each request moves through these states:
 
@@ -96,6 +102,18 @@ Follow requests in **Requests**. Each request moves through these states:
 | Processing | Found and downloading. |
 | Available | In the library and on the media server. |
 | Rejected | Turned down by an admin. |
+
+## Connect ListenBrainz
+
+[ListenBrainz](https://listenbrainz.org) is a free, open service that keeps your listening history. Connecting it is the single biggest thing you can do to make TrackSeerr's recommendations better.
+
+**What you get from your own token.** "Picked by listeners like you", hidden gems from listeners with taste like yours, ListenBrainz's own picks and recommendations for you, and scrobbling of what you play.
+
+**What one saved token does for everyone.** TrackSeerr looks up similar artists, top tracks and how popular an artist is from ListenBrainz. ListenBrainz limits anonymous requests and can refuse them. When any user has saved a token, TrackSeerr uses one (an admin's first) to make those shared, public lookups reliable for every user. It only identifies TrackSeerr for those lookups. It never reads or writes anyone's listens. Your scrobbles and personal picks always use your own token, and nobody sees anyone else's listening. If no token is saved at all, admins see a warning in **Settings > System > Status**.
+
+**How to get a token.** Sign in at listenbrainz.org, open **Settings**, and copy your **User token**. Paste it in **Account > ListenBrainz**, or in the step that appears when you tap **Make Discover yours**.
+
+**Bring your Spotify or YouTube Music history.** If you have listened on Spotify or YouTube Music for years, you do not have to start from nothing: import that history under **Account** (the Music Identity card) or in the **Make Discover yours** step. See [Bring your listening history](LISTENING_HISTORY.md) for how to download it and what TrackSeerr does with it.
 
 ## Approving requests
 

@@ -1,5 +1,5 @@
-import React, { useId, useState } from 'react';
-import { Loader2, Play, Eye, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Loader2, Play, Eye, Trash2 } from 'lucide-react';
 import type {
   MixConfig,
   MixConfigUpdateBody,
@@ -9,6 +9,7 @@ import type {
 } from '@/types/models';
 import {
   ConfirmDialog,
+  FoldAway,
   MachinedCard,
   OverflowMenu,
   RangeSlider,
@@ -16,6 +17,8 @@ import {
   TactileSwitch,
   TapeDeckButton,
 } from '@/components/ui';
+import { GenreChoiceGrid, nextGenreChoice } from '@/components/discovery/GenreChoiceGrid';
+import { formatTimestamp } from '@/lib';
 
 const TYPE_LABEL: Record<MixConfig['mix_type'], string> = {
   discover_weekly: 'Discover Weekly',
@@ -33,8 +36,20 @@ const OriginBadge: React.FC<{ origin: MixTrack['origin'] }> = ({ origin }) => (
   <StatusChip tone={origin === 'discovery' ? 'info' : 'neutral'}>{origin}</StatusChip>
 );
 
+const GENRE_COMMIT_DELAY_MS = 700;
+const GENRE_LABELS = { liked: 'focus', hidden: 'left out' } as const;
+
+const genreSummary = (included: ReadonlySet<string>, excluded: ReadonlySet<string>): string => {
+  const parts: string[] = [];
+  if (included.size > 0) parts.push(`Focus: ${Array.from(included).join(', ')}`);
+  if (excluded.size > 0) parts.push(`Leave out: ${Array.from(excluded).join(', ')}`);
+  return parts.length > 0 ? parts.join(' \u00b7 ') : 'Any genre';
+};
+
 export interface MixCardProps {
   mix: MixConfig;
+  /** Genres offered for the focus / leave-out choice, from the user's listening. */
+  suggestedGenres?: readonly string[];
   result: TailoredMixResult | undefined;
   preview: MixTrack[] | undefined;
   isBusy: boolean;
@@ -47,6 +62,7 @@ export interface MixCardProps {
 
 export const MixCard: React.FC<MixCardProps> = ({
   mix,
+  suggestedGenres = [],
   result,
   preview,
   isBusy,
@@ -59,6 +75,68 @@ export const MixCard: React.FC<MixCardProps> = ({
   const uid = useId();
   const [ratio, setRatio] = useState<number>(Math.round(mix.discovery_ratio * 100));
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [genresOpen, setGenresOpen] = useState<boolean>(false);
+  const [included, setIncluded] = useState<Set<string>>(() => new Set(mix.included_genres));
+  const [excluded, setExcluded] = useState<Set<string>>(() => new Set(mix.excluded_genres));
+  const [genresDirty, setGenresDirty] = useState<boolean>(false);
+  const commitGenres = useCallback((): void => {
+    setGenresDirty(false);
+    void onUpdate(mix.id, { included_genres: Array.from(included), excluded_genres: Array.from(excluded) });
+  }, [onUpdate, mix.id, included, excluded]);
+  const commitRef = useRef(commitGenres);
+  commitRef.current = commitGenres;
+  const dirtyRef = useRef<boolean>(false);
+  dirtyRef.current = genresDirty;
+  // Leaving the page inside the debounce window must not drop the edit.
+  useEffect(
+    () => () => {
+      if (dirtyRef.current) commitRef.current();
+    },
+    [],
+  );
+  // The server may cap or normalize the lists; follow it while there is nothing unsaved.
+  const includedProp = mix.included_genres.join('\u0000');
+  const excludedProp = mix.excluded_genres.join('\u0000');
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    setIncluded(new Set(mix.included_genres));
+    setExcluded(new Set(mix.excluded_genres));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [includedProp, excludedProp]);
+  // Save shortly after the last tap, or right away when the section is folded.
+  useEffect(() => {
+    if (!genresDirty) return;
+    if (!genresOpen) {
+      commitRef.current();
+      return;
+    }
+    const timer = window.setTimeout(() => commitRef.current(), GENRE_COMMIT_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [genresDirty, genresOpen, included, excluded]);
+  const genreOptions = useMemo(
+    () => Array.from(new Set([...suggestedGenres, ...included, ...excluded])),
+    [suggestedGenres, included, excluded]
+  );
+  const cycleGenre = useCallback(
+    (genre: string): void => {
+      const current = included.has(genre) ? 'liked' : excluded.has(genre) ? 'hidden' : 'neutral';
+      const next = nextGenreChoice(current);
+      setIncluded((prev) => {
+        const out = new Set(prev);
+        if (next === 'liked') out.add(genre);
+        else out.delete(genre);
+        return out;
+      });
+      setExcluded((prev) => {
+        const out = new Set(prev);
+        if (next === 'hidden') out.add(genre);
+        else out.delete(genre);
+        return out;
+      });
+      setGenresDirty(true);
+    },
+    [included, excluded]
+  );
 
   return (
     <MachinedCard className="p-3 sm:p-4 space-y-4 w-full">
@@ -151,6 +229,43 @@ export const MixCard: React.FC<MixCardProps> = ({
         </div>
       </div>
 
+      <div>
+        <button
+          type="button"
+          aria-expanded={genresOpen}
+          onClick={() => setGenresOpen((open) => !open)}
+          className="flex w-full min-h-[36px] items-center justify-between gap-2 text-left"
+        >
+          <span className="min-w-0">
+            <span className="block text-xs uppercase font-mono tracking-wider text-neutral-300">Genres</span>
+            <span className="block text-xs text-neutral-400 truncate">{genreSummary(included, excluded)}</span>
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-neutral-400 transition-transform ${genresOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+        <FoldAway folded={!genresOpen}>
+          <div className="space-y-2 pt-2">
+            <p className="text-xs text-neutral-400">
+              Tap once to focus the mix on a genre, twice to leave it out.
+            </p>
+            {genreOptions.length === 0 ? (
+              <p className="text-xs text-neutral-400">Play some music first, and genres will show up here.</p>
+            ) : (
+              <GenreChoiceGrid
+                genres={genreOptions}
+                liked={included}
+                hidden={excluded}
+                disabled={isBusy}
+                labels={GENRE_LABELS}
+                onCycle={cycleGenre}
+              />
+            )}
+          </div>
+        </FoldAway>
+      </div>
+
       <TactileSwitch
         checked={mix.auto_acquire_missing}
         disabled={isBusy}
@@ -204,7 +319,7 @@ export const MixCard: React.FC<MixCardProps> = ({
 
       {result && (
         <div className="border-t border-[#222222] pt-3 space-y-1 text-xs font-mono text-neutral-300">
-          <div className="text-neutral-500">Last run: {new Date(result.generated_at).toLocaleString()}</div>
+          <div className="text-neutral-500">Last run: {formatTimestamp(result.generated_at)}</div>
           <div>
             {result.total} tracks, {result.available} available, {result.missing} missing,{' '}
             {result.acquisitions_queued} queued, quota left {result.quota_remaining}

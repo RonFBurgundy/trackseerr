@@ -213,6 +213,7 @@ def test_stale_snapshot_schedules_background_rebuild(app_and_client, seeded_user
 
     with (
         patch("trackseerr.for_me.get_or_build", return_value=snap) as mock_get_or_build,
+        patch("trackseerr.for_me._start_background_build") as mock_start,
         patch("trackseerr.for_me.build_now_row", return_value=None),
         patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
     ):
@@ -220,8 +221,9 @@ def test_stale_snapshot_schedules_background_rebuild(app_and_client, seeded_user
 
     assert resp.status_code == 200
     assert resp.json()["stale"] is True
-    assert mock_get_or_build.call_count == 2
-    assert mock_get_or_build.call_args_list[1].kwargs.get("force") is True
+    assert mock_get_or_build.call_count == 1
+    assert mock_start.call_count == 1  # single-flight guard, not an uncoalesced add_task
+    assert mock_start.call_args.kwargs.get("force") is True
 
 
 def test_row_page_offset_and_limit(app_and_client, seeded_user, test_db, test_config):
@@ -770,13 +772,13 @@ def test_for_me_loads_requests_once_preserves_statuses_and_preslices_charts(
     )
 
     mixed_items = [
-        {"id": "deezer:album:owned", "item_type": "album", "title": "Owned Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:partial", "item_type": "album", "title": "Partial Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:monitored", "item_type": "album", "title": "Monitored Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:pending", "item_type": "album", "title": "Pending Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:processing", "item_type": "album", "title": "Processing Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:rejected", "item_type": "album", "title": "Rejected Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:none", "item_type": "album", "title": "Unowned Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:owned", "item_type": "album", "title": "Owned Album", "artist": "Mix Artist 1"},
+        {"id": "deezer:album:partial", "item_type": "album", "title": "Partial Album", "artist": "Mix Artist 2"},
+        {"id": "deezer:album:monitored", "item_type": "album", "title": "Monitored Album", "artist": "Mix Artist 3"},
+        {"id": "deezer:album:pending", "item_type": "album", "title": "Pending Album", "artist": "Mix Artist 4"},
+        {"id": "deezer:album:processing", "item_type": "album", "title": "Processing Album", "artist": "Mix Artist 5"},
+        {"id": "deezer:album:rejected", "item_type": "album", "title": "Rejected Album", "artist": "Mix Artist 6"},
+        {"id": "deezer:album:none", "item_type": "album", "title": "Unowned Album", "artist": "Mix Artist 7"},
     ]
     # Baseline statuses computed without shared context
     baseline_statuses = {
@@ -1063,3 +1065,226 @@ def test_setup_listenbrainz_connected(app_and_client, seeded_user, test_db, test
     setup = _get_setup(client, headers)
     assert setup["listenbrainz_connected"] is True
     assert "lb-secret" not in str(setup)
+
+
+def test_cold_feed_returns_immediately_and_builds_in_background(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    started: list[object] = []
+
+    class _FakeThread:
+        def __init__(self, target, **_kw):
+            self.target = target
+
+        def start(self):
+            started.append(self.target)
+
+    with (
+        patch("trackseerr.for_me.threading.Thread", _FakeThread),
+        patch("trackseerr.for_me.build_rows_with_meta", side_effect=AssertionError("must not build inline")),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+        again = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.json()["stale"] is True
+    assert again.status_code == 200
+    assert len(started) == 1  # single flight per user
+    from trackseerr import for_me
+
+    for_me._BUILDING.clear()
+
+
+def test_audit_2_row_page_never_blocks_on_cold_snapshot(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    with patch(
+        "trackseerr.for_me.get_or_build", return_value={"rows": [], "built_at": None, "stale": True}
+    ) as mock_get:
+        resp = client.get("/api/discovery/for-me/rows/because:0", headers=headers)
+    assert resp.status_code == 404
+    assert mock_get.call_args.kwargs.get("blocking") is False
+
+
+def test_audit_14_chart_rows_respect_hidden_artists(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(3, prefix="trend")
+    mock_discovery.get_new_releases.return_value = []
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+    test_db.add_discovery_feedback(seeded_user["id"], "hide_artist", "Artist 1")
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    annotate = patch(
+        "trackseerr.api.routes.discovery.annotate_item_statuses",
+        side_effect=lambda items, **_kw: [dict(i) for i in items],
+    )
+    with patch("trackseerr.for_me.get_or_build", return_value=snap), patch(
+        "trackseerr.for_me.build_now_row", return_value=None
+    ), annotate:
+        feed = client.get("/api/discovery/for-me", headers=headers)
+        page = client.get("/api/discovery/for-me/rows/trending", headers=headers)
+    assert [i["artist"] for i in _feed_rows(feed)[0]["items"]] == ["Artist 0", "Artist 2"]
+    assert [i["artist"] for i in page.json()["items"]] == ["Artist 0", "Artist 2"]
+
+
+def test_audit_15_bare_key_refused_on_for_me(app_and_client, seeded_user, seeded_admin, test_db, test_config):
+    _, client = app_and_client
+    bare = {"X-Api-Key": test_db.get_api_key()}
+    paths = ("/api/discovery/for-me", "/api/discovery/for-me/layout", "/api/concerts/near-me", "/api/concerts/saved")
+    for path in paths:
+        assert client.get(path, headers=bare).status_code == 403, path
+    assert client.post("/api/discovery/for-me/refresh", headers=bare).status_code == 403
+    named = {**bare, "X-Api-User": seeded_user["id"]}
+    assert client.get("/api/discovery/for-me/layout", headers=named).status_code == 200
+    assert client.get("/api/concerts/saved", headers=named).status_code == 200
+
+
+def test_artist_and_album_detail_fetch_run_in_the_interactive_lane(app_and_client, seeded_user, test_db, test_config):
+    from trackseerr.clients.mbid_enricher import _INTERACTIVE
+
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    seen: dict[str, bool] = {}
+    mock_discovery = MagicMock()
+
+    def _artist(_id):
+        seen["artist"] = _INTERACTIVE.get()
+        return None
+
+    def _album(_id):
+        seen["album"] = _INTERACTIVE.get()
+        return None
+
+    mock_discovery.get_artist_details.side_effect = _artist
+    mock_discovery.get_album_details.side_effect = _album
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+    assert client.get("/api/discovery/artist/deezer:artist:1", headers=headers).status_code == 404
+    assert client.get("/api/discovery/album/deezer:album:1", headers=headers).status_code == 404
+    assert seen == {"artist": True, "album": True}
+    assert _INTERACTIVE.get() is False
+
+
+def test_hot_row_present(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    hot = {"key": "hot", "title": "What's hot", "kind": "albums", "items": _make_items(12, "apple")}
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.apple_charts.rows_for_user", return_value=[hot]),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+        page = client.get("/api/discovery/for-me/rows/hot?offset=10&limit=10", headers=headers)
+    assert resp.status_code == 200
+    row = next(r for r in resp.json()["rows"] if r["key"] == "hot")
+    assert row["title"] == "What's hot"
+    assert [i["id"] for i in row["items"]] == [f"apple-{i}" for i in range(10)]
+    assert row["total"] == 12
+    assert page.status_code == 200 and len(page.json()["items"]) == 2
+
+
+def _get_feed(client, headers) -> dict:
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def test_feed_reports_profile_source(app_and_client, seeded_user, test_db, test_config):
+    from datetime import datetime, timezone
+
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    with patch("trackseerr.for_me._similar_library_seeds", return_value=["Portishead"]):
+        assert _get_feed(client, headers)["profile_source"] == "library"
+        test_db.insert_listen(
+            seeded_user["id"],
+            artist="Portishead",
+            title="Roads",
+            played_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
+        assert _get_feed(client, headers)["profile_source"] == "personal"
+
+
+def _add_media_server(db, server_id: str = "srv1") -> None:
+    with db._lock:
+        db.conn.execute("INSERT INTO media_servers (id, kind, name) VALUES (?, 'plex', 'Plex')", (server_id,))
+        db.conn.commit()
+
+
+def test_account_reports_unlinked_media_account(app_and_client, seeded_user, test_db, test_config):
+    from datetime import datetime, timezone
+
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    body = client.get("/api/account", headers=headers).json()
+    assert body["plays_recorded"] is False
+    assert body["media_account_linked"] is False
+    assert body["listenbrainz_connected"] is False
+
+    test_db.upsert_scrobble_config(seeded_user["id"], listenbrainz_username="lb_user")
+    assert client.get("/api/account", headers=headers).json()["listenbrainz_connected"] is True
+
+    _add_media_server(test_db)
+    test_db.link_server_user(seeded_user["id"], "srv1", "42", "testuser")
+    assert client.get("/api/account", headers=headers).json()["media_account_linked"] is True
+
+    test_db.insert_listen(
+        seeded_user["id"], artist="Portishead", title="Roads", played_at=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    )
+    assert client.get("/api/account", headers=headers).json()["plays_recorded"] is True
+
+
+def test_finding_3_lb_row_page_runs_shape_chart(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    lb_row = {
+        "key": "lb_recordings",
+        "title": "Top songs on ListenBrainz",
+        "kind": "tracks",
+        "items": [
+            {"id": f"lbrec-{i}", "item_type": "track", "title": f"Track {i}", "artist": "Same Artist"}
+            for i in range(4)
+        ] + [{"id": "lbrec-other", "item_type": "track", "title": "Other", "artist": "Other Artist"}],
+    }
+
+    with (
+        patch("trackseerr.discover_charts.get_row", return_value=lb_row),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me/rows/lb_recordings?offset=1&limit=5", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    # shape_chart caps Same Artist at 2 items, so total is 3 (not 5) and offset=1 returns 2 items
+    assert data["total"] == 3
+    assert [i["id"] for i in data["items"]] == ["lbrec-1", "lbrec-other"]
+
+
+def test_finding_3_chart_row_filters_hidden_before_slicing(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(5, prefix="trend")
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+    test_db.add_discovery_feedback(seeded_user["id"], "hide_artist", "Artist 0")
+    test_db.add_discovery_feedback(seeded_user["id"], "hide_artist", "Artist 1")
+
+    with patch(
+        "trackseerr.api.routes.discovery.annotate_item_statuses",
+        side_effect=lambda items, **_kw: [dict(i) for i in items],
+    ):
+        resp = client.get("/api/discovery/for-me/rows/trending?offset=0&limit=2", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 3
+    assert [i["artist"] for i in data["items"]] == ["Artist 2", "Artist 3"]

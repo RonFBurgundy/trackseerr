@@ -640,6 +640,34 @@ def test_explicit_write_tags_overrides_the_global_setting(env):
     assert inspect_audio_file(dest)["artist"] == "Daft Punk"
 
 
+def _seed_dp_track(env):
+    env.db.upsert_library_artist(LibraryArtist(id="dp", name="Daft Punk", monitored=True))
+    env.db.upsert_library_album(LibraryAlbum(id="disc", artist_id="dp", title="Discovery", year=2001))
+    env.db.upsert_library_track(LibraryTrack(id="t1", album_id="disc", artist_id="dp", title="One More Time"))
+
+
+def test_manual_import_tags_the_stored_credits_with_featured_artists(env):
+    _seed_dp_track(env)
+    env.db.update_media_management_settings({"tag_featured_artists": "in_artist"})
+    env.db.replace_track_artists(
+        "t1",
+        [
+            {"artist_name": "A", "role": "primary", "source": "musicbrainz"},
+            {"artist_name": "B", "role": "featured", "source": "musicbrainz"},
+        ],
+    )
+    src = make_mp3(env.staging / "a.mp3", TIT2="One More Time", TPE1="X/Y", TALB="Discovery", TRCK="1")
+    dest = Path(_commit(env, src, artist_id="dp", album_id="disc", track_id="t1", write_tags=True)["destination_path"])
+    assert inspect_audio_file(dest)["artist"] == "A feat. B"
+
+
+def test_manual_import_without_stored_credits_tags_the_catalog_artist(env):
+    _seed_dp_track(env)
+    src = make_mp3(env.staging / "a.mp3", TIT2="One More Time", TPE1="X/Y", TALB="Discovery", TRCK="1")
+    dest = Path(_commit(env, src, artist_id="dp", album_id="disc", track_id="t1", write_tags=True)["destination_path"])
+    assert inspect_audio_file(dest)["artist"] == "Daft Punk"
+
+
 def test_freshly_imported_file_needs_no_rename(env):
     env.db.update_media_management_settings(
         {

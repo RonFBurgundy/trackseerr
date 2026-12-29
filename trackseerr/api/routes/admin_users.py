@@ -18,7 +18,10 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
 
-from trackseerr.api.dependencies import get_config, get_db, require_admin, tier_of
+from plexapi.exceptions import PlexApiException
+import requests
+
+from trackseerr.api.dependencies import get_config, get_db, get_plex_client, require_admin, tier_of
 from trackseerr.api.schemas.admin_users import (
     AccountSettings,
     AdminUser,
@@ -26,11 +29,14 @@ from trackseerr.api.schemas.admin_users import (
     BulkPermissionsResult,
     CreatedAdminUser,
     PermissionLabel,
+    PlexCheckResult,
     ResetPasswordResponse,
 )
+from trackseerr.clients.plex import PlexClient, PlexCloudCallsBlocked
 from trackseerr.config import Config
 from trackseerr.local_login import throttle_key
 from trackseerr.models import UserPermission
+from trackseerr.redaction import safe_exc
 from trackseerr.storage import Database
 
 logger = logging.getLogger(__name__)
@@ -312,7 +318,21 @@ class AccountSettingsBody(BaseModel):
 # --------------------------------------------------------------------------- serialisation
 
 
-def serialize_user(db: Database, row: dict[str, Any], defaults: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+def _is_linked(db: Database, row: dict[str, Any], linked_ids: Optional[set[str]] = None) -> bool:
+    """Local accounts always count as linked; others need a server user link (same rule as the health check)."""
+    if str(row.get("auth_type") or "plex") == "local":
+        return True
+    if linked_ids is not None:
+        return str(row["id"]) in linked_ids
+    return bool(db.list_server_user_links(user_id=str(row["id"])))
+
+
+def serialize_user(
+    db: Database,
+    row: dict[str, Any],
+    defaults: Optional[dict[str, Any]] = None,
+    linked_ids: Optional[set[str]] = None,
+) -> dict[str, Any]:
     """The documented admin user shape. Built from an explicit allowlist of fields: no secret can leak."""
     defaults = defaults if defaults is not None else db.get_account_settings()
     overrides = {
@@ -343,6 +363,7 @@ def serialize_user(db: Database, row: dict[str, Any], defaults: Optional[dict[st
         "permissions": int(row["permissions"]),
         "disabled": bool(row.get("disabled")),
         "mfa_enabled": bool(row.get("mfa_enabled")),
+        "linked": _is_linked(db, row, linked_ids),
         "last_login_at": row.get("last_login_at"),
         "created_at": row.get("created_at"),
         "quotas": {"effective": effective, "overrides": overrides},
@@ -431,7 +452,49 @@ def list_permission_labels() -> list[dict[str, Any]]:
 @router.get("/users", response_model=list[AdminUser], response_model_exclude_unset=True)
 def list_admin_users(db: Database = Depends(get_db)) -> list[dict[str, Any]]:
     defaults = db.get_account_settings()
-    return [serialize_user(db, row, defaults) for row in db.list_users_admin()]
+    linked_ids = {str(link["user_id"]) for link in db.list_server_user_links()}
+    return [serialize_user(db, row, defaults, linked_ids) for row in db.list_users_admin()]
+
+
+@router.get("/users/plex-check", response_model=PlexCheckResult, response_model_exclude_unset=True)
+def plex_check_users(
+    db: Database = Depends(get_db),
+    plex: Optional[PlexClient] = Depends(get_plex_client),
+) -> dict[str, Any]:
+    """Plex sign-in users (not disabled) that are no longer on the sign-in Plex server's account.
+
+    Read-only. A Plex failure returns ``error`` and an empty list: "Plex could not be reached" never means
+    "everyone is gone".
+    """
+    if plex is None:
+        return {"checked": 0, "missing": [], "error": "Plex is not set up as the sign-in server."}
+    try:
+        plex_ids, plex_names = plex.list_account_user_ids()
+    except PlexCloudCallsBlocked as exc:
+        logger.warning("Plex user check blocked: %s", safe_exc(exc))
+        return {"checked": 0, "missing": [], "error": "Connect your Plex account in Settings to check users."}
+    except (PlexApiException, requests.RequestException) as exc:
+        logger.warning("Plex user check could not read the Plex account: %s", safe_exc(exc))
+        return {"checked": 0, "missing": [], "error": "Could not read the user list from Plex. Try again in a moment."}
+    if not plex_ids and not plex_names:
+        return {"checked": 0, "missing": [], "error": "Plex returned no users, so nothing was compared."}
+    linked_ids = {str(link["user_id"]) for link in db.list_server_user_links()}
+    candidates = [
+        row
+        for row in db.list_users_admin()
+        if str(row.get("auth_type") or "plex") == "plex" and not row.get("disabled")
+    ]
+    missing = [
+        {
+            "id": row["id"],
+            "username": row["username"],
+            "last_seen_at": row.get("last_login_at"),
+            "linked": _is_linked(db, row, linked_ids),
+        }
+        for row in candidates
+        if str(row["id"]) not in plex_ids and str(row["username"]).lower() not in plex_names
+    ]
+    return {"checked": len(candidates), "missing": missing}
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED, response_model=CreatedAdminUser, response_model_exclude_unset=True)

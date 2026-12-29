@@ -28,6 +28,7 @@ import {
 import { formatBytes } from '@/components/lists/formatters';
 import { getBackupDownloadUrl } from '@/services/backupService';
 import { useBackups } from '@/hooks/useBackups';
+import { formatTimestamp } from '@/lib';
 import type { BackupItem } from '@/types/backup';
 
 export interface BackupPanelProps {
@@ -130,12 +131,7 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
 
   const formatDate = (isoString?: string | null): string => {
     if (!isoString) return 'Unknown date';
-    try {
-      const d = new Date(isoString);
-      return Number.isNaN(d.getTime()) ? isoString : d.toLocaleString();
-    } catch {
-      return isoString;
-    }
+    return formatTimestamp(isoString);
   };
 
   return (

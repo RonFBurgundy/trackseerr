@@ -1,7 +1,9 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { useForMeRow } from '@/hooks/useForMe';
+import { useGemRowTracking } from '@/hooks/useGemEvents';
+import { isHiddenByFeedback, type CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { DiscoveryCard } from './DiscoveryCard';
 import { resolveItemStatus } from './itemStatus';
@@ -11,12 +13,13 @@ export interface ForMeRowViewProps {
   onBack: () => void;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
   onOpenItem: (item: DiscoveryItem) => void;
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  onFeedback?: CardFeedbackHandler;
+  /** Lowercased names of artists hidden this session; their cards are not shown. */
+  hiddenArtists?: ReadonlySet<string>;
+  hiddenGenres?: ReadonlySet<string>;
   onDropOptimistic?: (ids: readonly string[]) => void;
   refreshNonce?: number;
   isAdmin?: boolean;
@@ -27,17 +30,19 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
   onBack,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
   onOpenItem,
   onRequestClick,
-  onPlayTrack,
   onOpenArtist,
+  onFeedback,
+  hiddenArtists,
+  hiddenGenres,
   onDropOptimistic,
   refreshNonce = 0,
   isAdmin = false,
 }) => {
-  const { row, items, isLoading, error, hasMore, loadMore } = useForMeRow(rowKey, onDropOptimistic, refreshNonce);
+  const { row, items: allItems, isLoading, error, hasMore, loadMore } = useForMeRow(rowKey, onDropOptimistic, refreshNonce);
+  const items = hiddenArtists ? allItems.filter((it) => !isHiddenByFeedback(it, hiddenArtists, hiddenGenres)) : allItems;
+  const tracked = useGemRowTracking(rowKey, items, { onOpenItem, onRequestClick, onOpenArtist, onFeedback });
 
   return (
     <div className="space-y-6">
@@ -71,20 +76,20 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
           {items.map((item) => {
             const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
-            const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
             return (
-              <DiscoveryCard
-                key={item.id}
-                item={item}
-                status={status}
-                isPlayingThis={isPlayingThis}
-                onOpen={onOpenItem}
-                onRequest={onRequestClick}
-                onPlay={onPlayTrack}
-                onOpenArtist={onOpenArtist}
-                isAdmin={isAdmin}
-              />
+              <div key={item.id} ref={tracked.trackCard(item)} className="min-w-0">
+                <DiscoveryCard
+                  item={item}
+                  status={status}
+                  onOpen={tracked.onOpenItem}
+                  onRequest={tracked.onRequestClick}
+                  onOpenArtist={tracked.onOpenArtist}
+                  onFeedback={tracked.onFeedback}
+                  isAdmin={isAdmin}
+                  className="h-full"
+                />
+              </div>
             );
           })}
         </div>

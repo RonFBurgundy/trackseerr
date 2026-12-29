@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from pydantic import Field
+
 from trackseerr.api.response_models import ApiModel
 
 
@@ -32,6 +34,8 @@ class ConcertShow(ApiModel):
     provider: str
     artists: list[ConcertArtist]
     saved: bool = False
+    reason: Optional[str] = None
+    support_acts: list[str] = Field(default_factory=list)
 
 
 class ConcertShowList(ApiModel):

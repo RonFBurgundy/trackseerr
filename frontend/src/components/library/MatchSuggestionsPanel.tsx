@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { isRowToggleClick } from '@/components/lists/rowClick';
 import { ChevronDown, ExternalLink, FileCheck, Loader2 } from 'lucide-react';
 import type { MatchCandidate } from '@/types/models';
 import { useMatchSuggestions } from '@/hooks/useMatchSuggestions';
@@ -32,11 +34,21 @@ const CandidateRow: React.FC<{
   onUse: () => void;
 }> = ({ candidate, albumTrackCount, disabled, isApplying, onUse }) => {
   const [open, setOpen] = useState<boolean>(false);
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const artist = candidate.is_various ? 'Various Artists' : candidate.artist_credit || candidate.target_artist;
   const kind = releaseKind(candidate);
   const percent = Math.round(candidate.confidence);
   return (
-    <div className="p-2.5 flex flex-col gap-1 hover:bg-[#141414]">
+    <div
+      className="p-2.5 flex flex-col gap-1 hover:bg-[#141414] lg:cursor-pointer"
+      onClick={
+        isDesktop
+          ? (e: React.MouseEvent<HTMLElement>) => {
+              if (isRowToggleClick(e)) setOpen((v) => !v);
+            }
+          : undefined
+      }
+    >
       <span className="text-white font-medium truncate">{candidate.title || 'Untitled'}</span>
       <span className="text-xs text-neutral-400 truncate">
         {artist}
@@ -67,7 +79,7 @@ const CandidateRow: React.FC<{
         </TapeDeckButton>
       </div>
       {open && (
-        <div className="border-t border-[#222222] pt-2 font-mono text-tiny flex flex-col gap-2">
+        <div data-row-control className="border-t border-[#222222] pt-2 font-mono text-tiny flex flex-col gap-2">
           {candidate.reasons.length > 0 && (
             <ul className="text-neutral-400 list-disc pl-4 space-y-0.5">
               {candidate.reasons.map((r) => (

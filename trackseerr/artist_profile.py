@@ -11,14 +11,16 @@ import concurrent.futures
 import logging
 import re
 import sqlite3
+import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
 import requests
 
-from trackseerr import artist_links, lidarr_library
+from trackseerr import artist_links, lidarr_library, mb_metadata_store, similar_artists
 from trackseerr.artist_links import ArtistLink, LibraryIndex, LidarrLibraryIndex, NativeLibraryIndex
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
+from trackseerr.lidarr_release import titles_match
 from trackseerr.library_manager import MODE_LIDARR, get_library_mode
 from trackseerr.storage import Database, clean_library_name
 
@@ -94,7 +96,7 @@ class LibrarySource:
     def _from_native(self, artist_id: str) -> Optional[tuple[dict[str, Any], list[dict[str, Any]]]]:
         from trackseerr.api.routes.library._shared import (
             _enrich_artists,
-            _versioned_art_url,
+            album_cover_url,
         )
         from trackseerr.artist_refresh import _album_track_counts
 
@@ -122,9 +124,7 @@ class LibrarySource:
                 "title": alb.get("title") or "",
                 "year": alb.get("year") or _year(alb.get("release_date")),
                 "release_date": alb.get("release_date"),
-                "cover_url": _versioned_art_url(
-                    "album", alb["id"], alb.get("art_version"), alb.get("cover_url")
-                ),
+                "cover_url": album_cover_url(alb["id"], alb.get("art_version"), alb.get("cover_url")),
                 "track_count": int(alb.get("total_tracks") or stored.get(alb["id"], 0) or 0),
                 "track_file_count": with_files.get(alb["id"], 0),
                 "monitored": bool(alb.get("monitored", True)),
@@ -268,8 +268,31 @@ def match_discography(
 # ---------------------------------------------------------------------------------------------------- profile
 
 
-def _fetch_top_tracks(discovery: Any, discovery_id: Optional[str]) -> list[dict[str, Any]]:
-    """Deezer top tracks (up to 10) raw items; [] for non-Deezer ids or when Deezer fails."""
+def _musicbrainz_top_tracks(db: Any, discovery: Any, discovery_id: str) -> list[dict[str, Any]]:
+    mbid = discovery_id.removeprefix("musicbrainz:artist:")
+    try:
+        # ListenBrainz needs only the MBID; fetch details (for the Deezer fallback name) only when it is empty,
+        # so a cold page does not fetch the same artist details twice in parallel.
+        tracks = similar_artists._cached_listenbrainz_top(db, mbid, TOP_TRACKS_LIMIT) if mbid else []
+        if not tracks:
+            details = discovery.get_artist_details(discovery_id)
+            name = str((details or {}).get("name") or "")
+            tracks = similar_artists.artist_top_tracks(db, discovery, name, mbid, limit=TOP_TRACKS_LIMIT)
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("Top tracks unavailable for %s: %s", discovery_id, exc)
+        return []
+    return [
+        {"id": f"musicbrainz:recording:{t.recording_mbid}" if t.recording_mbid else None,
+         "recording_mbid": t.recording_mbid or None, "artist": t.artist or None,
+         "title": t.title, "album": t.album, "duration": None, "preview_url": None}
+        for t in tracks
+    ]
+
+
+def _fetch_top_tracks(db: Any, discovery: Any, discovery_id: Optional[str]) -> list[dict[str, Any]]:
+    """Top tracks (up to 10) raw items: Deezer, or MusicBrainz/ListenBrainz for ``musicbrainz:artist:`` ids."""
+    if discovery_id and discovery_id.startswith("musicbrainz:artist:"):
+        return _musicbrainz_top_tracks(db, discovery, discovery_id)
     if not discovery_id or not discovery_id.startswith("deezer:artist:"):
         return []
     try:
@@ -280,9 +303,18 @@ def _fetch_top_tracks(discovery: Any, discovery_id: Optional[str]) -> list[dict[
         return []
 
 
-def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any) -> list[dict[str, Any]]:
-    """Shapes and annotates raw top tracks with status."""
-    items = [{**t, "item_type": "track"} for t in (raw or [])[:TOP_TRACKS_LIMIT]]
+def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any, artist_name: str = "") -> list[dict[str, Any]]:
+    """Shapes and annotates raw top tracks with status.
+
+    ``artist_name`` (the profile artist) is stamped on every track so the library lookup can match owned songs by
+    artist + title; without an artist every top track would read as not owned.
+    """
+    items = []
+    for t in (raw or [])[:TOP_TRACKS_LIMIT]:
+        item = {**t, "item_type": "track"}
+        if artist_name:
+            item["artist"] = artist_name
+        items.append(item)
     annotated = annotate(items)
     result = []
     for t in annotated:
@@ -301,8 +333,67 @@ def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any) -> list[dict[str
     return result
 
 
-def _top_tracks(discovery: Any, discovery_id: Optional[str], annotate: Any) -> list[dict[str, Any]]:
-    return _shape_top_tracks(_fetch_top_tracks(discovery, discovery_id), annotate)
+def _top_tracks(
+    db: Any, discovery: Any, discovery_id: Optional[str], annotate: Any, artist_name: str = ""
+) -> list[dict[str, Any]]:
+    return _shape_top_tracks(_fetch_top_tracks(db, discovery, discovery_id), annotate, artist_name)
+
+
+_MB_ARTIST_PREFIX = "musicbrainz:artist:"
+
+
+_MBID_LOOKUP_RETRY_SECONDS = 20 * 60.0
+_MBID_OVERLAP_MIN = 2
+_mbid_lookup_failed_at: dict[str, float] = {}
+
+
+def _name_resolved_mbid(db: Any, name: str) -> tuple[str, bool]:
+    """``(mbid, unambiguous)`` for a name-only MusicBrainz lookup; an unanswered lookup is not retried for 20 minutes."""
+    key = clean_library_name(name)
+    failed_at = _mbid_lookup_failed_at.get(key)
+    if failed_at is not None and time.monotonic() - failed_at < _MBID_LOOKUP_RETRY_SECONDS:
+        return "", False
+    enricher = mb_metadata_store.get_shared_enricher(db)
+    try:
+        answered, resolved = enricher.resolve_artist_mbid(name)
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("MBID lookup for artist page %r failed: %s", name, exc)
+        answered, resolved = False, None
+    if not answered:
+        _mbid_lookup_failed_at[key] = time.monotonic()
+        return "", False
+    mbid = (resolved or "").strip()
+    return mbid, bool(mbid) and enricher.artist_exact_hit_count(name) == 1
+
+
+def _canonical_discovery_id(
+    db: Any, link: ArtistLink, discovery_id: Optional[str], name: str
+) -> tuple[Optional[str], bool]:
+    """``(id, verified)``: the MusicBrainz artist id for this artist when one is known or cheaply resolvable, else None.
+
+    Every entry point (Discover card, taste map, library) lands on the same page this way: the MusicBrainz id
+    carries the discography and the ListenBrainz top tracks, while Deezer/iTunes ids are only a fallback.
+    ``verified`` is False for an id resolved from the name alone when other artists share that name; the caller
+    must then confirm it by discography overlap before switching pages.
+    """
+    if discovery_id and discovery_id.startswith(_MB_ARTIST_PREFIX):
+        return discovery_id, True
+    mbid = (link.mbid or "").strip()
+    verified = True
+    if not mbid and name:
+        mbid, verified = _name_resolved_mbid(db, name)
+    return (f"{_MB_ARTIST_PREFIX}{mbid}" if mbid else None), verified
+
+
+def _discographies_overlap(mb_details: dict[str, Any], *others: Any) -> bool:
+    """True when the MusicBrainz page shares at least two release-group titles with the other album lists."""
+    theirs: list[str] = []
+    for other in others:
+        groups = other if isinstance(other, list) else [it for g in DISCOGRAPHY_GROUPS for it in ((other or {}).get(g) or [])]
+        theirs.extend(str(it.get("title") or "") for it in groups if isinstance(it, dict))
+    ours = [str(it.get("title") or "") for g in DISCOGRAPHY_GROUPS for it in (mb_details.get(g) or [])]
+    shared = {i for i, mine in enumerate(ours) if any(titles_match(mine, t) for t in theirs)}
+    return len(shared) >= _MBID_OVERLAP_MIN
 
 
 def _fetch_details(discovery: Any, discovery_id: str) -> Optional[dict[str, Any]]:
@@ -314,13 +405,13 @@ def _fetch_details(discovery: Any, discovery_id: str) -> Optional[dict[str, Any]
 
 
 def _fetch_details_and_top(
-    discovery: Any, discovery_id: Optional[str]
+    db: Any, discovery: Any, discovery_id: Optional[str]
 ) -> tuple[Optional[dict[str, Any]], list[dict[str, Any]]]:
     if not discovery_id:
         return None, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         fut_details = executor.submit(_fetch_details, discovery, discovery_id)
-        fut_top = executor.submit(_fetch_top_tracks, discovery, discovery_id)
+        fut_top = executor.submit(_fetch_top_tracks, db, discovery, discovery_id)
         details = fut_details.result()
         top_raw = fut_top.result()
     return details, top_raw
@@ -402,7 +493,7 @@ def build_profile(  # noqa: C901
 
     if discovery_id:
         prefetch_id = discovery_id
-        details, prefetched_raw = _fetch_details_and_top(discovery, discovery_id)
+        details, prefetched_raw = _fetch_details_and_top(db, discovery, discovery_id)
         if index is not None:
             link = artist_links.resolve_from_discovery(db, discovery, discovery_id, library=index, details=details)
         else:
@@ -416,17 +507,31 @@ def build_profile(  # noqa: C901
         if not link.name:
             return None
         if link.discovery_id:
+            mb_first = f"{_MB_ARTIST_PREFIX}{link.mbid.strip()}" if (link.mbid or "").strip() else None
+            if mb_first and mb_first != link.discovery_id:  # the library already knows the MusicBrainz id: skip the detour
+                details, prefetched_raw = _fetch_details_and_top(db, discovery, mb_first)
+                if details:
+                    link.discovery_id = mb_first
+            if not details:
+                details, prefetched_raw = _fetch_details_and_top(db, discovery, link.discovery_id)
             prefetch_id = link.discovery_id
-            details, prefetched_raw = _fetch_details_and_top(discovery, link.discovery_id)
 
     library_data = None
     if source is not None and link.library_artist_id:
         library_data = source.artist_and_albums(link.library_artist_id)
 
     effective_discovery_id = link.discovery_id or discovery_id
+    canonical_id, verified = _canonical_discovery_id(
+        db, link, discovery_id, link.name or (details or {}).get("name") or ""
+    )
+    if canonical_id and canonical_id != effective_discovery_id:
+        mb_details, mb_top = _fetch_details_and_top(db, discovery, canonical_id)
+        library_titles = (library_data[1] if library_data else []) or []
+        if mb_details and (verified or _discographies_overlap(mb_details, details, library_titles)):
+            effective_discovery_id, details, prefetched_raw, prefetch_id = canonical_id, mb_details, mb_top, canonical_id
     if effective_discovery_id != prefetch_id:
         if effective_discovery_id:
-            details, prefetched_raw = _fetch_details_and_top(discovery, effective_discovery_id)
+            details, prefetched_raw = _fetch_details_and_top(db, discovery, effective_discovery_id)
         else:
             details, prefetched_raw = None, []
 
@@ -467,7 +572,7 @@ def build_profile(  # noqa: C901
             if summary
             else None
         ),
-        "top_tracks": _shape_top_tracks(prefetched_raw, annotate),
+        "top_tracks": _shape_top_tracks(prefetched_raw, annotate, name),
         "discography": {**matched, "library_only": library_only},
     }
 
@@ -481,7 +586,7 @@ def warm_profile_cache(db: Database, discovery: Any, library_artist_id: str) -> 
         if not link.discovery_id:
             return False
         discovery.get_artist_details(link.discovery_id)
-        _fetch_top_tracks(discovery, link.discovery_id)
+        _fetch_top_tracks(db, discovery, link.discovery_id)
         return True
     except (requests.RequestException, ValueError) as exc:
         logger.warning("warm_profile_cache failed for %s: %s", library_artist_id, exc)

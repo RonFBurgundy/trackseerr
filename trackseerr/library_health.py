@@ -49,6 +49,7 @@ KIND_WEAK = "weak_match"
 KIND_ORPHAN_TORRENT = "orphan_torrent"
 KIND_CLEANUP_FAILED = "cleanup_failed"
 KIND_LONG_NAME = "long_name"
+KIND_EDITION_MISMATCH = "edition_mismatch"
 
 CAUSE_FOLDER = "folder_not_in_server"
 CAUSE_NOT_SCANNED = "not_scanned_yet"
@@ -63,6 +64,7 @@ CAUSE_WEAK = "weak_tag_match"
 CAUSE_ORPHAN_TORRENT = "orphan_torrent"
 CAUSE_CLEANUP_FAILED = "cleanup_failed"
 CAUSE_LONG_NAME = "name_too_long"
+CAUSE_EDITION_MISMATCH = "edition_mismatch"
 
 # Container extensions (no dot) each server type cannot play or index. Plex skips these; Jellyfin and Subsonic servers
 # index anything their ffmpeg/transcoder can read, so their sets are empty. These extensions are added to the disk walk
@@ -87,6 +89,7 @@ SUGGESTIONS: dict[str, str] = {
     CAUSE_ORPHAN_TORRENT: "This torrent is in TrackSeerr's category but TrackSeerr never grabbed or imported it. It is never removed automatically: remove it yourself, with or without its files.",
     CAUSE_CLEANUP_FAILED: "TrackSeerr could not remove this finished torrent after 3 attempts. Check the download client, then retry.",
     CAUSE_LONG_NAME: "These names are too long for some file systems and tools, like the Unraid mover. Open Rename and apply it to shorten them.",
+    CAUSE_EDITION_MISMATCH: "These files don't match the edition picked for this album (track count, track numbers or recording IDs differ). Open the album and use Change edition to pick the one you own; Self-Heal then fixes the tags on its next run.",
 }
 
 SUGGEST_SAMPLE = 500
@@ -363,6 +366,37 @@ def _record_long_names(db: Any, music_root: Path, seen_at: str) -> int:
         db.upsert_library_health_findings(filtered[i : i + _SCAN_BATCH], seen_at)
     db.delete_library_health_findings_not_seen([KIND_LONG_NAME], seen_at)
     return len(filtered)
+
+
+def record_edition_mismatch_findings(db: Any, findings: list[dict[str, Any]], seen_at: str) -> int:
+    """Upsert one ``edition_mismatch`` finding per album, drop dismissed ones, and prune albums no longer flagged."""
+    dismissed = _Dismissed(db.list_library_health_dismissals())
+    rows: list[dict[str, Any]] = []
+    for f in findings:
+        path = str(f.get("album_path") or "")
+        if not path or dismissed.covers(path):
+            continue
+        rows.append(
+            {
+                "kind": KIND_EDITION_MISMATCH,
+                "server_kind": None,
+                "cause": CAUSE_EDITION_MISMATCH,
+                "group_key": f"album:{f['album_id']}",
+                "path": path,
+                "detail": {
+                    "album_id": f["album_id"],
+                    "album_title": f.get("album_title"),
+                    "artist_name": f.get("artist_name"),
+                    "file_count": f.get("file_count"),
+                    "fields": list(f.get("fields") or []),
+                    "sample": list(f.get("sample") or []),
+                },
+            }
+        )
+    for i in range(0, len(rows), _SCAN_BATCH):
+        db.upsert_library_health_findings(rows[i : i + _SCAN_BATCH], seen_at)
+    db.delete_library_health_findings_not_seen([KIND_EDITION_MISMATCH], seen_at)
+    return len(rows)
 
 
 def _shorten_folder(

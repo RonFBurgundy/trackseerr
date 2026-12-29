@@ -260,6 +260,36 @@ class ListenBrainzClient:
             logger.warning("ListenBrainz submit-listens rejected (HTTP %d): %s", response.status_code, detail)
             raise ListenBrainzError(response.status_code, detail or f"HTTP {response.status_code}")
 
+    def submit_import(self, token: str, payload: list[dict[str, Any]]) -> tuple[Optional[int], Optional[int]]:
+        """Submit one batch of past listens (``listen_type: import``) with the caller's own token.
+
+        Returns ``(X-RateLimit-Remaining, X-RateLimit-Reset)`` from the response, either ``None`` when absent.
+        Raises ``ListenBrainzError`` on a rejected batch or when 429/5xx outlast the retries.
+        """
+        if is_read_only():
+            log_blocked("listenbrainz import")
+            return None, None
+        response = self._request(
+            "POST", "/1/submit-listens", token, json={"listen_type": "import", "payload": payload}
+        )
+        if response.status_code != 200:
+            detail = ""
+            try:
+                body = response.json()
+                detail = str(body.get("error", "")) if isinstance(body, dict) else ""
+            except ValueError:
+                detail = response.text[:200]
+            logger.warning("ListenBrainz import rejected (HTTP %d): %s", response.status_code, detail)
+            raise ListenBrainzError(response.status_code, detail or f"HTTP {response.status_code}")
+
+        def _header(name: str) -> Optional[int]:
+            try:
+                return int(response.headers.get(name, ""))
+            except (TypeError, ValueError):
+                return None
+
+        return _header("X-RateLimit-Remaining"), _header("X-RateLimit-Reset")
+
     def validate_token(self, token: str) -> Optional[str]:
         """Return the ListenBrainz username for a valid token, ``None`` for an invalid one."""
         response = self._request("GET", "/1/validate-token", token)

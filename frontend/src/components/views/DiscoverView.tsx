@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack, RequestItemOptions } from '@/types/models';
+import type { NavigateOptions } from '@/hooks';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 import {
   ArtistProfileView,
   DiscoveryAlbumModal,
@@ -8,6 +9,7 @@ import {
   ForMeFeed,
   ForMeRowView,
   PickArtistsModal,
+  TasteMapPanel,
   resolveItemStatus,
 } from '@/components/discovery';
 import type { UseDiscoveryReturn } from '@/hooks/useDiscovery';
@@ -16,6 +18,9 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
+import { useDiscoverFeedback } from '@/hooks/useDiscoverFeedback';
+import { useDiscoverViewMode, useTasteMap } from '@/hooks/useTasteMap';
+import { useTasteMapTimeline } from '@/hooks/useTasteMapTimeline';
 import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
 import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
@@ -25,6 +30,8 @@ import { errorMessage } from '@/services/apiClient';
 import {
   SearchBar,
   CassetteLoader,
+  TabStrip,
+  TapeDeckButton,
   ToastBanner,
 } from '@/components/ui';
 import { PageFrame, RefreshBinding } from '@/components/layout';
@@ -34,14 +41,12 @@ export interface DiscoverViewProps {
   discovery: UseDiscoveryReturn;
   /** Current discover route; `artistId` drills into an artist profile. */
   route: DiscoverRoute;
-  onNavigate: (route: AppRoute) => void;
+  onNavigate: (route: AppRoute, options?: NavigateOptions) => void;
   /** Step up to `parent`: history back when the previous entry is that parent, otherwise replace with it. */
   onNavigateUp: (parent: AppRoute) => void;
   /** Library links and chips on the profile render only for admins. */
   isAdmin: boolean;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
+  currentUserId?: string;
   onRequest: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   /** POST /api/requests/batch with kind=discography. Throws the server's quota/duplicate message. */
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
@@ -52,15 +57,18 @@ export interface DiscoverViewProps {
 
 const DISCOVER_HOME: DiscoverRoute = { tab: 'discover' };
 
+const VIEW_OPTIONS = [
+  { id: 'feed', label: 'Feed' },
+  { id: 'map', label: 'Map' },
+] as const;
+
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
   discovery,
   route,
   onNavigate,
   onNavigateUp,
   isAdmin,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
+  currentUserId,
   onRequest,
   onRequestDiscography,
   requestedIds,
@@ -94,6 +102,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setDismissingPicks(false);
     }
   }, [skipFavorites, showToast, favorites.error]);
+  const { hiddenArtists, hiddenGenres, sendFeedback, unhide } = useDiscoverFeedback(showToast);
+  const viewMode = useDiscoverViewMode(currentUserId);
+  const { mode: rememberedMode, setMode: setRememberedMode } = viewMode;
+  useEffect(() => {
+    if (route.sub && route.sub !== rememberedMode) setRememberedMode(route.sub);
+  }, [route.sub, rememberedMode, setRememberedMode]);
+  const activeMode = route.sub ?? rememberedMode;
+  const showMap = activeMode === 'map';
+  const tasteMapActive = showMap && discovery.category === 'feed' && !route.artistId && !route.forMeRow;
+  const taste = useTasteMap(tasteMapActive, showToast);
+  const timeline = useTasteMapTimeline(tasteMapActive && taste.window === 'time', currentUserId);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -144,6 +163,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     [closeAlbum, closeTrack, onNavigate]
   );
 
+  /** The server resolved this artist to its canonical id: swap the URL in place so back/forward see one page. */
+  const followCanonicalArtist = useCallback(
+    (canonicalId: string): void => onNavigate({ tab: 'discover', artistId: canonicalId }, { replace: true }),
+    [onNavigate]
+  );
+
   const currentAlbumId = album.album?.id;
   const openedTrack = trackDetail.track;
   /** From the track modal: show the track's album, reusing the album modal when it is already open on it. */
@@ -159,7 +184,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   );
 
   const handleOpenItem = (item: DiscoveryItem): void => {
-    if (item.id.startsWith('lastfm:') || item.id.startsWith('listenbrainz:')) {
+    if (item.id.startsWith('lastfm:') || item.id.startsWith('listenbrainz:') || item.id.startsWith('apple:')) {
       void openTrack(item);
       return;
     }
@@ -182,23 +207,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     onDropOptimistic(ids);
   }, [trackDetail.isLoading, trackDetail.detail, onDropOptimistic]);
 
-  const requestWithBusy = async (item: DiscoveryItem): Promise<void> => {
+  /** Resolves true when the request went through, false when it failed (the failure is toasted). */
+  const requestWithBusy = async (item: DiscoveryItem): Promise<boolean> => {
     setRequestingId(item.id);
     try {
       await onRequest(item);
       if (route.artistId) {
         setProfileRefreshNonce((n) => n + 1);
       }
+      return true;
     } catch (err: unknown) {
       showToast(errorMessage(err, 'Request failed'), 'error');
+      return false;
     } finally {
       setRequestingId(null);
     }
   };
 
-  const handleRequestClick = async (e: React.MouseEvent, item: DiscoveryItem) => {
+  const handleRequestClick = async (e: React.MouseEvent, item: DiscoveryItem): Promise<boolean> => {
     e.stopPropagation();
-    await requestWithBusy(item);
+    return requestWithBusy(item);
   };
 
   const current = album.album;
@@ -210,11 +238,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       isLoading={album.isLoading}
       requestedIds={requestedIds}
       requestingId={requestingId}
-      currentPreviewTrackId={currentPreviewTrackId}
-      isPreviewPlaying={isPreviewPlaying}
       issuesHook={issuesHook}
       onClose={closeAlbum}
-      onPlayTrack={onPlayTrack}
       onRequestAlbum={() => void requestWithBusy(current)}
       onRequestTrack={(item) => void requestWithBusy(item)}
       onOpenTrack={(item) => void openTrack(item)}
@@ -235,11 +260,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       error={trackDetail.error}
       requestedIds={requestedIds}
       requestingId={requestingId}
-      currentPreviewTrackId={currentPreviewTrackId}
-      isPreviewPlaying={isPreviewPlaying}
       issuesHook={issuesHook}
       onClose={closeTrack}
-      onPlayTrack={onPlayTrack}
       onRequestTrack={(item) => void requestWithBusy(item)}
       onRequestAlbum={(item) => void requestWithBusy(item)}
       onOpenArtist={openArtist}
@@ -263,14 +285,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           onToast={showToast}
           onOpenAlbum={handleOpenItem}
           onOpenTrack={(item) => void openTrack(item)}
-          onPlayTrack={onPlayTrack}
-          currentPreviewTrackId={currentPreviewTrackId}
-          isPreviewPlaying={isPreviewPlaying}
           onRequest={onRequest}
           onRequestDiscography={onRequestDiscography}
           requestedIds={requestedIds}
           refreshNonce={profileRefreshNonce}
           onDropOptimistic={onDropOptimistic}
+          onCanonicalId={followCanonicalArtist}
         />
         {albumModal}
         {trackModal}
@@ -279,12 +299,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     );
   }
 
+  const mapActive = showMap && discovery.category === 'feed' && !route.forMeRow;
+
   return (
     <PageFrame
-      bodyClassName="space-y-6"
+      bodyClassName={mapActive ? 'gap-2' : 'space-y-6'}
+      scroll={!mapActive}
       ariaLabel="Discover results"
       actions={
-        <div className="max-w-lg">
+        <div className="flex min-w-0 items-stretch gap-1.5">
           <SearchBar
             value={discovery.query}
             onChange={(val) => {
@@ -292,11 +315,31 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               else discovery.search(val);
             }}
             placeholder="Search albums, artists, or tracks..."
+            className="flex-1 min-w-0"
           />
+          {discovery.category === 'feed' && !route.forMeRow && (
+            <TabStrip aria-label="Discover view" className="shrink-0">
+              {VIEW_OPTIONS.map((opt) => (
+                <TapeDeckButton
+                  key={opt.id}
+                  size="sm"
+                  active={activeMode === opt.id}
+                  aria-pressed={activeMode === opt.id}
+                  onClick={() => {
+                    const next = opt.id === 'map' ? 'map' : 'feed';
+                    setRememberedMode(next);
+                    onNavigate({ tab: 'discover', sub: next }, { replace: true });
+                  }}
+                >
+                  {opt.label}
+                </TapeDeckButton>
+              ))}
+            </TabStrip>
+          )}
         </div>
       }
     >
-      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
+      {discovery.category === 'feed' && !route.forMeRow && !showMap && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
       {toastBanner}
       <PickArtistsModal
         isOpen={pickerEditOpen}
@@ -316,15 +359,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onBack={() => onNavigateUp(DISCOVER_HOME)}
             requestedIds={requestedIds}
             requestingId={requestingId}
-            currentPreviewTrackId={currentPreviewTrackId}
-            isPreviewPlaying={isPreviewPlaying}
             onOpenItem={handleOpenItem}
             onRequestClick={handleRequestClick}
-            onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
+            onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
+            hiddenArtists={hiddenArtists}
+            hiddenGenres={hiddenGenres}
             onDropOptimistic={onDropOptimistic}
             refreshNonce={forMeRowRefreshNonce}
             isAdmin={isAdmin}
+          />
+        ) : showMap ? (
+          <TasteMapPanel
+            taste={taste}
+            timeline={timeline}
+            hiddenArtists={hiddenArtists}
+            hiddenGenres={hiddenGenres}
+            isAdmin={isAdmin}
+            onOpenLibrary={(artistId) => onNavigate({ tab: 'library', sub: 'artists', detail: { artistId } })}
+            onOpenArtist={openArtist}
+            onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
           />
         ) : (
           <ForMeFeed
@@ -351,24 +405,30 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onToast={showToast}
             onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
             setup={forMe.setup}
+            profileSource={forMe.profileSource}
             onPickArtists={() => setPickerEditOpen(true)}
             showPickBanner={favorites.data !== null && !favorites.data.onboarding_done}
             onDismissPickBanner={() => void dismissPickBanner()}
             isDismissingPickBanner={dismissingPicks}
-            onSetupListenBrainz={() => onNavigate(settingsRouteFor('requests', 'scrobbling'))}
+            onSetupListenBrainz={() => onNavigate(settingsRouteFor('account'))}
             onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
             onLoadMore={(key) => void forMe.loadMore(key)}
             loadingMoreByRow={forMe.loadingMore}
             requestedIds={requestedIds}
             requestingId={requestingId}
-            currentPreviewTrackId={currentPreviewTrackId}
-            isPreviewPlaying={isPreviewPlaying}
             onOpenItem={handleOpenItem}
             onRequestClick={handleRequestClick}
-            onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
+            onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
+            hiddenArtists={hiddenArtists}
+            hiddenGenres={hiddenGenres}
             isAdmin={isAdmin}
+            currentUserId={currentUserId}
+            onUndoHidden={(kind, name) => {
+              unhide(kind, name);
+              taste.clearCache();
+            }}
           />
         )
       ) : (
@@ -398,17 +458,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
               {discovery.items.map((item) => {
                 const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
-                const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
                 return (
                   <DiscoveryCard
                     key={item.id}
                     item={item}
                     status={status}
-                    isPlayingThis={isPlayingThis}
                     onOpen={handleOpenItem}
                     onRequest={handleRequestClick}
-                    onPlay={onPlayTrack}
                     onOpenArtist={openArtist}
                     isAdmin={isAdmin}
                   />

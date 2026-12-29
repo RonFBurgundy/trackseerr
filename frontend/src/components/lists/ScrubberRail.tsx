@@ -46,6 +46,12 @@ export function groupIndexForOffset(groups: readonly GroupIndexGroup[], index: n
   return found;
 }
 
+/** Clamps the balloon's top offset so it stays within `[0, railHeight - balloonHeight]`. */
+function clampBalloonY(centerY: number, railHeight: number, balloonHeight: number): number {
+  const maxY = Math.max(0, railHeight - balloonHeight);
+  return Math.max(0, Math.min(maxY, centerY - balloonHeight / 2));
+}
+
 const DESKTOP_WIDTH_PX = 28;
 /** Width the desktop rail's slot keeps while a list loads, so rows do not reflow when the rail appears. */
 export const SCRUBBER_RESERVED_WIDTH_PX = DESKTOP_WIDTH_PX;
@@ -60,7 +66,7 @@ const DESKTOP_LABEL_PAD_PX = 14;
  * (about 16px) plus OVERLAY_LABEL_PAD_PX at rest. Published to the scroll element as `--overlay-rail-w` so the
  * list's right padding (index.css) is derived from this one constant.
  */
-const OVERLAY_WIDTH_PX = 24;
+export const OVERLAY_WIDTH_PX = 24;
 const OVERLAY_LABEL_PAD_PX = 3;
 const MIN_LABEL_GAP_PX = 16;
 const MIN_LABEL_GAP_TOUCH_PX = 14;
@@ -99,11 +105,13 @@ export function layoutRailItems(count: number, heightPx: number, minLabelGapPx: 
 }
 
 /**
- * Short form of a group label for the slim overlay rail (about 18px wide): `2010` -> `'10`, `14:00` -> `14`, `Sep 2026` -> `Sep`,
- * and anything else its first three characters. The balloon always shows the full label.
+ * Short form of a group label for the slim overlay rail (about 18px wide): `2010` -> `'10`, `14:00` -> `14`,
+ * `Jan 2021` -> `'21`, `Sep 2026` -> `Sep`, and anything else its first three characters. The balloon always shows the full label.
  */
 export function overlayLabel(label: string): string {
   if (/^\d{4}$/.test(label)) return `'${label.slice(2)}`;
+  const janMatch = /^Jan\s+(\d{4})$/.exec(label);
+  if (janMatch) return `'${janMatch[1].slice(2)}`;
   if (/^\d{2}:\d{2}$/.test(label)) return label.slice(0, 2);
   return label.length > 3 ? label.slice(0, 3).trimEnd() : label;
 }
@@ -273,7 +281,10 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
     const frac = clamp(f - i, 0, 0.999);
 
     const balloon = balloonRef.current;
-    if (balloon) balloon.style.transform = `translateY(${(y - balloon.offsetHeight / 2).toFixed(1)}px)`;
+    if (balloon) {
+      const balloonY = clampBalloonY(y, rect.height, balloon.offsetHeight);
+      balloon.style.transform = `translateY(${balloonY.toFixed(1)}px)`;
+    }
     applyFisheye(y);
 
     if (lastIndexRef.current !== i) {
@@ -496,15 +507,27 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
         </div>
       </div>
 
-      {/* Balloon: the active label in a tape-deck badge, offset to the left of the rail (further on touch). */}
+      {/* Balloon: the active label in a tape-deck badge, offset to the left of the rail (further on touch, and clear of desktop fisheye). */}
       <div
         ref={balloonRef}
         aria-hidden="true"
         className="scrubber-balloon pointer-events-none absolute top-0 z-30"
         style={{
-          right: width + (overlayRail ? 20 : 12),
+          right:
+            width +
+            (overlayRail
+              ? 20
+              : 12 +
+                Math.ceil(
+                  groups.reduce((max, g) => Math.max(max, railLabel(g.label, false).length), 0) *
+                    DESKTOP_CHAR_PX *
+                    FISHEYE_GAIN
+                )),
           // Pointer interaction positions the balloon imperatively (rAF); the keyboard path parks it at the marker.
-          transform: pointerIndex === null ? `translateY(${(markerY + markerHeight / 2 - 22).toFixed(1)}px)` : undefined,
+          transform:
+            pointerIndex === null
+              ? `translateY(${clampBalloonY(markerY + markerHeight / 2, height, balloonRef.current?.offsetHeight ?? 44).toFixed(1)}px)`
+              : undefined,
           opacity: balloonIndex === null ? 0 : 1,
           visibility: balloonIndex === null ? 'hidden' : 'visible',
         }}

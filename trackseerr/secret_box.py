@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 _KEY_FILENAME = ".server_credentials_key"
 _cache_lock = threading.Lock()
-_fernet_cache: dict[str, tuple[tuple[int, int, int], Fernet]] = {}
+_fernet_cache: dict[str, tuple[tuple[int, int, int, str], Fernet]] = {}
 
 
 def _stat_sig(path: Path) -> tuple[int, int, int]:
@@ -25,7 +26,13 @@ def _stat_sig(path: Path) -> tuple[int, int, int]:
     return (st.st_ino, st.st_mtime_ns, st.st_size)
 
 
-def _load_or_create_key(data_dir: str) -> tuple[tuple[int, int, int], bytes]:
+def _key_sig(path: Path) -> tuple[int, int, int, str]:
+    """Stat signature plus a digest of the key bytes (coarse-mtime filesystems miss in-place rewrites)."""
+    ino, mtime_ns, size = _stat_sig(path)
+    return (ino, mtime_ns, size, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+def _load_or_create_key(data_dir: str) -> tuple[tuple[int, int, int, str], bytes]:
     base = Path(data_dir).resolve()
     base.mkdir(parents=True, exist_ok=True)
     if not os.access(base, os.W_OK):
@@ -45,7 +52,7 @@ def _load_or_create_key(data_dir: str) -> tuple[tuple[int, int, int], bytes]:
                 os.chmod(key_path, 0o600)
             except OSError:
                 pass
-            return _stat_sig(key_path), key
+            return _key_sig(key_path), key
         except (OSError, ValueError) as exc:
             logger.warning("Could not read existing server credentials key at %s: %s", key_path, type(exc).__name__)
 
@@ -65,7 +72,7 @@ def _load_or_create_key(data_dir: str) -> tuple[tuple[int, int, int], bytes]:
         os.chmod(key_path, 0o600)
     except OSError:
         pass
-    return _stat_sig(key_path), new_key
+    return _key_sig(key_path), new_key
 
 
 def _get_fernet(data_dir: str) -> Fernet:
@@ -76,7 +83,7 @@ def _get_fernet(data_dir: str) -> Fernet:
             sig, fernet = cached
             try:
                 key_path = safe_data_path(_KEY_FILENAME, base_dir=base_key)
-                if _stat_sig(key_path) == sig:
+                if _key_sig(key_path) == sig:
                     return fernet
             except OSError:
                 pass

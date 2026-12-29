@@ -19,7 +19,10 @@ import httpx
 
 from trackseerr import activity_service, delay_gate
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
-from trackseerr.acquisition_coordinator import _to_quality_profile
+from trackseerr.acquisition_coordinator import (
+    _text_has_extra_recording_version as _shared_text_has_extra_recording_version,
+    _to_quality_profile,
+)
 from trackseerr.clients.acquisition import is_torrent_driver_type
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.mb_metadata_store import get_shared_enricher
@@ -50,7 +53,14 @@ from trackseerr.library import (
     resolve_collision,
     write_audio_tags,
 )
-from trackseerr.track_credits import tag_artist_from_credits
+from trackseerr.tag_profile import id3_version_for, tag_extras
+from trackseerr.tag_recipe import (
+    catalog_tags_for_import,
+    clear_unlinked_catalog_tags,
+    import_enricher,
+    keep_credited_artist_names,
+)
+from trackseerr.track_credits import tag_credit_style
 from trackseerr.models import (
     DownloadStatus,
     IssueType,
@@ -65,6 +75,7 @@ from trackseerr.notifications import (
     imported_album_folder,
     notification_dispatcher,
 )
+from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.redaction import safe_exc
 from trackseerr.lidarr_release import norm_title, titles_match
 from trackseerr.quality import QualityProfile, evaluate_release, parse_release_title
@@ -246,6 +257,8 @@ def record_import_events(
 
 
 _download_artist_id = download_artist_id
+
+_DISC_DIR_RE = re.compile(r"^(cd|disc|disk)\s*\d+$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -513,6 +526,72 @@ def _catalog_mbid_tags(
     elif not is_compilation and album_artist and album_artist.get("mbid"):
         tags["musicbrainz_artistid"] = str(album_artist["mbid"])
     return tags
+
+
+def _fill_text_lookup_mbids(
+    tags: dict[str, Any],
+    resolved: dict[str, Any],
+    catalog_album: bool,
+) -> None:
+    """Fill missing MBIDs from a text-search lookup; never guess release or track IDs for a catalog album."""
+    keys = (
+        ("musicbrainz_artistid",)
+        if catalog_album
+        else (
+            "musicbrainz_artistid",
+            "musicbrainz_albumid",
+            "musicbrainz_releasegroupid",
+            "musicbrainz_trackid",
+        )
+    )
+    for mb_key in keys:
+        if resolved.get(mb_key) and tags.get(mb_key) is None:
+            tags[mb_key] = resolved[mb_key]
+
+
+def _recipe_tags_for_match(
+    db: Database,
+    media_settings: dict[str, Any],
+    track: Optional[dict[str, Any]],
+    album: Optional[dict[str, Any]],
+    album_artist: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    """Retag's tag dict for a file matched to a catalog track, or None when there is no full catalog match."""
+    if not track or not track.get("id") or not album or not album_artist:
+        return None
+    return catalog_tags_for_import(
+        db, album, album_artist, track, media_settings, enricher=import_enricher(db, media_settings)
+    )
+
+
+def _apply_legacy_catalog_tags(
+    db: Database,
+    ctx: "_PollContext",
+    tags_to_write: dict[str, Any],
+    album: Optional[dict[str, Any]],
+    track: Optional[dict[str, Any]],
+    album_artist_row: Optional[dict[str, Any]],
+    credited_mbid: Optional[str],
+) -> None:
+    """Unmatched-file path: whatever catalog MBIDs and extras are available, as before the shared recipe."""
+    tags_to_write.update(
+        _catalog_mbid_tags(album, track, album_artist=album_artist_row, track_artist_mbid=credited_mbid)
+    )
+    if not album:
+        return
+    tags_to_write.update(
+        tag_extras(
+            album=album,
+            album_artist_name=tags_to_write.get("albumartist"),
+            track_artist_name=tags_to_write.get("artist"),
+            artist=album_artist_row,
+            track_artist_row=(
+                db.get_library_artist(str(track["artist_id"])) if track and track.get("artist_id") else None
+            ),
+            settings=ctx.media_settings,
+            enricher=get_shared_enricher(db) if ctx.media_settings.get("tag_date_source") == "edition" else None,
+        )
+    )
 
 
 def _file_quality_key(
@@ -1613,6 +1692,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if track is None and cat_id is not None:
             track = db.get_library_track(str(cat_id))
 
+        if not req_album and track and track.get("album_id") is not None:
+            alb = db.get_library_album(str(track["album_id"]))
+            if alb and alb.get("title"):
+                req_album = str(alb["title"])
+
         wanted_duration: Optional[float] = None
         if track and track.get("title"):
             track_title = str(track["title"])
@@ -1624,11 +1708,61 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     wanted_duration = None
         return wanted_title, req_album, wanted_duration
 
+    @staticmethod
+    def _request_or_catalog_artist(job: _ImportJob) -> str:
+        """Resolve the request or catalog artist name for version-word checks."""
+        artist = str((job.req.get("artist") if job.req else None) or job.item.get("artist") or "")
+        if not artist and job.target_album and job.target_album.get("artist_id") and job.db is not None:
+            art_row = job.db.get_library_artist(str(job.target_album["artist_id"]))
+            if art_row and art_row.get("name"):
+                artist = str(art_row["name"])
+        return artist
+
+    @staticmethod
+    def _text_has_extra_recording_version(
+        text: str,
+        allowed: set[str],
+        *,
+        strict_live: bool = False,
+    ) -> bool:
+        """True when text contains a recording version word not present in allowed."""
+        return _shared_text_has_extra_recording_version(text, allowed, strict_live=strict_live)
+
+    def _has_extra_recording_version(
+        self,
+        job: _ImportJob,
+        file_album: str,
+        wanted_title: str,
+        req_album: str,
+        af: Optional[Path],
+        *,
+        file_title: str = "",
+    ) -> bool:
+        """True when file tags or source folder add a live/acoustic/etc. qualifier not in the target."""
+        artist = self._request_or_catalog_artist(job)
+        allowed = set(version_words(f"{wanted_title} {req_album} {artist}"))
+        if "unplugged" in allowed:
+            allowed.add("live")
+        if file_title and self._text_has_extra_recording_version(file_title, allowed, strict_live=True):
+            return True
+        if self._text_has_extra_recording_version(file_album, allowed):
+            return True
+        if af is not None:
+            folder = Path(af).parent
+            if _DISC_DIR_RE.match(folder.name) and folder.parent != folder:
+                folder = folder.parent
+            folder_name = folder.name
+            if not (artist and folder_name.casefold() == artist.strip().casefold()):
+                if self._text_has_extra_recording_version(folder_name, allowed):
+                    return True
+        return False
+
     def _is_different_version(
         self,
         job: _ImportJob,
         metadata: dict[str, Any],
         wanted_title: str,
+        af: Optional[Path] = None,
     ) -> bool:
         """True when version qualifiers or duration indicate a different recording from the request."""
         _, req_album, wanted_duration = self._request_target(job.db, job)
@@ -1638,6 +1772,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if version_words(f"{file_title} {file_album}") != version_words(f"{wanted_title} {req_album}"):
                 return True
         elif version_words(file_title) != version_words(wanted_title):
+            return True
+        if self._has_extra_recording_version(job, file_album, wanted_title, req_album, af):
             return True
         file_duration = metadata.get("duration") or metadata.get("duration_seconds")
         if wanted_duration is not None and _durations_conflict(file_duration, wanted_duration):
@@ -1663,7 +1799,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             return None, False
         if _durations_conflict(duration, owned.get("duration_seconds")):
             return None, False
-        if self._is_different_version(job, metadata, owned_title):
+        if self._is_different_version(job, metadata, owned_title, af=af):
             return None, False
         trk = db.get_library_track(str(owned["id"]))
         if not trk:
@@ -1729,9 +1865,44 @@ class ImportPipelineMixin(ImportCatalogMixin):
         job.wrong_song_files[str(af)] = verdict
         if not job.held_msg:
             title = verdict.get("title") or "unknown"
-            artist = verdict.get("artist") or "unknown"
-            wanted = track.get("title") or ""
-            job.held_msg = f'Wrong song: the audio is "{title}" by {artist}, not "{wanted}"'
+            if verdict.get("different_version"):
+                if file_duration is not None:
+                    try:
+                        dur_str = f"{round(float(file_duration))}s"
+                    except (TypeError, ValueError):
+                        dur_str = "?s"
+                else:
+                    dur_str = "?s"
+                job.held_msg = f'Different version: the audio is "{title}" ({dur_str}), not the requested one'
+            else:
+                artist = verdict.get("artist") or "unknown"
+                wanted = track.get("title") or ""
+                job.held_msg = f'Wrong song: the audio is "{title}" by {artist}, not "{wanted}"'
+        return True
+
+    def _hold_if_different_version(
+        self,
+        job: _ImportJob,
+        af: Path,
+        metadata: dict[str, Any],
+        track: Optional[dict[str, Any]],
+    ) -> bool:
+        """Hold a single-track file whose tags or source folder indicate a different recording version."""
+        if track is None or job.item.get("item_type") != "track":
+            return False
+        req_title, req_album, _wanted_duration = self._request_target(job.db, job)
+        wanted_title = req_title or str(track.get("title") or "")
+        file_title = str(metadata.get("title") or "")
+        file_album = str(metadata.get("album") or "")
+        if not self._has_extra_recording_version(
+            job, file_album, wanted_title, req_album, af, file_title=file_title
+        ):
+            return False
+        job.held_files.append(str(af))
+        job.held_meta[str(af)] = metadata
+        if not job.held_msg:
+            display_title = file_title or af.stem
+            job.held_msg = f"Different version ({display_title} / {file_album})"
         return True
 
     def _is_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
@@ -1757,10 +1928,87 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 return False
             file_title = str(metadata.get("title") or "")
             if same_song_title(file_title, wanted_title) and not self._is_different_version(
-                job, metadata, wanted_title
+                job, metadata, wanted_title, af=Path(path)
             ):
                 return False
         return True
+
+    @staticmethod
+    def _mark_wrong_version_warning(db: Database, job: _ImportJob, msg: str) -> None:
+        """Mark download WARNING and pin finished torrent progress to 100% to protect seeding data."""
+        db.update_download_status(
+            job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
+        )
+        if is_torrent_driver_type(job.driver_type):
+            db.update_download_progress(job.download_id, 100.0)
+
+    @staticmethod
+    def _library_root_for_job(job: _ImportJob) -> Optional[Path]:
+        """Resolve the library root for containment guards, from job.root_path or media settings."""
+        if job.root_path is not None:
+            return Path(job.root_path).resolve()
+        if job.db is not None:
+            raw_root = str(job.db.get_media_management_settings().get("root_folder_path") or "").strip()
+            if raw_root:
+                return Path(raw_root).resolve()
+        return None
+
+    @staticmethod
+    def _is_safe_held_cleanup_path(
+        p: Path,
+        roots: Any,
+        lib_root: Optional[Path],
+    ) -> bool:
+        """True only when p resolves inside allowed_roots and outside the library root."""
+        try:
+            resolved = p.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Could not resolve held wrong-version file %s: %s", p, exc)
+            return False
+        if not roots.is_allowed(resolved):
+            logger.warning("Refusing to delete held wrong-version file %s outside allowed download roots", p)
+            return False
+        if lib_root is not None and resolved.is_relative_to(lib_root):
+            logger.warning("Refusing to delete held wrong-version file %s under library root %s", p, lib_root)
+            return False
+        return True
+
+    def _cleanup_held_wrong_version_sources(self, job: _ImportJob) -> None:
+        """Delete non-hardlinked Soulseek/move held files and prune empty parent dirs on retry."""
+        if is_read_only():
+            log_blocked("wrong-version source cleanup")
+            return
+        if is_torrent_driver_type(job.driver_type):
+            return
+        if job.driver_type != "slskd" and job.import_mode != "move":
+            return
+        roots = getattr(self, "allowed_roots", None)
+        if roots is None:
+            logger.warning("Skipping held wrong-version cleanup for download %s: no allowed_roots", job.download_id)
+            return
+        lib_root = self._library_root_for_job(job)
+        deleted: list[str] = []
+        for raw in job.held_files:
+            p = Path(raw)
+            if not self._is_safe_held_cleanup_path(p, roots, lib_root):
+                continue
+            try:
+                st = p.stat()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                logger.warning("Failed to stat held wrong-version file %s: %s", raw, exc)
+                continue
+            if st.st_nlink != 1:
+                logger.info("Keeping hardlinked held file %s (st_nlink=%d)", raw, st.st_nlink)
+                continue
+            try:
+                p.unlink(missing_ok=True)
+                deleted.append(raw)
+            except OSError as exc:
+                logger.warning("Failed to delete held wrong-version file %s: %s", raw, exc)
+        if deleted:
+            self._prune_source_dirs(job, deleted, allow_held=True)
 
     def _handle_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
         """Auto-blocklists and retries wrong-version track holds up to 3 times per request or track."""
@@ -1784,9 +2032,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 "Retried import: "
             ):
                 msg = f"Retried import: {msg}"
-            db.update_download_status(
-                job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
-            )
+            self._mark_wrong_version_warning(db, job, msg)
             return True
 
         db.set_kv(kv_key, str(reject_count + 1))
@@ -1795,7 +2041,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         file_title = str(first_meta.get("title") or Path(first_path).stem)
         file_album = str(first_meta.get("album") or "")
         wrong_verdict = job.wrong_song_files.get(first_path)
-        if wrong_verdict:
+        if wrong_verdict and not wrong_verdict.get("different_version"):
             fp_title = wrong_verdict.get("title") or file_title
             fp_artist = wrong_verdict.get("artist") or "unknown"
             msg = f"Wrong song ({fp_title} / {fp_artist}); blocklisted and searching again"
@@ -1805,15 +2051,14 @@ class ImportPipelineMixin(ImportCatalogMixin):
             "Retried import: "
         ):
             msg = f"Retried import: {msg}"
-        db.update_download_status(
-            job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
-        )
+        self._mark_wrong_version_warning(db, job, msg)
         db.record_download_event(
             "auto_blocklisted",
             download_id=str(job.download_id),
             message=msg,
         )
         logger.info("Download %s: %s", job.download_id, msg)
+        self._cleanup_held_wrong_version_sources(job)
 
         download_id = str(job.download_id)
 
@@ -2230,8 +2475,10 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if candidate_wanted and candidate_wanted != job.item.get("title"):
                 pack_wanted_title = candidate_wanted
 
+        source_album: Optional[str] = None
         try:
             metadata = inspect_audio_file(af)
+            source_album = str(metadata.get("album") or "").strip() or None
         except Exception as e:
             logger.warning("Mutagen inspection failed for %s: %s; using item defaults", af, e)
             cand_title = _candidate_file_title(af, {}, job.item.get("artist"))
@@ -2259,6 +2506,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if not metadata.get("album"):
             metadata["album"] = (job.req or {}).get("album") or job.item.get("album") or "Unknown Album"
 
+        orig_meta = dict(metadata)
         tag_artist = metadata.get("artist")
         tag_mbid = metadata.get("musicbrainz_artistid")
 
@@ -2296,6 +2544,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     "file_duration": metadata.get("duration") or metadata.get("duration_seconds"),
                 }
             if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
+                return
+            if self._hold_if_different_version(job, af, orig_meta, matched_expected_track):
                 return
             if matched_expected_track and self._existing_file_blocks_placement(
                 db, job, af, metadata, matched_expected_track
@@ -2357,6 +2607,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 if af.resolve() == sel_path.resolve():
                     if self._reject_wrong_song(job, af, metadata, sel_track, ctx):
                         return
+                    if self._hold_if_different_version(job, af, orig_meta, sel_track):
+                        return
                     matched_expected_track = sel_track
                     if self._existing_file_blocks_placement(
                         db, job, af, metadata, matched_expected_track
@@ -2384,6 +2636,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     job.held_meta[str(af)] = metadata
                     return
                 if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
+                    return
+                if self._hold_if_different_version(job, af, orig_meta, matched_expected_track):
                     return
 
         # Disc 1 of a multi-disc release must use the multi-disc format only when owned files span multiple discs.
@@ -2509,17 +2763,20 @@ class ImportPipelineMixin(ImportCatalogMixin):
 
         # Tag writing and artwork embedding
         track_artist: Optional[str] = None
+        track_tag_title: Optional[str] = None
         credited_mbid: Optional[str] = None
         track_credits = metadata.get("track_credits")
         if isinstance(track_credits, list) and track_credits:
             track_title = str(metadata.get("title") or (job.req.get("title") if job.req else "") or "")
-            credited_artist, credited_mbid = tag_artist_from_credits(
+            credited_artist, styled_title, credited_mbid = tag_credit_style(
                 track_credits,
                 track_title,
                 ctx.media_settings,
             )
             if credited_artist is not None:
                 track_artist = credited_artist
+            if styled_title:
+                track_tag_title = styled_title
 
         album_artist_row: Optional[dict[str, Any]] = None
         if target_album_for_file and target_album_for_file.get("artist_id"):
@@ -2540,15 +2797,29 @@ class ImportPipelineMixin(ImportCatalogMixin):
             total_tracks=catalog_total_tracks,
             acoustid_id=job.acoustid_ids.get(str(af)),
         )
+        if track_tag_title is not None:
+            tags_to_write["title"] = track_tag_title
 
-        tags_to_write.update(
-            _catalog_mbid_tags(
-                target_album_for_file,
-                matched_expected_track,
-                album_artist=album_artist_row,
-                track_artist_mbid=credited_mbid,
-            )
+        recipe_tags = _recipe_tags_for_match(
+            db, ctx.media_settings, matched_expected_track, target_album_for_file, album_artist_row
         )
+        if recipe_tags is not None:
+            # Matched to a catalog track: the same dict Retag proposes; acoustid_id (import-only) is kept.
+            recipe_tags = keep_credited_artist_names(db, orig_meta, recipe_tags)
+            tags_to_write.update({k: v for k, v in recipe_tags.items() if v is not None})
+            clear_unlinked_catalog_tags(
+                tags_to_write,
+                recipe_tags,
+                source_album=source_album,
+                catalog_album_title=str((target_album_for_file or {}).get("title") or ""),
+            )
+            if ctx.media_settings.get("tag_sort_names"):
+                for key in ("artistsort", "albumartistsort", "albumsort"):
+                    tags_to_write.setdefault(key, "")
+        else:
+            _apply_legacy_catalog_tags(
+                db, ctx, tags_to_write, target_album_for_file, matched_expected_track, album_artist_row, credited_mbid
+            )
 
         # Asynchronously enrich with MBIDs if enabled
         if ctx.media_settings.get("enrich_mbids", True):
@@ -2562,18 +2833,21 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     artist_query, album_query, title_query, isrc=track_isrc
                 )
                 if resolved_mbids:
-                    for mb_key in (
-                        "musicbrainz_artistid",
-                        "musicbrainz_albumid",
-                        "musicbrainz_releasegroupid",
-                        "musicbrainz_trackid",
-                    ):
-                        if resolved_mbids.get(mb_key) and not tags_to_write.get(mb_key):
-                            tags_to_write[mb_key] = resolved_mbids[mb_key]
+                    _fill_text_lookup_mbids(
+                        tags_to_write,
+                        resolved_mbids,
+                        catalog_album=bool(target_album_for_file),
+                    )
 
                 if not job.cover_bytes and (ctx.embed_art or ctx.save_cover):
-                    rg_id = resolved_mbids.get("musicbrainz_releasegroupid") if resolved_mbids else None
-                    rel_id = resolved_mbids.get("musicbrainz_albumid") if resolved_mbids else None
+                    rg_id = (
+                        (target_album_for_file.get("mb_release_group_id") if target_album_for_file else None)
+                        or (resolved_mbids.get("musicbrainz_releasegroupid") if resolved_mbids else None)
+                    )
+                    rel_id = (
+                        (target_album_for_file.get("mb_release_id") if target_album_for_file else None)
+                        or (resolved_mbids.get("musicbrainz_albumid") if resolved_mbids else None)
+                    )
                     resolved_cover_url = enricher.get_cover_art_url(release_group_id=rg_id, release_id=rel_id)
                     if resolved_cover_url and _is_safe_cover_url(resolved_cover_url):
                         try:
@@ -2591,12 +2865,17 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if file_write_tags:
             art_to_embed = job.cover_bytes if file_embed_art else None
             try:
-                write_audio_tags(placed_path, tags=tags_to_write, cover_art_bytes=art_to_embed)
+                write_audio_tags(
+                    placed_path,
+                    tags=tags_to_write,
+                    cover_art_bytes=art_to_embed,
+                    id3_version=id3_version_for(ctx.media_settings),
+                )
             except Exception as e:
                 logger.warning("Error writing audio tags to %s: %s", placed_path, e)
         elif file_embed_art and job.cover_bytes:
             try:
-                embed_album_artwork(placed_path, job.cover_bytes)
+                embed_album_artwork(placed_path, job.cover_bytes, id3_version=id3_version_for(ctx.media_settings))
             except Exception as e:
                 logger.warning("Error embedding artwork into %s: %s", placed_path, e)
 
@@ -3077,10 +3356,16 @@ class ImportPipelineMixin(ImportCatalogMixin):
             except Exception as ex:
                 logger.warning("Error evaluating release quality for request %s: %s", job.item.get("request_id"), ex)
 
-    def _prune_source_dirs(self, job: _ImportJob, files: Optional[list[str]] = None) -> int:
+    def _prune_source_dirs(
+        self,
+        job: _ImportJob,
+        files: Optional[list[str]] = None,
+        *,
+        allow_held: bool = False,
+    ) -> int:
         """Removes empty folders left in the client's download root after files were moved or deleted."""
         roots = getattr(self, "allowed_roots", None)
-        if job.held_files or roots is None:
+        if (job.held_files and not allow_held) or roots is None:
             return 0
         grouped: dict[Path, list[str]] = {}
         for raw in files if files is not None else job.audio_files:
@@ -3092,6 +3377,16 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if root is not None:
                 grouped.setdefault(root, []).append(str(raw))
         return sum(prune_empty_parents(paths, root) for root, paths in grouped.items())
+
+    @staticmethod
+    def _clear_auto_reject_counters(db: Database, job: _ImportJob) -> None:
+        """Clear wrong-version auto-reject strike counters once a download imports cleanly."""
+        req_id = job.item.get("request_id")
+        if req_id:
+            db.delete_kv(f"auto_reject:{req_id}")
+        track_id = job.item.get("track_id")
+        if track_id:
+            db.delete_kv(f"auto_reject:track:{track_id}")
 
     def _settle_download(
         self,
@@ -3149,6 +3444,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 status=DownloadStatus.IMPORTED.value,
                 target_path=job.target_summary,
             )
+
+        if not job.held_files:
+            self._clear_auto_reject_counters(db, job)
 
         stats["imported"] += 1
 

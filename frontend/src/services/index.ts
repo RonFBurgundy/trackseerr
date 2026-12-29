@@ -49,3 +49,4 @@ export * from './acquisitionService';
 export * from './exclusionsService';
 export * from './storeLinksService';
 export * from './concertService';
+export * from './spotifyHistoryService';

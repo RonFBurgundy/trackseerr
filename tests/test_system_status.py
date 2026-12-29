@@ -204,8 +204,8 @@ def test_system_status_includes_metadata_sources(app_and_client, seeded_users, s
     assert "musicbrainz.org" in sources
     assert sources["api.brainzmash.cc"]["role"] == "mirror"
     assert sources["musicbrainz.org"]["role"] == "fallback"
-    assert sources["api.brainzmash.cc"]["rate_limit_rps"] == 3.0
-    assert sources["api.brainzmash.cc"]["max_concurrency"] == 2
+    assert sources["api.brainzmash.cc"]["rate_limit_rps"] == 10.0
+    assert sources["api.brainzmash.cc"]["max_concurrency"] == 4
     assert sources["musicbrainz.org"]["rate_limit_rps"] == 1.0
     assert sources["musicbrainz.org"]["max_concurrency"] == 1
     assert sources["api.brainzmash.cc"]["requests_last_hour"] >= 0

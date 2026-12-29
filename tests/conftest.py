@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import socket
+from time import monotonic as _REAL_MONOTONIC, sleep as _REAL_SLEEP  # immune to tests patching time.*
 
 # Response models reject undeclared keys under test (see api/response_models.py). Must precede any
 # trackseerr import because ApiModel reads it at import time.
@@ -58,23 +59,140 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _stub_wikipedia_reach(request, monkeypatch):
+    """Keep fame lookups off MusicBrainz and Wikidata; test_artist_fame exercises the real ones."""
+    if request.module.__name__.endswith("test_artist_fame"):
+        return
+    from trackseerr import artist_fame
+
+    monkeypatch.setattr(artist_fame, "_wiki_langs", lambda db, mbids, *a, **kw: {})
+
+
+@pytest.fixture(autouse=True)
+def _stub_self_heal_genre_fill(monkeypatch):
+    """Self-Heal's genre/popularity stage reaches MusicBrainz and ListenBrainz: stub it to a no-op everywhere.
+
+    The fill functions are tested directly (test_artist_genre_fill, test_artist_popularity) and the stage itself
+    re-patches these names (test_self_heal_runs_genre_and_fame_stage)."""
+    from trackseerr import library_self_heal
+
+    monkeypatch.setattr(library_self_heal, "fill_artist_genres", lambda db, should_stop=None: 0)
+    monkeypatch.setattr(library_self_heal, "fill_artist_fame", lambda db, should_stop=None: 0)
+
+
+@pytest.fixture
+def lb_live():
+    """Request this fixture to keep the real ListenBrainz/MusicBrainz discovery lookups (see the autouse stub)."""
+    return True
+
+
+@pytest.fixture(autouse=True)
+def _stub_listenbrainz_discovery_network(request, monkeypatch):
+    """Keep Discover charts, fresh releases and release-row MusicBrainz searches off the network in tests.
+
+    Tests that exercise the real lookups request the ``lb_live`` fixture."""
+    if "lb_live" in request.fixturenames:
+        return
+    from trackseerr import for_me
+    from trackseerr.clients.discovery import DiscoveryClient
+
+    monkeypatch.setattr(DiscoveryClient, "_lb_sitewide", lambda self, kind: [])
+    monkeypatch.setattr(DiscoveryClient, "_lb_fresh_releases", lambda self: [])
+    monkeypatch.setattr(for_me, "_mb_search_release_group", lambda db, artist, title: None)
+
+
+@pytest.fixture(autouse=True)
+def _stub_similar_artists_http(monkeypatch):
+    """Keep similar-artist lookups (ListenBrainz labs/top recordings, Last.fm) off the network: no answer.
+
+    Tests that exercise those providers patch ``similar_artists.get_json`` themselves, which overrides this."""
+    from trackseerr import similar_artists
+
+    monkeypatch.setattr(similar_artists, "get_json", lambda *a, **kw: None)
+
+
+@pytest.fixture(autouse=True)
+def _stub_apple_charts_network(request, monkeypatch):
+    """Keep the What's hot background build (Apple feed + MusicBrainz) off the network in tests."""
+    if request.path.name == "test_apple_charts.py":
+        return
+    from trackseerr import apple_charts
+
+    monkeypatch.setattr(apple_charts, "_warm", lambda db, country, kind: None)
+
+
+@pytest.fixture(autouse=True)
+def _drain_background_builds():
+    """Let For Me / taste map background builds finish so their threads never outlive the test
+    (leaked threads would call patched global clocks like time.monotonic in later tests)."""
+    yield
+    import sys
+    mods = [m for m in (sys.modules.get("trackseerr.for_me"), sys.modules.get("trackseerr.taste_map")) if m]
+    deadline = _REAL_MONOTONIC() + 3.0
+    while _REAL_MONOTONIC() < deadline and any(getattr(m, "_BUILDING", None) for m in mods):
+        _REAL_SLEEP(0.02)
+
+
+@pytest.fixture(autouse=True)
+def _stub_similar_artists_network(request, monkeypatch):
+    """Keep background For Me rebuilds from reaching MusicBrainz/ListenBrainz in tests."""
+    targets: list[str] = []
+    if request.path.name != "test_similar_artists.py":
+        targets += [
+            "trackseerr.for_me.similar_artists",
+            "trackseerr.recommend.similar_artists",
+            "trackseerr.tailored_mixes.similar_artists",
+            "trackseerr.api.routes.account.similar_artists",
+            "trackseerr.taste_map.similar_artists",
+            "trackseerr.tailored_mixes.artist_top_tracks",
+        ]
+    if request.path.name != "test_artist_genres.py":
+        targets += [
+            "trackseerr.for_me.artist_genres",
+            "trackseerr.artist_genres.artist_genres",
+            "trackseerr.taste_profile.artist_genres",
+            "trackseerr.discovery_feedback.artist_genres",
+            "trackseerr.tailored_mixes.artist_genres",
+            "trackseerr.show_taste.artist_genres",
+            "trackseerr.taste_map.artist_genres",
+            "trackseerr.recommend.artist_type",
+        ]
+    for target in targets:
+        monkeypatch.setattr(target, lambda *a, **k: [], raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _gateway_session_status_allows_by_default(request, monkeypatch):
     """Gateway tests have no real core: let session-status say "valid" unless a test overrides it.
 
     Opt out with ``@pytest.mark.real_core_client`` (module-level ``pytestmark`` works too); the real
     ``CoreClient.session_status`` then runs. The session-status cache is still cleared around the test.
     """
+    from trackseerr import core_shared_settings
     from trackseerr.api import dependencies
     from trackseerr.clients.core_client import CoreClient
 
     dependencies.clear_session_status_cache()
     dependencies.clear_plex_identity_cache()
+    core_shared_settings.clear_cache()
     if request.node.get_closest_marker("real_core_client") is None:
         monkeypatch.setattr(CoreClient, "session_status", lambda self, user_id, issued, **kw: (200, {"valid": True}))
         monkeypatch.setattr(CoreClient, "plex_identity", lambda self: (200, {"machine_identifier": "m1"}))
     yield
     dependencies.clear_session_status_cache()
     dependencies.clear_plex_identity_cache()
+    core_shared_settings.clear_cache()
+
+
+@pytest.fixture(autouse=True)
+def _reset_listenbrainz_auth_between_tests():
+    """The ListenBrainz admin-token memo and its 401/429 cool-down are process-global: a test that trips the
+    cool-down would make every later listenbrainz_recommendations() call return [] without fetching."""
+    from trackseerr import listenbrainz_auth
+
+    listenbrainz_auth.reset()
+    yield
+    listenbrainz_auth.reset()
 
 
 @pytest.fixture(autouse=True)
@@ -397,7 +515,7 @@ def _stub_featured_covers_by_default(request, monkeypatch):
         yield
 
 
-_BANNED_HOSTS = ("musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com")
+_BANNED_HOSTS = ("audioscrobbler.com", "musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com", "listenbrainz.org")
 _real_getaddrinfo = socket.getaddrinfo
 _network_violations: list[str] = []
 
@@ -418,7 +536,7 @@ def _guarded_getaddrinfo(host, *args, **kwargs):
 
 @pytest.fixture(autouse=True)
 def _no_real_metadata_network(request, monkeypatch):
-    """No test may resolve musicbrainz.org, brainzmash.cc, api.deezer.com, coverartarchive.org or itunes.apple.com:
+    """No test may resolve musicbrainz.org, brainzmash.cc, api.deezer.com, coverartarchive.org, itunes.apple.com or listenbrainz.org:
     those must be mocked. Name resolution is refused for every client library (and every thread, including strays that
     outlive their test), and any attempt fails the test it landed in. Opt out with ``@pytest.mark.real_metadata_network``."""
     if request.node.get_closest_marker("real_metadata_network"):
@@ -571,6 +689,16 @@ def _clear_download_roots_cache():
     clear_roots_cache()
     yield
     clear_roots_cache()
+
+
+@pytest.fixture(autouse=True)
+def _clear_library_summary_cache():
+    """The library summary cache is process-global; keep tests independent of each other."""
+    from trackseerr.library_summary_cache import clear_summary_cache
+
+    clear_summary_cache()
+    yield
+    clear_summary_cache()
 
 
 

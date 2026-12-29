@@ -67,7 +67,7 @@ export const hasChildRow = (section: SettingsSectionNode): boolean => section.le
 
 /**
  * Settings tree, in display order. Visibility rules: MFA enrollment pending -> Account only;
- * non-admins -> Requests (Scrobbling only) + Account; admins -> everything.
+ * non-admins -> Account only; admins -> everything.
  */
 export function buildSettingsTree(isAdmin: boolean, mfaEnrollmentRequired: boolean): SettingsSectionNode[] {
   const account: SettingsSectionNode = {
@@ -76,18 +76,7 @@ export function buildSettingsTree(isAdmin: boolean, mfaEnrollmentRequired: boole
     icon: <UserRound className={ico} />,
     leaves: [],
   };
-  if (mfaEnrollmentRequired) return [account];
-  if (!isAdmin) {
-    return [
-      {
-        id: 'requests',
-        label: 'Requests',
-        icon: <Inbox className={ico} />,
-        leaves: [leaf('scrobbling', 'Scrobbling', <Radio className={ico} />)],
-      },
-      account,
-    ];
-  }
+  if (mfaEnrollmentRequired || !isAdmin) return [account];
   return [
     { id: 'general', label: 'General', icon: <Sliders className={ico} />, leaves: [] },
     {
@@ -161,7 +150,6 @@ export function settingsPanel(route: SettingsRoute): SettingsTab {
 
 /** Tabs that only touch the signed-in user's own data and need no admin settings load. */
 export const SELF_SERVICE_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
-  'scrobbling',
   'notifications',
   'account',
   'users',

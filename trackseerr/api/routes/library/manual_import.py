@@ -82,6 +82,13 @@ from trackseerr.library import (
 )
 from trackseerr.naming import build_track_path
 from trackseerr.artist_folders import resolve_artist_folder
+from trackseerr.tag_profile import id3_version_for
+from trackseerr.tag_recipe import (
+    catalog_tags_for_import,
+    clear_unlinked_catalog_tags,
+    import_enricher,
+    keep_credited_artist_names,
+)
 from trackseerr.track_credits import naming_credits
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.recycle_bin import (
@@ -681,6 +688,62 @@ def _upsert_commit_file_row(
     return file_id
 
 
+_UNSET_SOURCE_ALBUM: Any = object()
+
+
+def _manual_import_tags(
+    run: _CommitRun,
+    meta: dict[str, Any],
+    artist: dict[str, Any],
+    album: dict[str, Any],
+    track: dict[str, Any],
+    *,
+    source_album: Any = _UNSET_SOURCE_ALBUM,
+) -> dict[str, Any]:
+    """Build the tag dict for manual import without mutating naming ``meta``.
+
+    Built by the shared tag recipe (``tag_recipe``) so Retag finds nothing to change.
+    """
+    tags = dict(meta)
+    # Values read from the source file belong to whatever artist it was tagged as; the matched catalog rows decide.
+    for stale in ("artistsort", "albumartistsort", "albumsort", "genre", "originaldate", "id3_version", "date"):
+        tags.pop(stale, None)
+    # Same dict Retag proposes (stored credits, catalog MBIDs, dates, genre, sort names).
+    album_artist = (
+        run.db.get_library_artist(str(album["artist_id"]))
+        if album.get("artist_id") and album["artist_id"] != artist.get("id")
+        else None
+    ) or artist
+    recipe_tags = catalog_tags_for_import(
+        run.db,
+        album,
+        album_artist,
+        track,
+        run.media_settings,
+        enricher=import_enricher(run.db, run.media_settings),
+    )
+    recipe_tags = keep_credited_artist_names(run.db, meta, recipe_tags)
+    tags.update(
+        {
+            key: value
+            for key, value in recipe_tags.items()
+            if value is not None
+        }
+    )
+    effective_source_album = meta.get("album") if source_album is _UNSET_SOURCE_ALBUM else source_album
+    clear_unlinked_catalog_tags(
+        tags,
+        recipe_tags,
+        source_album=effective_source_album,
+        catalog_album_title=str(album.get("title") or ""),
+    )
+    if run.media_settings.get("tag_sort_names"):
+        # An empty string clears the sort tag; a missing key would leave the source file's stale value.
+        for key in ("artistsort", "albumartistsort", "albumsort"):
+            tags.setdefault(key, "")
+    return tags
+
+
 def _record_commit_file(
     run: _CommitRun,
     item: ManualImportItem,
@@ -696,6 +759,8 @@ def _record_commit_file(
     is_rematch: bool,
     newly_placed: bool,
     pre_recycled: Optional[tuple[Any, dict[str, Any]]],
+    *,
+    source_album: Optional[str] = None,
 ) -> str:
     """Tagging, library file upsert, superseded retirement, rematch bookkeeping, album path backfill."""
     artist_id = artist["id"]
@@ -711,7 +776,14 @@ def _record_commit_file(
         write_tags = False
     if write_tags:
         try:
-            write_audio_tags(placed_file, meta)
+            tags = _manual_import_tags(
+                run, meta, artist, album, track, source_album=source_album
+            )
+            write_audio_tags(
+                placed_file,
+                tags,
+                id3_version=id3_version_for(run.media_settings),
+            )
         except Exception as exc:
             logger.warning("Error writing tags to %s: %s", placed_file, exc)
 
@@ -836,7 +908,8 @@ def _commit_one_item(run: _CommitRun, item: ManualImportItem) -> None:
 
     file_id = _record_commit_file(
         run, item, source_path, placed_file, meta, quality_name, cutoff_met,
-        artist, album, track, source_row, is_rematch, newly_placed, pre_recycled
+        artist, album, track, source_row, is_rematch, newly_placed, pre_recycled,
+        source_album=inspected.get("album"),
     )
 
     run.imported_count += 1
@@ -891,13 +964,18 @@ def _commit_manual_import_with_provenance(
 
         try:
             _commit_one_item(run, item)
+        except ValueError as exc:
+            # Our own plain-English validation messages are safe to show.
+            logger.warning("Import of %s refused: %s", source_str, redact_text(str(exc)))
+            run.failed_count += 1
+            run.results.append({"source_path": source_str, "status": "failed", "error": str(exc)})
         except Exception as exc:
             logger.exception("Failed to import %s: %s", source_str, redact_text(str(exc)))
             run.failed_count += 1
             run.results.append({
                 "source_path": source_str,
                 "status": "failed",
-                "error": redact_text(str(exc)),
+                "error": "Could not import this file. See the log for details.",
             })
 
     if body.issue_id and (run.replaced_retired or run.replaced_kept):

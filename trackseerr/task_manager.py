@@ -78,6 +78,7 @@ class TaskSpec:
     default_interval_seconds: Optional[int] = None  # code default; config/env may override it (see _CONFIG_INTERVALS)
     presets: tuple[int, ...] = ()  # empty = schedule not editable
     group: str = GROUP_MAINTENANCE
+    supports_dry_run: bool = False  # a manual run can be previewed (POST /run?dry_run=true) and reports a last result
 
     @property
     def editable(self) -> bool:
@@ -189,6 +190,16 @@ TASKS: dict[str, TaskSpec] = {
             _presets(6 * _HOUR),
             group=GROUP_METADATA,
         ),
+        # Builds every user's Discover page and taste map through MusicBrainz: not more often than hourly.
+        TaskSpec(
+            "discover_warm",
+            "Discover Warm-up",
+            "Builds each user's Discover page and taste map ahead of time so they open ready.",
+            KIND_INTERVAL,
+            6 * _HOUR,
+            _presets(_HOUR),
+            group=GROUP_METADATA,
+        ),
         # One cheap PUT to slskd per client; imports and renames also trigger it (debounced), so daily is a safety net.
         TaskSpec(
             "slskd_share_rescan",
@@ -203,10 +214,19 @@ TASKS: dict[str, TaskSpec] = {
         TaskSpec(
             "art_thumbnail_backfill",
             "Artwork Thumbnail Backfill",
-            "Generates missing 250/500px thumbnails and version tokens for artwork already on disk. Skips finished items, so it is safe to re-run.",
+            "Makes missing thumbnails for the artwork of artists and of albums you own or monitor (other albums get theirs when opened) and removes thumbnails nothing uses. Skips finished items, so it is safe to re-run.",
             KIND_INTERVAL,
             _DAY,
             _presets(_HOUR),
+            group=GROUP_METADATA,
+        ),
+        TaskSpec(
+            "unowned_art_cleanup",
+            "Unowned Artwork Cleanup",
+            "Deletes saved cover art for albums and artists you don't have and haven't monitored when nobody has viewed it in 90 days. It downloads again if someone opens it.",
+            KIND_INTERVAL,
+            7 * _DAY,
+            _presets(_DAY),
             group=GROUP_METADATA,
         ),
         # Talks to download clients and deletes files: >=1h is plenty frequent.
@@ -324,6 +344,23 @@ TASKS: dict[str, TaskSpec] = {
             group=GROUP_MAINTENANCE,
         ),
         TaskSpec(
+            "discovery_relink",
+            "Relink Deezer/iTunes ids",
+            "Rewrites old Deezer and iTunes ids stored on requests, issues and alias suggestions to MusicBrainz ids, "
+            "only where the match is certain. Does at most 2,000 rows a run and picks up where it stopped. Safe to re-run.",
+            KIND_MANUAL,
+            group=GROUP_METADATA,
+            supports_dry_run=True,
+        ),
+        TaskSpec(
+            "artist_genre_rebuild",
+            "Rebuild artist genres",
+            "Replaces artist genres with MusicBrainz's official genres, most-voted first. Run the dry run first.",
+            KIND_MANUAL,
+            group=GROUP_METADATA,
+            supports_dry_run=True,
+        ),
+        TaskSpec(
             "track_credits_backfill",
             "Track Artist Credits Backfill",
             "Fills per-track artist credits (performer, featured, remixer) from MusicBrainz and file tags for "
@@ -351,7 +388,7 @@ TASKS: dict[str, TaskSpec] = {
         TaskSpec(
             "library_self_heal",
             "Library Self-Heal",
-            "Repairs artists, fills MusicBrainz IDs from AcoustID, links albums and picks editions, then applies the renames Rename Files marks as safe. Never rewrites tags. Pause it to stop automatic renames.",
+            "Repairs artists, fills MusicBrainz IDs from AcoustID, links albums and picks editions, applies the renames Rename Files marks as safe, then writes tag fixes it is sure about. Albums from a different edition go to Needs review. Pause it to stop automatic renames and tag fixes.",
             KIND_INTERVAL,
             7 * _DAY,
             _presets(_DAY),
@@ -472,11 +509,17 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "InboxImport": "inbox_import",
     "ConcertRefreshWorkerThread": "concert_refresh",
     "ManualConcertRefreshTask": "concert_refresh",
+    "DiscoverWarmWorkerThread": "discover_warm",
+    "ManualDiscoverWarmTask": "discover_warm",
+    "ManualDiscoveryRelinkTask": "discovery_relink",
+    "ManualArtistGenreRebuildTask": "artist_genre_rebuild",
     "SlskdShareRescanWorkerThread": "slskd_share_rescan",
     "ManualSlskdShareRescanTask": "slskd_share_rescan",
     "ArtStartupBackfill": "art_thumbnail_backfill",
     "ArtBackfillScheduler": "art_thumbnail_backfill",
     "ArtBackfillEvent": "art_thumbnail_backfill",
+    "ArtCacheCleanupScheduler": "unowned_art_cleanup",
+    "ManualArtCacheCleanupTask": "unowned_art_cleanup",
     "ManualScanTask": "filesystem_scan",
     "ManualSyncTask": "playlist_sync",
     "ManualBacklogTask": "wanted_backlog_sweep",
@@ -521,6 +564,9 @@ NON_TASK_THREADS: dict[str, str] = {
     "ImportFingerprintThread": "per-import queue that fingerprints newly imported files; driven by imports, not a scheduled job",
     "post-import-mb-link": "one-shot per import batch that links newly imported albums to MusicBrainz; not a scheduled job",
     "lb-discover-charts": "request-driven cache refresh of ListenBrainz discover charts, not a scheduled job",
+    "apple-charts": "on-demand, single-flight cache warmer for Apple Music chart rows, not a scheduled job",
+    "deezer-cover-warm": "on-demand, single-flight cache warmer for Deezer chart covers, not a scheduled job",
+    "retag-files": "short background retag after a manual album/file action",
 }
 
 
@@ -572,6 +618,15 @@ class RunHandle:
 
 _manual_runs: dict[str, RunHandle] = {}
 _manual_runs_lock = threading.Lock()
+_shutting_down = threading.Event()
+
+
+def begin_shutdown() -> None:
+    _shutting_down.set()
+
+
+def is_shutting_down() -> bool:
+    return _shutting_down.is_set()
 
 
 def register_manual_run(task_id: str, handle: RunHandle) -> None:
@@ -806,6 +861,7 @@ PAUSABLE_TASKS: frozenset[str] = frozenset({
     "indexer_rss_sync",
     "artist_metadata_refresh",
     "art_thumbnail_backfill",
+    "unowned_art_cleanup",
     "mix_generation",
     "seed_cleanup",
     "pack_index",
@@ -976,9 +1032,12 @@ def parse_iso(value: Any) -> Optional[datetime]:
 
 
 def seconds_until_due(db: Any, task_id: str, interval_seconds: float) -> float:
-    """Seconds until the next run: last finished run's end + interval. 0 when it never ran."""
+    """Seconds until the next run: last finished run's end + interval. 0 when it never ran.
+
+    Runs closed as interrupted by a restart do not count, so the task runs again soon after boot.
+    """
     try:
-        last = db.get_last_finished_task_run(task_id)
+        last = db.get_last_schedulable_task_run(task_id)
     except sqlite3.Error as exc:
         logger.warning("Could not read the last run of '%s': %s", task_id, safe_exc(exc))
         return 0.0

@@ -24,7 +24,7 @@ SORT_MAP = {
     "random": "RANDOM()",
     "year_desc": "al.year DESC, al.sort_title, t.disc_number, t.track_number",
     "year_asc": "al.year ASC, al.sort_title, t.disc_number, t.track_number",
-    "popularity_desc": "COALESCE(ar.popularity, 0) DESC, ar.sort_name, al.sort_title, t.disc_number, t.track_number",
+    "popularity_desc": "COALESCE(ar.fame, -1) DESC, ar.sort_name, al.sort_title, t.disc_number, t.track_number",
     "added_desc": "t.created_at DESC",
     "artist": "ar.sort_name, al.year, al.sort_title, t.disc_number, t.track_number",
 }

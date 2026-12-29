@@ -12,13 +12,14 @@ Three passes, database only (files on disk are never moved; the Rename preview o
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import re
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID, artist_name_key
 from trackseerr.compilation_artist import reset_compilation_artist_cache_once
@@ -36,6 +37,29 @@ from trackseerr.server_item_store import (
 logger = logging.getLogger(__name__)
 
 REPAIR_KV_KEY = "artist_repair_v1"
+
+_moved_file_ids: contextvars.ContextVar[Optional[set[str]]] = contextvars.ContextVar(
+    "_moved_file_ids", default=None
+)
+
+
+def start_move_tracking() -> contextvars.Token[Optional[set[str]]]:
+    """Starts recording library_files IDs whose album changes during a Self-Heal repair pass."""
+    return _moved_file_ids.set(set())
+
+
+def stop_move_tracking(token: contextvars.Token[Optional[set[str]]]) -> set[str]:
+    """Stops move tracking, resets the context var, and returns the collected library_files IDs."""
+    collected = _moved_file_ids.get()
+    _moved_file_ids.reset(token)
+    return set(collected) if collected is not None else set()
+
+
+def _note_moved(file_ids: Iterable[str]) -> None:
+    """Records moved library_files IDs when move tracking is active."""
+    target = _moved_file_ids.get()
+    if target is not None:
+        target.update(str(fid) for fid in file_ids)
 
 # Tables whose plain-text columns hold a library album id (no foreign key, or a foreign key without cascade).
 _ALBUM_REF_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -144,9 +168,16 @@ def _carry_album_collect_state(cur: sqlite3.Cursor, keep_album: str, dupe_album:
     )
 
 
-def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.Row, keep_artist: str) -> None:
+def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.Row, keep_artist: str) -> list[str]:
     """Folds one album into the keeper's album of the same title; every reference follows the keeper."""
     dupe_id = str(dupe_album["id"])
+    moved_ids: list[str] = []
+    if _moved_file_ids.get() is not None:
+        moved_rows = cur.execute(
+            "SELECT f.id FROM library_files f JOIN library_tracks t ON t.id = f.track_id WHERE t.album_id = ?",
+            (dupe_id,),
+        ).fetchall()
+        moved_ids = [str(r["id"]) for r in moved_rows]
     cur.execute(
         "UPDATE library_tracks SET album_id = ?, artist_id = ? WHERE album_id = ?", (keep_album, keep_artist, dupe_id)
     )
@@ -173,6 +204,7 @@ def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.
                 cur.execute("UPDATE library_albums SET edition_pinned = 1 WHERE id = ?", (keep_album,))
     if dupe_album["monitored"]:
         cur.execute("UPDATE library_albums SET monitored = 1 WHERE id = ?", (keep_album,))
+    return moved_ids
 
 
 def _find_holder_track(
@@ -337,9 +369,21 @@ def merge_single_album_into(db: Any, source_album_id: str, holder_album_id: str)
             if plan is None:
                 db.conn.rollback()
                 return "conflict"
+            moved_ids = (
+                [
+                    str(r["id"])
+                    for r in cur.execute(
+                        "SELECT f.id FROM library_files f JOIN library_tracks t ON t.id = f.track_id WHERE t.album_id = ?",
+                        (source_id,),
+                    ).fetchall()
+                ]
+                if _moved_file_ids.get() is not None
+                else []
+            )
             merged_count, moved_count = _apply_track_merges(cur, plan, holder_id, str(holder_album["artist_id"]))
             _repoint_and_delete_source_album(cur, source_id, holder_id)
             db.conn.commit()
+            _note_moved(moved_ids)
         except sqlite3.Error as exc:
             db.conn.rollback()
             logger.warning("Merging album %s into %s failed: %s", source_id, holder_id, safe_exc(exc))
@@ -380,11 +424,23 @@ def move_track_into_album(db: Any, track_id: str, holder_album_id: str) -> str:
             if plan is None:
                 db.conn.rollback()
                 return "conflict"
+            moved_ids = (
+                [
+                    str(r["id"])
+                    for r in cur.execute(
+                        "SELECT id FROM library_files WHERE track_id = ?",
+                        (str(track_id),),
+                    ).fetchall()
+                ]
+                if _moved_file_ids.get() is not None
+                else []
+            )
             _apply_track_merges(cur, plan, holder_id, str(holder_album["artist_id"]))
             left = cur.execute("SELECT 1 FROM library_tracks WHERE album_id = ? LIMIT 1", (source_id,)).fetchone()
             if left is None:
                 _repoint_and_delete_source_album(cur, source_id, holder_id)
             db.conn.commit()
+            _note_moved(moved_ids)
         except sqlite3.Error as exc:
             db.conn.rollback()
             logger.warning("Moving track %s into album %s failed: %s", track_id, holder_id, safe_exc(exc))
@@ -392,8 +448,8 @@ def move_track_into_album(db: Any, track_id: str, holder_album_id: str) -> str:
     return "merged"
 
 
-def _move_albums(cur: sqlite3.Cursor, keep_id: str, dupe_id: str) -> tuple[int, list[str]]:
-    """Moves the dupe's albums under the keeper, folding same-title ones. Returns (folded count, albums to dedupe)."""
+def _move_albums(cur: sqlite3.Cursor, keep_id: str, dupe_id: str) -> tuple[int, list[str], list[str]]:
+    """Moves the dupe's albums under the keeper, folding same-title ones. Returns (folded count, albums to dedupe, moved file ids)."""
     keeper_by_title: dict[str, str] = {}
     for row in cur.execute(
         "SELECT id, clean_title FROM library_albums WHERE artist_id = ? ORDER BY created_at, rowid", (keep_id,)
@@ -401,18 +457,19 @@ def _move_albums(cur: sqlite3.Cursor, keep_id: str, dupe_id: str) -> tuple[int, 
         keeper_by_title.setdefault(str(row["clean_title"]), str(row["id"]))
     folded = 0
     touched: list[str] = []
+    moved_ids: list[str] = []
     for album in cur.execute("SELECT * FROM library_albums WHERE artist_id = ?", (dupe_id,)).fetchall():
         title = str(album["clean_title"])
         target = keeper_by_title.get(title) if title else None
         if target:
-            _merge_album_rows(cur, target, album, keep_id)
+            moved_ids.extend(_merge_album_rows(cur, target, album, keep_id))
             touched.append(target)
             folded += 1
         else:
             cur.execute("UPDATE library_albums SET artist_id = ? WHERE id = ?", (keep_id, str(album["id"])))
             if title:
                 keeper_by_title[title] = str(album["id"])
-    return folded, touched
+    return folded, touched, moved_ids
 
 
 def _repoint_artist_refs(cur: sqlite3.Cursor, keep_id: str, dupe_id: str) -> None:
@@ -444,7 +501,7 @@ def _merge_artist_into(db: Any, keep_id: str, dupe_id: str) -> int:
             if dupe is None or cur.execute("SELECT 1 FROM library_artists WHERE id = ?", (keep_id,)).fetchone() is None:
                 db.conn.rollback()
                 return 0
-            folded, touched = _move_albums(cur, keep_id, dupe_id)
+            folded, touched, moved_ids = _move_albums(cur, keep_id, dupe_id)
             _repoint_artist_refs(cur, keep_id, dupe_id)
             _fill_empty(cur, "library_artists", _ARTIST_FILL_COLUMNS, keep_id, dupe)
             if dupe["monitored"]:
@@ -452,6 +509,7 @@ def _merge_artist_into(db: Any, keep_id: str, dupe_id: str) -> int:
             forget_server_container_cur(cur, "artist", dupe_id)
             cur.execute("DELETE FROM library_artists WHERE id = ?", (dupe_id,))
             db.conn.commit()
+            _note_moved(moved_ids)
             if hasattr(db, "_clear_artist_key_cache"):
                 db._clear_artist_key_cache()
         except sqlite3.Error as exc:

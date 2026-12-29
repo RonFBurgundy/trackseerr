@@ -485,8 +485,13 @@ def apply_edition(
     release_id: str,
     *,
     actor_user_id: Optional[str] = None,
+    trigger: str = "manual",
+    monitor_added: bool = True,
 ) -> dict[str, Any]:
-    """Applies a MusicBrainz edition to an album and pins it."""
+    """Applies a MusicBrainz edition to an album and pins it.
+
+    ``monitor_added=False`` keeps tracks added by the edition unmonitored (Self-Heal).
+    """
     with album_hydration_lock(album_id):
         album, rel_tracks, preview = _build_preview(db, enricher, album_id, release_id)
         duration_by_pos = {
@@ -496,7 +501,8 @@ def apply_edition(
         artist_id = str(album.get("artist_id") or "")
         artist = db.get_library_artist(artist_id) if artist_id else None
         add_monitored = (
-            bool(album.get("monitored"))
+            monitor_added
+            and bool(album.get("monitored"))
             and bool((artist or {}).get("monitored", True))
             and library_monitoring.hydrated_track_monitored((artist or {}).get("monitor_option"), has_file=False)
         )
@@ -511,9 +517,19 @@ def apply_edition(
             album_id=album_id,
             artist_id=artist_id or None,
             album_title=album.get("title"),
-            trigger="manual",
+            trigger=trigger,
             actor_user_id=actor_user_id,
             message=_edition_event_message(preview["edition"], len(rel_tracks)),
             details=summary,
         )
-        return {"album_id": album_id, "release_id": release_id, "summary": summary}
+        matched_track_ids = [
+            str(row["track_id"])
+            for row in preview["rows"]
+            if row["action"] in ("same", "update") and row.get("track_id")
+        ]
+        return {
+            "album_id": album_id,
+            "release_id": release_id,
+            "summary": summary,
+            "matched_track_ids": matched_track_ids,
+        }

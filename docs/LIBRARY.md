@@ -24,14 +24,32 @@ This page covers TrackSeerr's own library manager. If Lidarr manages your librar
 |---|---|
 | Artists | Every artist, with album and track counts. Filter by tag or genre. |
 | Albums | Every album, with cover art and how many tracks you have. |
-| Tracks | Every track, with its format and whether it meets your quality cutoff. |
+| Tracks | Your whole library as a list you open up: artists, then their albums, then the songs. |
 | Collections | Your own groups of albums, such as box sets or themes. |
 
 Open an artist to see their whole discography, including releases you do not have. From there you can change monitoring, profiles, and tags, refresh the discography, or search for a release.
 
 Select several artists to change their monitoring, profiles, or tags at once.
 
-The search box does two things. It filters the tab you are on, and it shows a list of matching artists, albums and tracks from the whole library, so you can jump to a track while you are on Artists. If nothing matches, it suggests the closest name, for example Zach Bryan when you type "Zac Brian". In the Tracks list, click an artist or album name to open it.
+The search box does two things. It filters the tab you are on, and it shows a list of matching artists, albums and tracks from the whole library, so you can jump to a track while you are on Artists. If nothing matches, it suggests the closest name, for example Zach Bryan when you type "Zac Brian". In the Tracks list, click an artist or album name to open its page.
+
+### The Tracks list
+
+<p>
+  <a href="screenshots/desktop-tracks.png"><img src="screenshots/desktop-tracks.png" width="520" alt="The Tracks list with an artist open"></a>
+  <a href="screenshots/mobile-tracks.png"><img src="screenshots/mobile-tracks.png" width="150" alt="Tracks on a phone"></a>
+</p>
+
+Tracks shows your library the way iTunes did. Artists are listed A to Z. Open an artist to see their albums, oldest first, and open an album to see its songs in album order. Only one artist is open at a time, so the list stays short, but you can open as many of their albums as you like. While Select is on, or while you search, everything you open stays open.
+
+- **Columns.** The Columns button picks which columns show, such as time, year, genre, format, bitrate, size and date added. It also turns artist photos and album covers on or off. Your choices are remembered in this browser.
+- **Sorting.** Click a column title to sort. Each column sorts its own level: Artist sorts artists, Year sorts the albums inside each artist, and Time or Format sorts the songs inside each album.
+- **Artist photo.** With artist photos on, an open artist's photo grows into a large picture with the name on it, and stays at the top while you scroll through their albums.
+- **Search.** Typing in the search box opens every matching artist and album, so you see the matching songs right away. It shows the first 1,000 matching songs.
+- **Select.** Turn on Select with the box at the left of the column titles, or from the ⋯ menu. Ticking an artist or album selects all of its songs.
+- **Owned elsewhere.** A song you own on a different release shows an Elsewhere badge and a link to that album.
+
+On a phone, opening an artist turns its row into a large photo with its albums below. As you scroll, the photo shrinks into a slim bar at the top. Sorting is in the ⋯ menu, and the Columns button picks which details show under each song.
 
 ### Albums not on MusicBrainz
 
@@ -39,9 +57,24 @@ The search box does two things. It filters the tab you are on, and it shows a li
 
 TrackSeerr links albums in two ways: by the artist's discography, and through the songs themselves when your files carry MusicBrainz recording IDs. The **MusicBrainz release match** task on the Tasks page runs both. It also tidies your artists first: it backs up the database, joins artists listed twice under different spellings ("Jay Z" and "JAY-Z"), fixes artists matched to the wrong MusicBrainz artist, and files combined names such as "2Pac; Dr. Dre" under the main artist. If you set an AcoustID API key, it also fingerprints songs that have no MusicBrainz recording ID and fills one in when the match is good: a recording on one of the album's editions, or a strong match with the same song title. It also folds one-song albums that playlist imports created ("Something - Remastered 2009") into the real album you already have ("Abbey Road"), when MusicBrainz shows the song belongs to it. If the real album already has its own copy of that song, both are left alone for you to decide. It never moves files. Run **Rename Files** afterwards if you want folders to follow.
 
+### Artist genres and popularity
+
+Artist genres come from MusicBrainz's official genre list, most-voted first, so an artist's first genre is the one most listeners agree on. Free-form tags (places, decades, jokes) are left out. When MusicBrainz has no genres for an artist, TrackSeerr keeps only tags that are real genres. Artist tags you add yourself are separate and never changed.
+
+To clean up genres stored before this, open **Tasks > Rebuild artist genres** and press **Dry run**. **Results** shows how many artists would change, a few before and after examples, and any smart collection that uses a genre no artist would have afterwards. Then press **Run now**. It is safe to run twice. The weekly Self-Heal fills in genres for artists that have none.
+
+Popularity is a score from 0 to 100 built from how many ListenBrainz listeners play an artist and how many languages of Wikipedia write about them. It fills in during Self-Heal, shows in the Tracks list, and drives the Popularity filter: Hidden gems (30 or less), Known (40 and up), Popular (60 and up) and Famous (80 and up).
+
 ### Library Self-Heal
 
-The **Library Self-Heal** task on the Tasks page does this for you once a week. It runs the MusicBrainz release match (including the artist tidy-up and the AcoustID step), then applies the renames that **Rename Files** marks as safe. Before renaming, it also removes library records for song files that are gone from disk, so those songs show as missing again. It changes nothing if the music folder is missing or empty, or if more than 2% of files (at least 25) look missing at once, which usually means the drive is offline. Each removal shows in that song's history. It never rewrites tags, and it skips renames it would not pre-select for you: audio that AcoustID says is a different song, and names already taken by another file. Change how often it runs on the Tasks page, start it by hand, or pause it to stop automatic renames. After a restart it waits until the next run is due.
+The **Library Self-Heal** task on the Tasks page does this for you once a week. It runs the MusicBrainz release match (including the artist tidy-up and the AcoustID step), then applies the renames that **Rename Files** marks as safe. Before renaming, it also removes library records for song files that are gone from disk, so those songs show as missing again. It changes nothing if the music folder is missing or empty, or if more than 2% of files (at least 25) look missing at once, which usually means the drive is offline. Each removal shows in that song's history. It skips renames it would not pre-select for you: audio that AcoustID says is a different song, and names already taken by another file.
+
+Self-Heal also fixes tags it is sure about. It writes a tag change by itself only when every change is safe and the song is confirmed:
+
+- **Safe changes:** adding a missing tag (such as the original release date, a track number, or a MusicBrainz ID), the featured-artist style, genre and sort tags, and capital letters or apostrophes in titles.
+- **Confirmed:** AcoustID has matched the audio to the song, or the file already carries the song's MusicBrainz recording ID.
+
+When a file's track number, total tracks, year, or MusicBrainz IDs differ from the catalog, the file probably comes from a different edition of the album. Self-Heal leaves those files alone and lists the album in **Activity > Needs review** under **Files don't match the album's edition**. Open the album, use **Change edition** to pick the edition you own, and Self-Heal fixes the tags on its next run. Files with any other kind of change are left for you to retag yourself. Turn this off with **Let Self-Heal fix tags** in **Settings > Media Management > Root Folders & Naming**. Change how often it runs on the Tasks page, start it by hand, or pause it to stop automatic renames. After a restart it waits until the next run is due.
 
 Compilations stay together under Various Artists only when you monitor the compilation album yourself or switch on **Keep compilations together** (Settings → Media Management). Otherwise, Library Self-Heal and new downloads file each song under its own artist's single or album, and songs MusicBrainz only knows from compilations stay on the compilation.
 
@@ -185,6 +218,15 @@ Presets:
 | Clean Minimal | Drops a leading The, A, or An from names. |
 | Audiophile / Detailed | Adds codec, bit depth, and sample rate to every file name. |
 
+**Featured artists** decides where "feat." credits go in file names:
+
+| Choice | File name |
+|---|---|
+| Leave the title as MusicBrainz has it | `Song`. MusicBrainz keeps featured artists in the artist credit, not the title, so this usually leaves them out. |
+| Add to the title | `Song (feat. B)` |
+| Add to the artist | Artist `A feat. B`, title `Song` |
+| Leave out | `Song` |
+
 New imports use the current format. To rename files already in the library, click **Rename files** on the **Library** page, an artist page, or an album. TrackSeerr shows each current path next to its new path. Pick the files to rename and apply.
 
 Renames that only tidy a name are ticked for you, such as removing a copy number like " (1)" or stray spaces. If AcoustID has checked a file, the result shows next to it. **Audio is a different track** means the file is linked to the wrong song: fix the link before renaming it. **Same song, other edition** means AcoustID found the same song under another edition, such as a remaster or single version; the link is fine.
@@ -201,6 +243,22 @@ TrackSeerr protects seeding torrents. If a library file shares data with a seedi
 
 - With **Copy and tag**, TrackSeerr makes a private copy of the file before writing tags. The original seeding file remains untouched.
 - With **Keep hardlink**, TrackSeerr skips tagging the file so the torrent stays intact.
+
+### What goes in the tags
+
+These settings are in **Settings > Media Management > Root Folders & Naming**, under **Audio Tagging**. They apply to new imports, files you import by hand, and Retag. To update files you already have, run **Retag files** after changing them.
+
+| Setting | What it does |
+|---|---|
+| Year tag | **First release year** (default) puts the album's original release date in the year tag. **Year of the edition you have** uses the date of the edition you own instead, such as a 2011 remaster. The original release date is always saved as well (the ORIGINALDATE tag), so players that read it can show both. If MusicBrainz can't be reached, the year tag is left as it is. Files you import by hand always get the first release year; run Retag afterwards to switch them to the edition year. |
+| Featured artists in tags | **Same as file names** (default) follows the Featured artists naming setting. **Add to the artist** writes `A feat. B` as the artist. **Add to the title** writes artist `A` and title `Song (feat. B)`, which keeps one clean artist per song on iPods and car stereos. **Main artist only** leaves featured artists out. |
+| Genre tag | **Don't write a genre** (default) leaves whatever genre a file already has. **Main genre** or **Up to three genres** writes the artist's genres from MusicBrainz. Only names on MusicBrainz's official genre list are used, so free-form tags such as a city or a country are skipped. Songs on compilations get their own artist's genres. |
+| Write sort tags | Writes sort tags so The Smiths sorts under S. Only names starting with The, A, or An get one. Sort tags you set yourself in other names are left alone. |
+| MP3 tag version | Advanced. **ID3v2.4** (default) or **ID3v2.3**. Pick v2.3 if an older iPod, car stereo, or Windows shows blank or garbled MP3 tags. ID3v2.3 can only hold the year of the original release, not the full date. It only affects MP3 files. |
+
+For an older iPod or car stereo, a good setup is **Add to the title**, **First release year**, **Write sort tags** on, and **ID3v2.3**.
+
+The Retag preview shows each change, including a switch of MP3 tag version. With **Year of the edition you have**, the preview looks up each album's edition on MusicBrainz, so a large preview takes longer the first time.
 
 ## Deleted and rejected files
 

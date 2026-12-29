@@ -1,8 +1,13 @@
 import { ApiError, apiRequest, getAuthToken } from './apiClient';
 import type { ArtistShowsTarget, ConcertSavedResult, ConcertShowList } from '@/types/concerts';
 
-export function getNearbyShows(days = 90, limit = 60, signal?: AbortSignal): Promise<ConcertShowList> {
-  return apiRequest<ConcertShowList>(`/api/concerts/near-me?days=${days}&limit=${limit}`, { signal });
+export function getNearbyShows(
+  days = 90,
+  limit = 60,
+  signal?: AbortSignal,
+  sort: 'for_you' | 'date' = 'date',
+): Promise<ConcertShowList> {
+  return apiRequest<ConcertShowList>(`/api/concerts/near-me?days=${days}&limit=${limit}&sort=${sort}`, { signal });
 }
 
 export function getArtistShows(target: ArtistShowsTarget, signal?: AbortSignal): Promise<ConcertShowList> {

@@ -22,6 +22,7 @@ from trackseerr.clients.acquisition.base import AcquisitionUnavailableError
 from trackseerr.clients.acquisition.slskd import SlskdNotLoggedInError
 from trackseerr.item_history import GrabTrigger
 import trackseerr.acquisition_coordinator as ac_mod
+from trackseerr import slskd_reconnect
 from trackseerr.acquisition_coordinator import (
     AcquisitionCoordinator,
     NoClientAvailable,
@@ -30,7 +31,6 @@ from trackseerr.acquisition_coordinator import (
     _BANNED_CACHE_LOCK,
     _BANNED_TIER_MISSES,
     _SOULSEEK_LOCK,
-    _SOULSEEK_RECONNECT_TIMESTAMPS,
     _artist_banned,
     _mark_artist_banned,
     _set_soulseek_offline,
@@ -38,6 +38,7 @@ from trackseerr.acquisition_coordinator import (
     acquisition_coordinator,
     soulseek_offline_flagged,
     soulseek_offline_reason,
+    soulseek_outage_blocks_search,
 )
 from trackseerr.import_files import translate_remote_path
 from trackseerr.api.app import create_app
@@ -73,16 +74,16 @@ def _clear_banned_term_caches():
         _BANNED_TIER_MISSES.clear()
     _set_soulseek_offline(False)
     with _SOULSEEK_LOCK:
-        _SOULSEEK_RECONNECT_TIMESTAMPS.clear()
         ac_mod._OUTAGE_NOTIFIED = False
+    slskd_reconnect.reset_for_tests()
     yield
     with _BANNED_CACHE_LOCK:
         _BANNED_ARTISTS.clear()
         _BANNED_TIER_MISSES.clear()
     _set_soulseek_offline(False)
     with _SOULSEEK_LOCK:
-        _SOULSEEK_RECONNECT_TIMESTAMPS.clear()
         ac_mod._OUTAGE_NOTIFIED = False
+    slskd_reconnect.reset_for_tests()
 
 
 @pytest.fixture
@@ -957,6 +958,193 @@ def test_soulseek_offline_reason_fails_open_on_unknown_state(test_db):
         assert mock_driver.reconnect.call_count == 0
 
 
+def test_slskd_search_retries_after_successful_reconnect(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    expected = AcquisitionSearchResult(
+        download_id="s1",
+        title="Radiohead - Kid A [FLAC]",
+        artist="Radiohead",
+        item_type="track",
+        source="slskd",
+        protocol="soulseek",
+    )
+    mock_driver = MagicMock()
+    mock_driver.last_response_count = 1
+    mock_driver.reconnect.return_value = True
+    mock_driver.server_logged_in.return_value = True
+    mock_driver.search.side_effect = [
+        SlskdNotLoggedInError("Soulseek is not connected: 409"),
+        [expected],
+    ]
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.time.sleep"):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert len(results) == 1
+    assert results[0].download_id == "s1"
+    assert mock_driver.search.call_count == 2
+    assert stats.slskd_offline is False
+    assert soulseek_offline_flagged() is False
+    assert errors == []
+
+
+def test_slskd_search_retry_other_error_is_contained(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    mock_driver = MagicMock()
+    mock_driver.reconnect.return_value = True
+    mock_driver.server_logged_in.return_value = True
+    mock_driver.search.side_effect = [
+        SlskdNotLoggedInError("Soulseek is not connected: 409"),
+        httpx.ReadTimeout("t"),
+    ]
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.time.sleep"):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert results == []
+    assert mock_driver.search.call_count == 2
+    assert stats.slskd_offline is True
+    assert len(errors) == 1
+
+
+def test_slskd_search_no_retry_when_reconnect_throttled(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    mock_driver = MagicMock()
+    mock_driver.search.side_effect = SlskdNotLoggedInError("Soulseek is not connected: 409")
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.slskd_reconnect.maybe_reconnect", return_value=False):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert results == []
+    assert mock_driver.search.call_count == 1
+    assert stats.slskd_offline is True
+    assert soulseek_offline_flagged() is True
+    assert len(errors) == 1
+
+
+def test_slskd_search_retry_gives_up_when_login_never_returns(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    mock_driver = MagicMock()
+    mock_driver.reconnect.return_value = True
+    mock_driver.server_logged_in.return_value = False
+    mock_driver.search.side_effect = SlskdNotLoggedInError("Soulseek is not connected: 409")
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.time.sleep"):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert results == []
+    assert mock_driver.server_logged_in.call_count == 5
+    assert mock_driver.search.call_count == 1
+    assert stats.slskd_offline is True
+    assert soulseek_offline_flagged() is True
+    assert len(errors) == 1
+
+
+def test_soulseek_outage_blocks_search_only_without_indexers(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+
+    _set_soulseek_offline(True)
+    assert soulseek_outage_blocks_search(test_db) is True
+
+    _set_soulseek_offline(False)
+    assert soulseek_outage_blocks_search(test_db) is False
+
+    test_db.create_indexer(
+        IndexerConfig(
+            id="idx-torznab-1",
+            name="TorrentLeech",
+            indexer_type="torznab",
+            host_url="http://prowlarr:9696",
+            enabled=True,
+        )
+    )
+    test_db.create_download_client(
+        DownloadClientConfig(
+            id="c-qbit-1",
+            name="qBittorrent",
+            driver_type="qbittorrent",
+            host_url="http://qbittorrent:8080",
+            enabled=True,
+        )
+    )
+
+    _set_soulseek_offline(True)
+    assert soulseek_outage_blocks_search(test_db) is False
+
+    _set_soulseek_offline(False)
+    assert soulseek_outage_blocks_search(test_db) is False
+
+
 def test_soulseek_outage_event_and_notification_once(test_db):
     test_db.create_download_client(
         {
@@ -975,12 +1163,12 @@ def test_soulseek_outage_event_and_notification_once(test_db):
          patch("trackseerr.acquisition_coordinator.notification_dispatcher.dispatch") as mock_dispatch:
         r1 = soulseek_offline_reason(test_db)
         assert r1 is not None
-        assert mock_dispatch.call_count == 1
+        assert mock_dispatch.call_count == 0
 
         # Second offline check -> no second event or dispatch
         r2 = soulseek_offline_reason(test_db)
         assert r2 is not None
-        assert mock_dispatch.call_count == 1
+        assert mock_dispatch.call_count == 0
 
         events = test_db.conn.execute("SELECT * FROM system_events WHERE event_type LIKE 'soulseek_%'").fetchall()
         assert len(events) == 1
@@ -996,6 +1184,42 @@ def test_soulseek_outage_event_and_notification_once(test_db):
         ).fetchall()
         assert len(events_after) == 2
         assert events_after[1]["event_type"] == "soulseek_reconnected"
+
+
+def test_search_not_logged_in_triggers_reconnect_with_indexers(test_db):
+    test_db.create_indexer(
+        {
+            "id": "idx-torznab-1",
+            "name": "Torznab",
+            "host_url": "http://127.0.0.1:9117",
+            "indexer_type": "torznab",
+            "api_key": "k",
+            "enabled": True,
+        }
+    )
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    mock_indexer = MagicMock()
+    mock_indexer.search.return_value = []
+    mock_driver = MagicMock()
+    mock_driver.search.side_effect = SlskdNotLoggedInError("Soulseek is not connected: 409")
+    mock_driver.reconnect.return_value = True
+
+    with patch("trackseerr.acquisition_coordinator.get_indexer_driver", return_value=mock_indexer), \
+         patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver):
+        AcquisitionCoordinator().search_all_indexers("Radiohead", "Kid A", db=test_db)
+        assert mock_driver.reconnect.call_count == 1
+
+        # Second search within 10 minutes is throttled
+        AcquisitionCoordinator().search_all_indexers("Radiohead", "Kid A", db=test_db)
+        assert mock_driver.reconnect.call_count == 1
 
 
 def test_banned_tier_skipped_when_peers_responded():
@@ -1411,6 +1635,129 @@ def test_slskd_length_mismatch_rejected(test_db):
             cands, _slsk_profile(), db=test_db, track_id="t1", item_type="track"
         )
     assert _ids(ranked) == ["ok"]
+
+
+def _slsk_with_filename(cid: str, filename: str) -> AcquisitionSearchResult:
+    return AcquisitionSearchResult(
+        download_id=cid,
+        title=_FLAC,
+        artist="A",
+        source="slskd",
+        protocol="slskd",
+        item_type="track",
+        extra={"peer": {"has_free_slot": True, "queue_length": 0, "upload_speed": 1000}, "filename": filename},
+    )
+
+
+def test_slskd_live_folder_skipped_for_studio_track(test_db):
+    cand = _slsk_with_filename(
+        "live-folder", r"user\music\Band\Here I Am_ Live from the Listening Room\20 Song.flac"
+    )
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Studio"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == []
+
+
+def test_slskd_live_folder_kept_when_request_is_live(test_db):
+    cand = _slsk_with_filename(
+        "live-folder", r"user\music\Band\Here I Am_ Live from the Listening Room\20 Song.flac"
+    )
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song (Live)"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Studio"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == ["live-folder"]
+
+
+def test_slskd_live_folder_kept_when_album_is_live(test_db):
+    cand = _slsk_with_filename(
+        "live-folder", r"user\music\Band\Here I Am_ Live from the Listening Room\20 Song.flac"
+    )
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Live at X"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == ["live-folder"]
+
+
+def test_slskd_mix_folder_not_skipped(test_db):
+    cand = _slsk_with_filename("mix-folder", r"user\music\Band\Cottagecore Mix\20 Song.flac")
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Studio"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == ["mix-folder"]
+
+
+def test_folder_version_mismatch_unit():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    fwd = _slsk_with_filename("fwd", "user/music/Band/Live at Red Rocks/20 Song.flac")
+    assert _folder_version_mismatch(fwd, "Song", "Studio") == "folder 'Live at Red Rocks' is a live release"
+    assert _folder_version_mismatch(fwd, "Song (Live)", "Studio") is None
+
+    tor = AcquisitionSearchResult(
+        download_id="tor1",
+        title=_FLAC,
+        artist="A",
+        source="torznab",
+        protocol="torrent",
+        item_type="track",
+        extra={"filename": "user/music/Band/Live at Red Rocks/20 Song.flac"},
+    )
+    assert _folder_version_mismatch(tor, "Song", "Studio") is None
+
+
+def test_folder_guard_disc_subfolder_under_live_album():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    cand = _slsk_with_filename(
+        "disc1", "user/music/Artist/Here I Am_ Live from the Listening Room/CD1/20 Song.flac"
+    )
+    assert _folder_version_mismatch(cand, "Song", "Here I Am") is not None
+
+
+def test_folder_guard_runs_for_request_without_track_id(test_db):
+    live = _slsk_with_filename("live", "user/music/Band/Live at Red Rocks/20 Song.flac")
+    studio = _slsk_with_filename("studio", "user/music/Band/Studio Album/01 Song.flac")
+    ranked = AcquisitionCoordinator().evaluate_and_rank(
+        [live, studio],
+        _slsk_profile(),
+        db=test_db,
+        track_id=None,
+        item_type="track",
+        wanted_title_hint="Song",
+        wanted_album_hint="Studio Album",
+        wanted_artist="Band",
+    )
+    assert _ids(ranked) == ["studio"]
+
+
+def test_folder_guard_band_named_live():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    cand = _slsk_with_filename("live_band", "user/music/Live/01 Lightning Crashes.flac")
+    assert _folder_version_mismatch(cand, "Lightning Crashes", "Throwing Copper", wanted_artist="Live") is None
+
+
+def test_folder_guard_studio_album_live_through_this_unknown_album():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    studio_cand = _slsk_with_filename("hole", "user/music/Hole/Live Through This/01 Violet.flac")
+    assert _folder_version_mismatch(studio_cand, "Violet", None, wanted_artist="Hole") is None
+
+    live_cand = _slsk_with_filename("reading", "user/music/Hole/Live at Reading/01 Violet.flac")
+    assert _folder_version_mismatch(live_cand, "Violet", None, wanted_artist="Hole") is not None
 
 
 def test_length_check_skipped_for_estimated_or_album(test_db):

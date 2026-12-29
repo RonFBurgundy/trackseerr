@@ -8,7 +8,7 @@ from trackseerr.track_credits import (
     credits_from_mb_artist_credit,
     naming_credits,
     remixers_from_title,
-    tag_artist_from_credits,
+    tag_credit_style,
 )
 
 from tests.test_library_api import test_db  # noqa: F401
@@ -180,6 +180,123 @@ def test_featured_drop_strips_title() -> None:
     assert title == "Hit Song"
 
 
+def test_featured_add_to_title_appends_feat() -> None:
+    credits = [
+        {"artist_name": "A", "role": "primary", "join_phrase": " feat. ", "position": 1},
+        {"artist_name": "B", "role": "featured", "join_phrase": " & ", "position": 2},
+        {"artist_name": "C", "role": "featured", "join_phrase": "", "position": 3},
+    ]
+    artist, title = apply_credit_style(credits, "Song", "original", "add_to_title")
+    assert artist == "A"
+    assert title == "Song (feat. B & C)"
+
+
+def test_featured_add_to_title_keeps_existing_feat() -> None:
+    credits = [
+        {"artist_name": "A", "role": "primary", "join_phrase": " feat. ", "position": 1},
+        {"artist_name": "B", "role": "featured", "join_phrase": "", "position": 2},
+    ]
+    artist, title = apply_credit_style(credits, "Song (feat. B)", "original", "add_to_title")
+    assert artist == "A"
+    assert title == "Song (feat. B)"
+
+
+def test_featured_add_to_title_without_featured_credit() -> None:
+    credits = [
+        {"artist_name": "A", "role": "primary", "join_phrase": "", "position": 1},
+    ]
+    artist, title = apply_credit_style(credits, "Song", "original", "add_to_title")
+    assert artist == "A"
+    assert title == "Song"
+
+
+def test_featured_add_to_title_with_remixer_mode() -> None:
+    credits = [
+        {"artist_name": "A", "role": "primary", "join_phrase": " feat. ", "position": 1},
+        {"artist_name": "B", "role": "featured", "join_phrase": "", "position": 2},
+        {"artist_name": "R", "role": "remixer", "join_phrase": "", "position": 3},
+    ]
+    artist, title = apply_credit_style(credits, "Song", "remixer", "add_to_title")
+    assert artist == "R"
+    assert title == "Song (feat. B)"
+
+
+def test_tag_credit_style_same_as_files_follows_file_mode() -> None:
+    credits = [
+        {"artist_name": "A", "artist_mbid": "mbid-a", "role": "primary", "position": 1},
+        {"artist_name": "B", "artist_mbid": "mbid-b", "role": "featured", "position": 2},
+    ]
+    assert tag_credit_style(credits, "Song", {"featured_artists": "in_artist"}) == (
+        "A feat. B",
+        "Song",
+        "mbid-a",
+    )
+    assert tag_credit_style(credits, "Song", {"featured_artists": "add_to_title"}) == (
+        "A",
+        "Song (feat. B)",
+        "mbid-a",
+    )
+
+
+def test_tag_credit_style_in_artist() -> None:
+    credits = [
+        {"artist_name": "A", "artist_mbid": "mbid-a", "role": "primary", "position": 1},
+        {"artist_name": "B", "artist_mbid": "mbid-b", "role": "featured", "position": 2},
+    ]
+    assert tag_credit_style(credits, "Song (feat. B)", {"tag_featured_artists": "in_artist"}) == (
+        "A feat. B",
+        "Song",
+        "mbid-a",
+    )
+
+
+def test_tag_credit_style_in_title() -> None:
+    credits = [
+        {"artist_name": "A", "artist_mbid": "mbid-a", "role": "primary", "position": 1},
+        {"artist_name": "B", "artist_mbid": "mbid-b", "role": "featured", "position": 2},
+    ]
+    assert tag_credit_style(credits, "Song", {"tag_featured_artists": "in_title"}) == (
+        "A",
+        "Song (feat. B)",
+        "mbid-a",
+    )
+
+
+def test_tag_credit_style_primary_only() -> None:
+    credits = [
+        {"artist_name": "A", "artist_mbid": "mbid-a", "role": "primary", "position": 1},
+        {"artist_name": "B", "artist_mbid": "mbid-b", "role": "featured", "position": 2},
+    ]
+    assert tag_credit_style(credits, "Song (feat. B)", {"tag_featured_artists": "primary_only"}) == (
+        "A",
+        "Song",
+        "mbid-a",
+    )
+
+
+def test_tag_credit_style_unknown_mode_defaults_same_as_files() -> None:
+    credits = [
+        {"artist_name": "A", "artist_mbid": "mbid-a", "role": "primary", "position": 1},
+        {"artist_name": "B", "artist_mbid": "mbid-b", "role": "featured", "position": 2},
+    ]
+    assert tag_credit_style(
+        credits,
+        "Song",
+        {"tag_featured_artists": "unknown_mode", "featured_artists": "in_artist"},
+    ) == ("A feat. B", "Song", "mbid-a")
+
+
+def test_tag_credit_style_no_credits() -> None:
+    assert tag_credit_style([], "Song", {}) == (None, "Song", None)
+    assert tag_credit_style(None, "Song", {}) == (None, "Song", None)
+
+
+def test_feat_title_still_matches_catalog_title() -> None:
+    from trackseerr.lidarr_release import titles_match
+
+    assert titles_match("Song (feat. B & C)", "Song") is True
+
+
 def test_no_primary_returns_none() -> None:
     credits = [
         {"artist_name": "Remixer Only", "role": "remixer", "join_phrase": "", "position": 1},
@@ -189,33 +306,32 @@ def test_no_primary_returns_none() -> None:
     assert title == "Some Track"
 
 
-def test_tag_artist_from_credits_uses_primary_mbid() -> None:
+def test_tag_credit_style_uses_primary_mbid() -> None:
     credits = [
         {"artist_name": "Bee Gees", "artist_mbid": "bg-mbid", "role": "primary", "position": 1},
         {"artist_name": "Robin Gibb", "artist_mbid": "rg-mbid", "role": "featured", "position": 2},
     ]
-    artist, mbid = tag_artist_from_credits(
+    artist, title, mbid = tag_credit_style(
         credits, "Stayin' Alive", {"remix_credit": "original", "featured_artists": "in_title"}
     )
     assert artist == "Bee Gees"
+    assert title == "Stayin' Alive"
     assert mbid == "bg-mbid"
 
 
-def test_tag_artist_from_credits_featured_in_artist_mode() -> None:
+def test_tag_credit_style_featured_in_artist_from_file_setting() -> None:
     credits = [
         {"artist_name": "Main Artist", "artist_mbid": "main-mbid", "role": "primary", "position": 1},
         {"artist_name": "Guest Artist", "artist_mbid": "guest-mbid", "role": "featured", "position": 2},
     ]
-    artist, mbid = tag_artist_from_credits(
+    artist, title, mbid = tag_credit_style(
         credits, "Song (feat. Guest Artist)", {"featured_artists": "in_artist"}
     )
     assert artist == "Main Artist feat. Guest Artist"
+    assert title == "Song"
     assert mbid == "main-mbid"
 
 
-def test_tag_artist_from_credits_empty() -> None:
-    assert tag_artist_from_credits([], "Song", {}) == (None, None)
-    assert tag_artist_from_credits(None, "Song", {}) == (None, None)
 def test_naming_credits_prefers_stored_credits(test_db) -> None:
     test_db.upsert_library_artist({"id": "art-1", "name": "Artist 1", "monitored": True})
     test_db.upsert_library_album({"id": "alb-1", "artist_id": "art-1", "title": "Album 1", "monitored": True})
@@ -246,3 +362,17 @@ def test_naming_credits_no_track_id_uses_tags(test_db) -> None:
         ("Tag Performer", "primary", "tags")
     ]
 
+
+
+def test_add_to_title_only_skips_titles_that_already_credit_someone() -> None:
+    credits = [
+        {"artist_name": "A", "role": "primary", "join_phrase": "", "position": 1},
+        {"artist_name": "B", "role": "featured", "join_phrase": "", "position": 2},
+    ]
+    for title, expected in (
+        ("Feat of Clay", "Feat of Clay (feat. B)"),
+        ("Song (feat. B) [Remix]", "Song (feat. B) [Remix]"),
+        ("Song feat. B", "Song feat. B"),
+        ("Song [ft. B]", "Song [ft. B]"),
+    ):
+        assert apply_credit_style(credits, title, "original", "add_to_title")[1] == expected

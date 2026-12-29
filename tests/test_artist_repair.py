@@ -869,3 +869,119 @@ def test_duplicate_mbid_pass_does_not_merge_same_title_albums(
 
     assert counts["artists_merged"] == 1
     assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id IN ('a2-alb', 'a1-sgl') AND artist_id = 'a2'") == 2
+
+
+def test_merge_album_rows_records_moved_files(db: Database, tmp_path: Path) -> None:
+    _artist(db, "a1", "Artist")
+    _album(db, "keep", "a1", "Album")
+    _album(db, "dupe", "a1", "Album")
+    _tracks(db, tmp_path, "dupe", "a1", 2, with_file=True)
+
+    token = artist_repair.start_move_tracking()
+    try:
+        with db._lock:
+            cur = db.conn.cursor()
+            dupe_row = cur.execute("SELECT * FROM library_albums WHERE id = 'dupe'").fetchone()
+            moved_ids = artist_repair._merge_album_rows(cur, "keep", dupe_row, "a1")
+            db.conn.commit()
+    finally:
+        noted = artist_repair.stop_move_tracking(token)
+
+    assert set(moved_ids) == {"file-dupe-1", "file-dupe-2"}
+    assert noted == set()
+
+
+def test_merge_single_album_into_records_moved_files(db: Database, tmp_path: Path) -> None:
+    _artist(db, "a1", "Artist")
+    _album(db, "hold", "a1", "Holder")
+    _album(db, "src", "a1", "Source")
+    _tracks(db, tmp_path, "hold", "a1", 1, with_file=False, prefix="h-")
+    # Track 1 folds into hold-h-1 (same title); Track 2 moves as a new track.
+    db.upsert_library_track(LibraryTrack(id="src-1", album_id="src", artist_id="a1", title="h-Song 1", track_number=1))
+    f1 = tmp_path / "src-1.flac"
+    f1.write_bytes(b"x")
+    db.upsert_library_file(LibraryFile(id="file-src-1", track_id="src-1", file_path=str(f1), relative_path=f1.name, codec="FLAC"))
+    db.upsert_library_track(LibraryTrack(id="src-2", album_id="src", artist_id="a1", title="Extra", track_number=2))
+    f2 = tmp_path / "src-2.flac"
+    f2.write_bytes(b"x")
+    db.upsert_library_file(LibraryFile(id="file-src-2", track_id="src-2", file_path=str(f2), relative_path=f2.name, codec="FLAC"))
+
+    token = artist_repair.start_move_tracking()
+    try:
+        outcome = artist_repair.merge_single_album_into(db, "src", "hold")
+    finally:
+        moved = artist_repair.stop_move_tracking(token)
+
+    assert outcome == "merged"
+    assert moved == {"file-src-1", "file-src-2"}
+
+
+def test_move_track_into_album_records_moved_files(db: Database, tmp_path: Path) -> None:
+    _artist(db, "a1", "Artist")
+    _album(db, "hold", "a1", "Holder")
+    _album(db, "src", "a1", "Source")
+    _tracks(db, tmp_path, "src", "a1", 1, with_file=True)
+
+    token = artist_repair.start_move_tracking()
+    try:
+        outcome = artist_repair.move_track_into_album(db, "src-1", "hold")
+    finally:
+        moved = artist_repair.stop_move_tracking(token)
+
+    assert outcome == "merged"
+    assert moved == {"file-src-1"}
+
+
+def test_conflict_records_nothing(db: Database, tmp_path: Path) -> None:
+    _artist(db, "a1", "Artist")
+    _album(db, "hold", "a1", "Holder")
+    _album(db, "src", "a1", "Source")
+    _tracks(db, tmp_path, "hold", "a1", 1, with_file=True)
+    _tracks(db, tmp_path, "src", "a1", 1, with_file=True)
+
+    token = artist_repair.start_move_tracking()
+    try:
+        assert artist_repair.merge_single_album_into(db, "src", "hold") == "conflict"
+        assert artist_repair.move_track_into_album(db, "src-1", "hold") == "conflict"
+    finally:
+        moved = artist_repair.stop_move_tracking(token)
+
+    assert moved == set()
+
+
+def test_tracking_inactive_records_nothing(db: Database, tmp_path: Path) -> None:
+    _artist(db, "a1", "Artist")
+    _album(db, "hold", "a1", "Holder")
+    _album(db, "src", "a1", "Source")
+    _tracks(db, tmp_path, "src", "a1", 1, with_file=True)
+
+    assert artist_repair._moved_file_ids.get() is None
+    assert artist_repair.move_track_into_album(db, "src-1", "hold") == "merged"
+    assert artist_repair._moved_file_ids.get() is None
+
+
+def test_rolled_back_artist_merge_records_no_moves(db: Database, tmp_path: Path) -> None:
+    import sqlite3
+
+    _artist(db, "a1", "Artist")
+    _artist(db, "a2", "Artist")
+    _album(db, "keep-alb", "a1", "Album")
+    _album(db, "dupe-alb", "a2", "Album")
+    _tracks(db, tmp_path, "dupe-alb", "a2", 2, with_file=True)
+
+    with db._lock:
+        db.conn.execute(
+            "CREATE TRIGGER abort_artist_delete BEFORE DELETE ON library_artists "
+            "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
+        )
+        db.conn.commit()
+
+    token = artist_repair.start_move_tracking()
+    try:
+        with pytest.raises(sqlite3.Error):
+            artist_repair._merge_artist_into(db, "a1", "a2")
+    finally:
+        moved = artist_repair.stop_move_tracking(token)
+
+    assert moved == set()
+    assert _count(db, "SELECT COUNT(*) FROM library_artists WHERE id = 'a2'") == 1

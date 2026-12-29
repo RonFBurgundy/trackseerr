@@ -35,6 +35,8 @@ def _downgrade(db: Database) -> None:
     lti.drop_track_triggers(cur)
     for sql in lti.INDEX_DDL:
         cur.execute("DROP INDEX IF EXISTS " + sql.split(" ON ")[0].split()[-1])
+    # Later migrations' indexes on these columns must be dropped too.
+    cur.execute("DROP INDEX IF EXISTS idx_lib_tracks_owned_album")
     cur.execute(f"DROP TABLE IF EXISTS {lti.FTS_TABLE}")
     for name, _decl in lti.TRACK_COLUMNS:
         cur.execute(f"ALTER TABLE library_tracks DROP COLUMN {name}")

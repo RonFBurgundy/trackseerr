@@ -1,7 +1,14 @@
 import type { Narrow, Schema } from './apiSchema';
 import type { MonitorOption } from './monitoring';
 import type { ListMonitorMode } from './importLists';
-import type { FeaturedArtists, RemixCredit } from './naming';
+import type {
+  FeaturedArtists,
+  Id3Version,
+  RemixCredit,
+  TagDateSource,
+  TagFeaturedArtists,
+  TagGenreMode,
+} from './naming';
 /**
  * Domain & UI models for TrackSeerr React SPA.
  * Strictly typed with zero `any` / `as any`.
@@ -46,6 +53,13 @@ export interface RequestItemOptions {
 export type ForMeRow = Omit<Schema<'ForMeRow'>, 'items'> & { items: DiscoveryItem[] };
 
 export type ForMeSetup = Schema<'ForMeSetup'>;
+
+export type TasteMap = Schema<'TasteMap'>;
+export type TasteMapGenre = Schema<'TasteMapGenre'>;
+export type TasteMapArtist = Schema<'TasteMapArtist'>;
+export type TasteMapLink = Schema<'TasteMapLink'>;
+export type TasteMapTimeline = Schema<'TasteMapTimeline'>;
+export type TasteMapWindow = '30d' | '365d' | 'all' | 'time';
 
 export type ForMeFeed = Omit<Schema<'ForMeFeed'>, 'rows'> & { rows: ForMeRow[] };
 
@@ -149,14 +163,6 @@ export interface TestIndexerPayload {
 export type SystemStatusInfo = Schema<'SystemStatusResponse'>;
 export type SystemUpdateInfo = Schema<'SystemUpdateResponse'>;
 
-export interface AudioPreviewTrack {
-  id: string;
-  title: string;
-  artist: string;
-  cover_url?: string;
-  preview_url: string;
-}
-
 export type ScanStatus = Schema<'ScanStatus'>;
 
 /** Lidarr migration job state: running counts only, the backend sends no totals to compute a percentage from. */
@@ -177,6 +183,10 @@ export type MediaManagementSettings = Narrow<
     import_bitrate_check: ImportBitrateCheck;
     remix_credit: RemixCredit;
     featured_artists: FeaturedArtists;
+    tag_date_source: TagDateSource;
+    id3_version: Id3Version;
+    tag_genre: TagGenreMode;
+    tag_featured_artists: TagFeaturedArtists;
   }
 > & { seed_rule_conflict?: boolean };
 
@@ -211,6 +221,8 @@ export type LogSettings = Schema<'LogSettingsResponse'>;
 export type LogSettingsUpdate = Schema<'LogSettingsUpdate'>;
 
 export type ScheduledTaskItem = Schema<'ScheduledTaskItem'>;
+
+export type TaskLastResult = Schema<'TaskLastResult'>;
 
 export type TaskProgress = Schema<'TaskProgress'>;
 
@@ -328,6 +340,7 @@ export interface MixConfigCreateBody {
   discovery_ratio?: number;
   seed_window_days?: number;
   excluded_genres?: string[];
+  included_genres?: string[];
   auto_acquire_missing?: boolean;
   max_weekly_acquisitions?: number;
   quality_profile_id?: string | null;

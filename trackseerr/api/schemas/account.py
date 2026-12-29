@@ -5,7 +5,7 @@ after password re-authentication (the pending TOTP secret and freshly generated 
 hash, confirmed TOTP secret, hashed recovery codes) is ever declared here.
 """
 
-from typing import Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -28,6 +28,9 @@ class AccountResponse(ApiModel):
     recovery_codes_remaining: int
     quotas: QuotaSnapshot
     auto_approve: AutoApprove
+    plays_recorded: bool = True
+    media_account_linked: bool = True
+    listenbrainz_connected: bool = False
 
 
 class ChangePasswordResponse(ApiModel):
@@ -140,3 +143,99 @@ class ArtistSuggestion(ApiModel):
     name: str
     deezer_id: str
     image_url: str
+
+
+class TasteArtist(ApiModel):
+    key: str
+    name: str
+
+
+class TasteSettings(ApiModel):
+    liked_genres: list[str]
+    hidden_genres: list[str]
+    more_artists: list[TasteArtist]
+    hidden_artists: list[TasteArtist]
+    suggested_genres: list[str]
+
+
+class TasteFeedbackEffect(ApiModel):
+    lifted: int
+    hidden: int
+    favourite_added: bool
+    favourites_full: bool = False
+    rating_sent_to: list[str]
+
+
+class TasteFeedbackResponse(TasteSettings):
+    effect: TasteFeedbackEffect
+
+
+class TasteGenresUpdate(BaseModel):
+    liked: list[str] = Field(default_factory=list, max_length=50)
+    hidden: list[str] = Field(default_factory=list, max_length=50)
+
+
+class GemEventCreate(BaseModel):
+    artist: str = Field(min_length=1, max_length=200)
+    event: Literal["shown", "opened", "requested", "more", "hidden", "played"]
+
+
+class GemEventResponse(ApiModel):
+    ok: bool
+
+
+class DiscoverEventCreate(BaseModel):
+    row: str = Field(min_length=1, max_length=64)
+    artist: str = Field(min_length=1, max_length=200)
+    event: Literal["shown", "opened", "requested", "more", "hidden"]
+
+
+class DiscoverEventResponse(ApiModel):
+    ok: bool
+
+
+class TasteFeedbackCreate(BaseModel):
+    kind: Literal["like_genre", "hide_genre", "more_artist", "hide_artist"]
+    name: str = Field(min_length=1, max_length=200)
+
+
+class SpotifyHistoryJob(ApiModel):
+    job_id: str
+
+
+class SpotifyHistoryJobCreate(BaseModel):
+    send_to_listenbrainz: bool = False
+    total_plays: int = Field(0, ge=0, le=50_000_000)
+    service: Literal["spotify", "ytmusic"] = Field(
+        "spotify",
+        description="Which history the plays come from. YouTube Music plays have no length and are filed as such.",
+    )
+
+
+class SpotifyPlaysBatch(BaseModel):
+    """Rows are checked one by one on the server (a bad row is counted as rejected, not a failed request).
+
+    Each row: ``a`` artist, ``t`` title, ``l`` album, ``p`` start time (ISO, UTC), ``ms`` milliseconds played.
+    For a YouTube Music job ``ms`` is optional (the history has no play length) and ``v`` may carry the video id.
+    ``batch_no`` numbers the batch so a retried call is not stored twice.
+    """
+
+    plays: list[Any] = Field(max_length=5000)
+    batch_no: Optional[int] = Field(None, ge=0, le=100_000)
+
+
+class SpotifyPlaysResult(ApiModel):
+    accepted: int
+    duplicates: int
+    rejected: int
+
+
+class SpotifyHistoryProgress(ApiModel):
+    parsed: int
+    imported: int
+    duplicates: int
+    skipped_short: int
+    sent_to_listenbrainz: int
+    total_plays: int = 0
+    status: Literal["queued", "running", "completed", "failed"]
+    message: Optional[str] = None

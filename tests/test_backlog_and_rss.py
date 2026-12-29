@@ -594,6 +594,65 @@ class TestWantedBacklogWorker:
         assert "stopped: Soulseek is not connected" in events[-1]["message"]
         assert events[-1]["severity"] == "warning"
 
+    def test_backlog_sweep_continues_when_indexers_remain(self, test_db, seeded_users):
+        worker = WantedBacklogWorker()
+        worker.pace_delay = 0.0
+
+        for i in range(1, 4):
+            req = MusicRequest(
+                id=f"req-sweep-cont-{i}",
+                user_id=seeded_users["alice"]["id"],
+                item_type="track",
+                title=f"Track {i}",
+                artist="Artist",
+                status=RequestStatus.PENDING,
+            )
+            test_db.create_request(req)
+
+        test_db.create_download_client(
+            {
+                "id": "c-slskd",
+                "name": "slskd",
+                "driver_type": "slskd",
+                "host_url": "http://127.0.0.1:5030",
+                "enabled": True,
+            }
+        )
+        test_db.create_indexer(
+            {
+                "id": "idx-torznab-1",
+                "name": "TorrentLeech",
+                "indexer_type": "torznab",
+                "host_url": "http://prowlarr:9696",
+                "enabled": True,
+            }
+        )
+        test_db.create_download_client(
+            {
+                "id": "c-qbit-1",
+                "name": "qBittorrent",
+                "driver_type": "qbittorrent",
+                "host_url": "http://qbittorrent:8080",
+                "enabled": True,
+            }
+        )
+
+        _set_soulseek_offline(False)
+
+        def mock_search_and_grab(*args, **kwargs):
+            _set_soulseek_offline(True)
+            return {"success": False}
+
+        with patch.object(acquisition_coordinator, "search_and_grab", side_effect=mock_search_and_grab) as mock_grab, \
+             patch("trackseerr.acquisition_coordinator.soulseek_offline_reason", return_value=None):
+            stats = worker.poll_once(test_db)
+            assert mock_grab.call_count == 3
+            assert stats["items_checked"] == 3
+
+        events = test_db.conn.execute("SELECT * FROM system_events WHERE event_type = 'backlog_sweep'").fetchall()
+        assert len(events) >= 1
+        assert "stopped" not in events[-1]["message"].lower()
+
     def test_backlog_poll_skips_when_soulseek_offline(self, test_db, seeded_users):
         worker = WantedBacklogWorker()
         worker.pace_delay = 0.0

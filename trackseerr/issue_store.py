@@ -210,7 +210,9 @@ class IssueStoreMixin:
 
     def count_library_health_findings(self) -> int:
         with self.reader() as conn:
-            row = conn.execute("SELECT COUNT(*) FROM library_health_findings WHERE dismissed = 0").fetchone()
+            row = conn.execute(
+                "SELECT COUNT(*) FROM library_health_findings WHERE dismissed = 0 AND kind != 'edition_mismatch'"
+            ).fetchone()
         return int(row[0]) if row else 0
 
     def delete_library_health_finding_by_path(self, path: str, kind: Optional[str] = None) -> int:
@@ -222,6 +224,21 @@ class IssueStoreMixin:
             cur = self.conn.execute(sql, args)
             self.conn.commit()
             return cur.rowcount
+
+    def get_library_health_finding_by_group(self, kind: str, group_key: str) -> Optional[dict[str, Any]]:
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT * FROM library_health_findings WHERE kind = ? AND group_key = ? AND dismissed = 0",
+                (str(kind), str(group_key)),
+            ).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        try:
+            d["detail"] = json.loads(d.pop("detail_json") or "null")
+        except (TypeError, ValueError):
+            d["detail"] = None
+        return d
 
     def delete_library_health_findings_under(self, folder: str) -> int:
         """Delete findings at ``folder`` or beneath it (literal prefix match on a path boundary)."""

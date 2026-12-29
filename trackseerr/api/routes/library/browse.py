@@ -21,6 +21,7 @@ from trackseerr.api.schemas.library import (
     LibraryFacetsResponse,
     LibraryInProgress,
     LibraryIndexResponse,
+    LibraryLiteResponse,
     LibrarySearchResponse,
     LibraryStats,
     TracksPage,
@@ -39,6 +40,7 @@ from trackseerr.exclusions import annotate_exclusions
 from trackseerr.library_activity import in_progress_ids
 from trackseerr.library_search import search_library
 from trackseerr.library_filters import LibraryFacetFilter, library_facets
+from trackseerr.library_summary_cache import cached_summary
 from trackseerr.storage import Database
 
 
@@ -52,6 +54,7 @@ from ._shared import (
     _lidarr_fetch,
     _paged,
     _index,
+    _lite,
     _lidarr_paged,
     _lidarr_index,
     _lidarr_tracks_paged,
@@ -74,7 +77,7 @@ def get_library_stats(
     if _is_lidarr(db):
         lidarr = require_lidarr(client)
         return _lidarr_fetch(lambda: lidarr_library.library_stats(lidarr), "Library")
-    return db.get_library_stats()
+    return cached_summary("stats", db, db.get_library_stats, 60)
 
 @router.get(
     "/facets",
@@ -87,7 +90,7 @@ def get_library_facets(
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Summary of library facets: genres, countries, decades, types, and value bounds."""
-    return library_facets(db)
+    return cached_summary("facets", db, lambda: library_facets(db), 600)
 
 @router.get(
     "/search",
@@ -117,6 +120,7 @@ def paged_artists(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
+    has_file: Annotated[Optional[bool], Query(description="true: only artists with at least one library file")] = None,
     status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
@@ -130,7 +134,7 @@ def paged_artists(
         return _lidarr_paged(db, "artists", page, page_size, sort_key, sort_dir, q, monitored_only, None, client)
     res = _paged(
         "artists", page, page_size, sort_key, sort_dir, q, monitored_only, None, None, db, _enrich_artists,
-        facets=facets, status=status,
+        facets=facets, has_file=has_file, status=status,
     )
     annotate_exclusions(db, "artist", res.get("records", []))
     return res
@@ -141,6 +145,7 @@ def artists_index(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
+    has_file: Annotated[Optional[bool], Query(description="true: only artists with at least one library file")] = None,
     status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
@@ -152,7 +157,28 @@ def artists_index(
         if not facets.is_empty() or status is not None:
             raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_index("artists", sort_key, sort_dir, q, monitored_only, None, client)
-    return _index("artists", sort_key, sort_dir, q, monitored_only, None, None, db, facets=facets, status=status)
+    return _index("artists", sort_key, sort_dir, q, monitored_only, None, None, db, facets=facets, has_file=has_file, status=status)
+
+
+@router.get(
+    "/artists/lite",
+    dependencies=[Depends(require_core_tier), Depends(native_only)],
+    response_model=LibraryLiteResponse,
+    response_model_exclude_unset=True,
+)
+def artists_lite(
+    sort_key: Optional[str] = Query(None),
+    sort_dir: str = Query("asc", pattern=_SORT_DIR),
+    q: Optional[str] = Query(None, max_length=200),
+    monitored_only: bool = False,
+    has_file: Annotated[Optional[bool], Query(description="true: only artists with at least one library file")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
+    facets: LibraryFacetFilter = Depends(facet_query),
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Compact ``[id, title, subtitle]`` rows for every artist in the filtered/sorted list."""
+    return _lite("artists", sort_key, sort_dir, q, monitored_only, None, None, db, facets=facets, has_file=has_file, status=status)
 
 @router.get("/albums/paged", dependencies=[Depends(require_core_tier)], response_model=AlbumsPage, response_model_exclude_unset=True)
 def paged_albums(
@@ -202,6 +228,28 @@ def albums_index(
             raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_index("albums", sort_key, sort_dir, q, monitored_only, artist_id, client)
     return _index("albums", sort_key, sort_dir, q, monitored_only, artist_id, None, db, facets=facets, has_file=has_file, status=status)
+
+
+@router.get(
+    "/albums/lite",
+    dependencies=[Depends(require_core_tier), Depends(native_only)],
+    response_model=LibraryLiteResponse,
+    response_model_exclude_unset=True,
+)
+def albums_lite(
+    sort_key: Optional[str] = Query(None),
+    sort_dir: str = Query("asc", pattern=_SORT_DIR),
+    q: Optional[str] = Query(None, max_length=200),
+    monitored_only: bool = False,
+    artist_id: Optional[str] = None,
+    has_file: Annotated[Optional[bool], Query(description="true: only albums with at least one library file; false: only albums without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
+    facets: LibraryFacetFilter = Depends(facet_query),
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Compact ``[id, title, subtitle]`` rows for every album in the filtered/sorted list."""
+    return _lite("albums", sort_key, sort_dir, q, monitored_only, artist_id, None, db, facets=facets, has_file=has_file, status=status)
 
 @router.get("/tracks/paged", dependencies=[Depends(require_core_tier)], response_model=TracksPage, response_model_exclude_unset=True)
 def paged_tracks(
@@ -263,6 +311,29 @@ def tracks_index(
             raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_tracks_index(sort_key, sort_dir, album_id, client)
     return _index("tracks", sort_key, sort_dir, q, monitored_only, artist_id, album_id, db, facets=facets, has_file=has_file, status=status)
+
+
+@router.get(
+    "/tracks/lite",
+    dependencies=[Depends(require_core_tier), Depends(native_only)],
+    response_model=LibraryLiteResponse,
+    response_model_exclude_unset=True,
+)
+def tracks_lite(
+    sort_key: Optional[str] = Query(None),
+    sort_dir: str = Query("asc", pattern=_SORT_DIR),
+    q: Optional[str] = Query(None, max_length=200),
+    monitored_only: bool = False,
+    artist_id: Optional[str] = None,
+    album_id: Optional[str] = None,
+    has_file: Annotated[Optional[bool], Query(description="true: only tracks with a library file; false: only tracks without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
+    facets: LibraryFacetFilter = Depends(facet_query),
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Compact ``[id, title, subtitle]`` rows for every track in the filtered/sorted list."""
+    return _lite("tracks", sort_key, sort_dir, q, monitored_only, artist_id, album_id, db, facets=facets, has_file=has_file, status=status)
 
 
 @router.get("/in-progress", dependencies=[Depends(require_core_tier)], response_model=LibraryInProgress)

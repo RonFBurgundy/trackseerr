@@ -110,6 +110,8 @@ export interface AdminUser {
   permissions: number;
   disabled: boolean;
   mfa_enabled: boolean;
+  /** False when a media server sign-in account has no linked server account (plays are not recorded). */
+  linked: boolean;
   last_login_at: string | null;
   created_at: string | null;
   quotas: EffectiveQuotas | null;

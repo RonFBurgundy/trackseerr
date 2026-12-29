@@ -118,18 +118,9 @@ def _send_one(
     return status
 
 
-def send_favorite_ratings(db: Any, config: Config, user_id: str) -> dict[str, Any]:
-    """Send the user's picks to every enabled server with the ratings role; safe to run twice.
-
-    Does nothing unless the user opted in. Returns ``{"servers": {server_id: {status: count}}}``. Removing a pick does
-    not un-rate it on the server.
-    """
-    result: dict[str, Any] = {"servers": {}}
-    if not db.share_favorite_ratings(user_id):
-        return result
-    picks = db.list_favorite_artists(user_id)
-    if not picks:
-        return result
+def _send_picks(db: Any, config: Config, user_id: str, picks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Send ``picks`` to every enabled ratings server; ``{"servers": {server_id: {status: count}}, "names": {id: name}}``."""
+    result: dict[str, Any] = {"servers": {}, "names": {}}
     for rec, adapter in registry.media_servers(registry.ROLE_RATINGS, config):
         counts: dict[str, int] = {}
         for pick in picks:
@@ -140,7 +131,44 @@ def send_favorite_ratings(db: Any, config: Config, user_id: str) -> dict[str, An
                 status = STATUS_FAILED
             counts[status] = counts.get(status, 0) + 1
         result["servers"][rec.id] = counts
+        result["names"][rec.id] = rec.name
     return result
+
+
+def send_favorite_ratings(db: Any, config: Config, user_id: str) -> dict[str, Any]:
+    """Send the user's picks to every enabled server with the ratings role; safe to run twice.
+
+    Does nothing unless the user opted in. Returns ``{"servers": {server_id: {status: count}}}``. Removing a pick does
+    not un-rate it on the server.
+    """
+    if not db.share_favorite_ratings(user_id):
+        return {"servers": {}}
+    picks = db.list_favorite_artists(user_id)
+    if not picks:
+        return {"servers": {}}
+    result = _send_picks(db, config, user_id, picks)
+    result.pop("names", None)
+    return result
+
+
+def send_favorite_rating(db: Any, config: Config, user_id: str, name: str) -> dict[str, Any]:
+    """Send just one pick (matched by clean name) to every ratings server; nothing unless the user opted in."""
+    if not db.share_favorite_ratings(user_id):
+        return {"servers": {}, "names": {}}
+    clean = clean_library_name(name)
+    picks = [p for p in db.list_favorite_artists(user_id) if clean_library_name(p["name"]) == clean]
+    if not picks:
+        return {"servers": {}, "names": {}}
+    return _send_picks(db, config, user_id, picks)
+
+
+def servers_that_will_rate(db: Any, config: Config, user_id: str, name: str) -> list[str]:
+    """Display names of ratings servers a pick would go to: the user shares ratings and the artist is in the library."""
+    if not db.share_favorite_ratings(user_id):
+        return []
+    if not db.find_library_artist_id_by_clean_name(clean_library_name(name)):
+        return []
+    return [s["name"] for s in rating_servers(config)]
 
 
 def rating_servers(config: Config) -> list[dict[str, Any]]:

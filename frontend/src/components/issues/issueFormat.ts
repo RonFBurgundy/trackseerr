@@ -1,3 +1,5 @@
+import { formatDate } from '@/lib';
+
 /**
  * Parse server timestamps which may arrive in two formats:
  * - SQLite: "2026-10-06 12:34:56" (UTC, space separator, no zone)
@@ -41,7 +43,7 @@ export function relativeTime(iso: string | null | undefined, now: number = Date.
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d ago`;
-  return new Date(then).toLocaleDateString();
+  return formatDate(then);
 }
 
 /** Compact future time ("in 5m", "in 2h", "in 3d") for a server timestamp; "soon" when due or invalid. */

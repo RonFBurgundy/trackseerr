@@ -103,7 +103,10 @@ def start_library_health_check(
 
 @router.post("/dismiss", response_model=LibraryHealthDismissed, response_model_exclude_unset=True, summary="Ignore a file or folder from now on")
 def dismiss_library_health(body: DismissRequest, db: Database = Depends(get_db)) -> dict[str, Any]:
-    path = body.path.rstrip("/") if len(body.path) > 1 else body.path
+    path = body.path.strip()
+    if not path.startswith("/"):
+        raise HTTPException(status_code=422, detail="Only a file or folder path can be dismissed.")
+    path = path.rstrip("/") if len(path) > 1 else path
     db.add_library_health_dismissal(body.scope, path)
     removed = (
         db.delete_library_health_finding_by_path(path)

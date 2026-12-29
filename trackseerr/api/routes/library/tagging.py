@@ -3,14 +3,15 @@
 import logging
 import os
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import JSONResponse
 
 import httpx
+from mutagen import MutagenError
 
 from trackseerr import art_pipeline
 from trackseerr.file_relink import RelinkConflict, relink_file, relink_files
@@ -29,6 +30,7 @@ from trackseerr.api.dependencies import (
     require_core_tier,
     track_admin_actor,
 )
+from trackseerr.api.response_models import UtcJSONResponse
 from trackseerr.api.schemas.system import TaskActionResult
 from trackseerr.api.schemas.library import (
     AcoustidContributionsResponse,
@@ -50,14 +52,30 @@ from trackseerr.media_servers.refresh_scheduler import request_library_refresh
 from trackseerr.library import (
     _extract_year,
     normalize_tag_date,
-    build_tags_to_write,
     embed_album_artwork,
     find_folder_art,
     inspect_audio_file,
     resolve_collision,
     write_audio_tags,
 )
-from trackseerr.track_credits import tag_artist_from_credits
+from trackseerr.read_only import is_read_only, log_blocked
+from trackseerr.retag_policy import (
+    VERDICT_EDITION,
+    VERDICT_REVIEW,
+    VERDICT_SAFE,
+    VERDICT_UNCONFIRMED,
+    _field_class,
+    _text,
+    classify_retag,
+)
+from trackseerr.tag_profile import id3_version_for
+from trackseerr.tag_recipe import (
+    catalog_tags,
+    keep_credited_artist_names,
+    resolve_album_artist,
+    resolve_album_artist_mbid,
+    resolve_track_credit,
+)
 from trackseerr.job_tracker import track_job
 from trackseerr.task_manager import TRIGGER_MANUAL, record_task_run
 from trackseerr.naming import build_track_path
@@ -81,8 +99,6 @@ from trackseerr.rename_verification import (
     start_verification,
     verdict_for,
 )
-from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
-from trackseerr.compilation_artist import compilation_display_artist
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.storage import Database
 
@@ -273,7 +289,11 @@ def _attach_verification(db: Database, rows: list[dict[str, Any]]) -> None:
         track = db.get_library_track(row["track_id"]) if fp_row else None
         if not fp_row or not track:
             continue
-        verdict = verdict_for(db, fp_row, track, row["current_path"])
+        size_bytes = row.get("size_bytes")
+        if size_bytes is None:
+            file_row = db.get_library_file(row["file_id"])
+            size_bytes = file_row.get("size_bytes") if file_row else None
+        verdict = verdict_for(db, fp_row, track, row["current_path"], current_size=size_bytes)
         if verdict is None:
             continue
         row["verification"] = verdict
@@ -330,8 +350,13 @@ def rename_preview(
     media_settings = db.get_media_management_settings()
     caches: dict[str, dict[Any, Any]] = {}
 
-    if req.file_ids is not None:
-        preview_diffs = _preview_targeted_files(db, req.file_ids, media_settings, caches)
+    target_file_ids = req.file_ids
+    if target_file_ids is None and req.track_id:
+        track_file = db.get_library_file_for_track(req.track_id)
+        target_file_ids = [str(track_file["id"])] if track_file else []
+
+    if target_file_ids is not None:
+        preview_diffs = _preview_targeted_files(db, target_file_ids, media_settings, caches)
         _flag_collisions(preview_diffs)
         _attach_verification(db, preview_diffs)
         return {"items": preview_diffs, "total": len(preview_diffs), "truncated": False}
@@ -468,18 +493,19 @@ def rename_safety(
 def rename_relink(
     body: RenameRelinkRequest,
     db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> Any:
     """Relinks a file to the track its audio really is; a target that already has a file needs a ``conflict`` choice."""
     try:
-        return relink_file(db, body.file_id, body.target_track_id, body.conflict)
+        result = relink_file(db, body.file_id, body.target_track_id, body.conflict)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except RelinkConflict as exc:
         fields = RenameRelinkFile.model_fields
-        return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={
+        return UtcJSONResponse(status_code=status.HTTP_409_CONFLICT, content={
             "detail": "The right track already has a file \u2014 choose which to keep",
             "existing": {k: exc.existing.get(k) for k in fields},
             "incoming": {k: exc.incoming.get(k) for k in fields},
@@ -487,6 +513,9 @@ def rename_relink(
     except OSError as exc:
         logger.error("Relink of %s failed: %s", body.file_id, safe_exc(exc))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=redact_text(str(exc)))
+    if result.get("action") == "relinked":
+        retag_files_in_background(db, [body.file_id], plex_client=plex_client)
+    return result
 
 
 @router.post(
@@ -497,10 +526,19 @@ def rename_relink(
 def rename_relink_batch(
     body: RenameRelinkBatchRequest,
     db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> Any:
     """Batch-relinks up to 500 files to their target tracks."""
-    return relink_files(db, body.items, body.conflict)
+    result = relink_files(db, body.items, body.conflict)
+    relinked_ids = [
+        str(entry["file_id"])
+        for entry in result.get("results", [])
+        if entry.get("status") == "relinked" and entry.get("file_id")
+    ]
+    if relinked_ids:
+        retag_files_in_background(db, relinked_ids, plex_client=plex_client)
+    return result
 
 
 def _is_art_file(p: Path) -> bool:
@@ -537,7 +575,14 @@ def _tidy_old_folder(old_parent: Path, new_parent: Path, root_dir: Path) -> None
 
 def _mismatch_block(db: Database, fid: str, track: dict[str, Any], current_path_str: str) -> Optional[str]:
     """An error message when the cached AcoustID verdict says the file's audio is not the track it is linked to."""
-    verdict = verdict_for(db, db.get_file_fingerprint(fid), track, current_path_str)
+    file_row = db.get_library_file(fid)
+    verdict = verdict_for(
+        db,
+        db.get_file_fingerprint(fid),
+        track,
+        current_path_str,
+        current_size=file_row.get("size_bytes") if file_row else None,
+    )
     if not verdict or verdict["status"] != MISMATCH:
         return None
     actual = verdict.get("actual_title") or "a different track"
@@ -598,6 +643,12 @@ def rename_library_file(
         "size_bytes": new_path.stat().st_size if new_path.exists() else f.get("size_bytes", 0),
         "cutoff_met": f.get("cutoff_met", True),
     })
+    with db._lock:
+        db.conn.execute(
+            "UPDATE file_fingerprints SET file_path = ? WHERE file_id = ?",
+            (str(new_path), str(f["id"])),
+        )
+        db.conn.commit()
     emit(
         db,
         "renamed" if new_path.parent == old_parent else "moved",
@@ -653,6 +704,7 @@ def apply_renames(db: Database, file_ids: list[str], media_server: Any = None) -
             try:
                 new_path = rename_library_file(db, f, track, media_settings, root_dir)
             except ValueError as exc:
+                logger.warning("Rename of file ID %s refused: %s", fid, safe_exc(exc, (ValueError,)))
                 errors.append(str(exc))
                 continue
 
@@ -665,7 +717,7 @@ def apply_renames(db: Database, file_ids: list[str], media_server: Any = None) -
 
         except Exception as exc:
             logger.exception("Failed to rename file ID %s: %s", fid, redact_text(str(exc)))
-            errors.append(f"Error renaming file '{fid}': {redact_text(str(exc))}")
+            errors.append(f"Could not rename file '{fid}'. See the log for details.")
 
     request_library_refresh(
         as_media_server(media_server),
@@ -693,6 +745,11 @@ TAG_DIFF_FIELDS: tuple[tuple[str, str], ...] = (
     ("album", "album"),
     ("title", "title"),
     ("date", "date"),
+    ("originaldate", "originaldate"),
+    ("genre", "genre"),
+    ("artistsort", "artistsort"),
+    ("albumartistsort", "albumartistsort"),
+    ("albumsort", "albumsort"),
     ("tracknumber", "track_number"),
     ("totaltracks", "total_tracks"),
     ("discnumber", "disc_number"),
@@ -704,24 +761,7 @@ TAG_DIFF_FIELDS: tuple[tuple[str, str], ...] = (
     ("musicbrainz_trackid", "musicbrainz_trackid"),
 )
 
-def _resolve_retag_album_artist_mbid(
-    db: Database,
-    album: dict[str, Any],
-    artist: dict[str, Any],
-    artist_cache: Optional[dict[str, dict[str, Any]]] = None,
-) -> Optional[str]:
-    if str(album.get("album_type") or "").strip().lower() == "compilation":
-        return VARIOUS_ARTISTS_MBID
-    alb_artist_id = album.get("artist_id")
-    if not alb_artist_id or alb_artist_id == artist.get("id"):
-        return artist.get("mbid")
-    cache = artist_cache if artist_cache is not None else {}
-    if alb_artist_id not in cache:
-        alb_art = db.get_library_artist(alb_artist_id)
-        if alb_art:
-            cache[alb_artist_id] = alb_art
-    album_artist = cache.get(alb_artist_id) or artist
-    return album_artist.get("mbid") if album_artist else None
+_resolve_retag_album_artist_mbid = resolve_album_artist_mbid
 
 
 def _inspect_retag_file(
@@ -755,6 +795,7 @@ def _inspect_retag_file(
     try:
         current_meta = inspect_audio_file(p)
     except Exception as exc:
+        logger.warning("Could not inspect %s for retag: %s", p, safe_exc(exc))
         skipped_reason = f"unreadable: {safe_exc(exc)}"
 
     if skipped_reason is None and keep_hardlinks:
@@ -773,6 +814,7 @@ def _inspect_retag_file(
 def _compute_tag_diffs(
     current_meta: dict[str, Any],
     proposed_tags: dict[str, Any],
+    id3_version: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     if not current_meta:
         return []
@@ -792,37 +834,19 @@ def _compute_tag_diffs(
                 "current": _format_diff_val(current_val),
                 "proposed": _format_diff_val(proposed_val),
             })
+    current_id3 = current_meta.get("id3_version")
+    if id3_version is not None and current_id3 is not None and current_id3 != id3_version:
+        diffs.append({
+            "field": "id3_version",
+            "current": current_id3,
+            "proposed": id3_version,
+        })
     return diffs
 
 
-def _resolve_track_artist_and_mbid(
-    db: Database,
-    track_id: Any,
-    title: str,
-    media_settings: Optional[dict[str, Any]],
-) -> tuple[Optional[str], Optional[str]]:
-    m_settings = media_settings if media_settings is not None else db.get_media_management_settings()
-    try:
-        credits = db.list_track_artists(str(track_id))
-    except sqlite3.Error as exc:
-        logger.warning("Loading track artists for track %s failed: %s", track_id, exc)
-        credits = []
-    return tag_artist_from_credits(credits, title, m_settings)
-
-
-def _resolve_retag_album_artist(
-    db: Database,
-    enricher: Any,
-    album: dict[str, Any],
-    artist: dict[str, Any],
-    media_settings: dict[str, Any] | None,
-    base_mbid: str | None,
-) -> tuple[str, str | None]:
-    """Return (album_artist, album_artist_mbid), clearing the MBID when series/label overrides."""
-    display_artist = compilation_display_artist(db, enricher, album, artist, media_settings or {})
-    if display_artist:
-        return display_artist, ""
-    return artist["name"], base_mbid
+_resolve_track_credit = resolve_track_credit
+_resolve_retag_album_artist = resolve_album_artist
+_retag_tags = catalog_tags
 
 
 def _evaluate_file_retag(
@@ -837,6 +861,8 @@ def _evaluate_file_retag(
     discs_cache: Optional[dict[str, int]] = None,
     media_settings: Optional[dict[str, Any]] = None,
     enricher: Optional[Any] = None,
+    edition_cache: Optional[dict[Any, Optional[str]]] = None,
+    name_cache: Optional[dict[str, Optional[str]]] = None,
 ) -> Optional[dict[str, Any]]:
     current_path_str = f.get("file_path")
     if not current_path_str:
@@ -877,26 +903,22 @@ def _evaluate_file_retag(
         db, enricher, album, artist, media_settings, base_mbid
     )
 
-    track_artist, track_mbid = _resolve_track_artist_and_mbid(db, t["id"], t["title"], media_settings)
-
-    proposed_tags = build_tags_to_write(
-        artist=track_artist or artist["name"],
-        album_artist=album_artist_name,
-        album=album["title"],
-        title=t["title"],
-        date=album.get("release_date") or album.get("year"),
-        track_number=t.get("track_number"),
-        total_tracks=album.get("total_tracks"),
-        disc_number=t.get("disc_number"),
+    proposed_tags = _retag_tags(
+        db,
+        enricher,
+        album,
+        artist,
+        t,
+        media_settings,
         total_discs=total_discs,
-        musicbrainz_artistid=track_mbid or artist.get("mbid"),
-        musicbrainz_albumartistid=album_artist_mbid,
-        musicbrainz_albumid=album.get("mb_release_id"),
-        musicbrainz_releasegroupid=album.get("mb_release_group_id"),
-        musicbrainz_trackid=t.get("mb_recording_id"),
+        album_artist_name=album_artist_name,
+        album_artist_mbid=album_artist_mbid,
+        edition_cache=edition_cache,
     )
+    proposed_tags = keep_credited_artist_names(db, current_meta, proposed_tags, name_cache=name_cache)
 
-    diffs = _compute_tag_diffs(current_meta, proposed_tags)
+    target_id3 = (media_settings or {}).get("id3_version") or "2.4"
+    diffs = _compute_tag_diffs(current_meta, proposed_tags, id3_version=target_id3)
 
     return {
         "file_id": str(f["id"]),
@@ -952,10 +974,33 @@ def _album_cover_bytes(album: dict[str, Any], file_path: Optional[Path] = None) 
 
     return None
 
+def _normalize_genre_list(val: Any) -> list[str]:
+    if val is None:
+        return []
+    if isinstance(val, (list, tuple)):
+        return [str(v).strip() for v in val if str(v).strip()]
+    return [part.strip() for part in str(val).split(";") if part.strip()]
+
+
+def _dates_differ(current_val: Any, proposed_val: Any) -> bool:
+    c_str = str(current_val).strip()
+    p_str = (normalize_tag_date(proposed_val) or "").strip()
+    if c_str == p_str:
+        return False
+    c_year = _extract_year(c_str)
+    p_year = _extract_year(p_str)
+    if c_year is not None and p_year is not None and c_year == p_year:
+        if len(c_str) == 4 or len(p_str) == 4:
+            return False
+    return True
+
+
 def _tags_differ(field: str, current_val: Any, proposed_val: Any) -> bool:
     """Returns True if current and proposed tag values differ."""
     if proposed_val is None:
         return False
+    if field == "genre":
+        return _normalize_genre_list(current_val) != _normalize_genre_list(proposed_val)
     if proposed_val == "" and (current_val is None or current_val == ""):
         return False
     if current_val is None:
@@ -967,23 +1012,18 @@ def _tags_differ(field: str, current_val: Any, proposed_val: Any) -> bool:
         except (ValueError, TypeError):
             return str(current_val).strip() != str(proposed_val).strip()
 
-    if field == "date":
-        c_str = str(current_val).strip()
-        p_str = (normalize_tag_date(proposed_val) or "").strip()
-        if c_str == p_str:
-            return False
-        c_year = _extract_year(c_str)
-        p_year = _extract_year(p_str)
-        if c_year is not None and p_year is not None and c_year == p_year:
-            if len(c_str) == 4 or len(p_str) == 4:
-                return False
-        return True
+    if field in ("date", "originaldate"):
+        return _dates_differ(current_val, proposed_val)
 
     return str(current_val).strip() != str(proposed_val).strip()
+
 
 def _format_diff_val(val: Any) -> Optional[str]:
     if val is None:
         return None
+    if isinstance(val, (list, tuple)):
+        joined = "; ".join(str(v).strip() for v in val if str(v).strip())
+        return joined if joined else None
     s = str(val).strip()
     return s if s else None
 
@@ -1003,7 +1043,10 @@ def retag_preview(  # noqa: C901, PLR0915
     limit = min(max(req.limit or 200, 1), 200)
     offset = max(req.offset or 0, 0)
 
-    if req.album_id:
+    if req.track_id:
+        single_track = db.get_library_track(req.track_id)
+        tracks = [single_track] if single_track else []
+    elif req.album_id:
         tracks = db.list_library_tracks(album_id=req.album_id, limit=limit, offset=offset)
     elif req.artist_id:
         tracks = db.list_library_tracks(artist_id=req.artist_id, limit=limit, offset=offset)
@@ -1019,6 +1062,8 @@ def retag_preview(  # noqa: C901, PLR0915
     artist_cache: dict[str, dict[str, Any]] = {}
     album_cache: dict[str, dict[str, Any]] = {}
     discs_cache: dict[str, int] = {}
+    edition_cache: dict[Any, Optional[str]] = {}
+    name_cache: dict[str, Optional[str]] = {}
     enricher = get_shared_enricher(db)
 
     preview_items: list[dict[str, Any]] = []
@@ -1040,6 +1085,8 @@ def retag_preview(  # noqa: C901, PLR0915
             discs_cache=discs_cache,
             media_settings=media_settings,
             enricher=enricher,
+            edition_cache=edition_cache,
+            name_cache=name_cache,
         )
         if not res:
             continue
@@ -1074,6 +1121,8 @@ class _RetagRun:
     skipped_count: int = 0
     error_count: int = 0
     album_retagged_files: dict[str, list[str]] = field(default_factory=dict)
+    edition_cache: dict[Any, Optional[str]] = field(default_factory=dict)
+    name_cache: dict[str, Optional[str]] = field(default_factory=dict)
 
 
 def _update_retag_progress(
@@ -1098,6 +1147,66 @@ def _record_retag_error(run: _RetagRun, fid: str, err: str) -> None:
 def _record_retag_skip(run: _RetagRun, fid: str, skip_msg: str) -> None:
     run.results.append({"file_id": fid, "status": "skipped", "message": skip_msg, "reason": skip_msg})
     run.skipped_count += 1
+
+
+def _tags_for_write(
+    run: _RetagRun,
+    album: dict[str, Any],
+    artist: dict[str, Any],
+    track: dict[str, Any],
+    p: Path,
+) -> dict[str, Any]:
+    try:
+        current_meta: Optional[dict[str, Any]] = inspect_audio_file(p)
+    except (OSError, ValueError, MutagenError) as exc:
+        logger.debug("Inspect before retag write failed for %s: %s", p, safe_exc(exc))
+        current_meta = None
+    total_discs = _album_total_discs(run.db, track["album_id"])
+    album_artist_mbid = _resolve_retag_album_artist_mbid(run.db, album, artist)
+    album_artist_name, album_artist_mbid = _resolve_retag_album_artist(
+        run.db, run.enricher, album, artist, run.media_settings, album_artist_mbid
+    )
+    tags_to_write = _retag_tags(
+        run.db,
+        run.enricher,
+        album,
+        artist,
+        track,
+        run.media_settings,
+        total_discs=total_discs,
+        album_artist_name=album_artist_name,
+        album_artist_mbid=album_artist_mbid,
+        edition_cache=run.edition_cache,
+    )
+    return keep_credited_artist_names(run.db, current_meta, tags_to_write, name_cache=run.name_cache)
+
+
+def _update_retagged_file_stats(db: Database, fid: str, f: dict[str, Any], p: Path) -> None:
+    """Refreshes ``library_files`` and ``file_fingerprints`` size/mtime after a successful tag write."""
+    try:
+        st = p.stat() if p.exists() else None
+        db.upsert_library_file({
+            "id": fid,
+            "track_id": f["track_id"],
+            "file_path": str(p),
+            "relative_path": f.get("relative_path"),
+            "codec": f.get("codec"),
+            "bitrate": f.get("bitrate"),
+            "sample_rate": f.get("sample_rate"),
+            "bits_per_sample": f.get("bits_per_sample"),
+            "quality_name": f.get("quality_name"),
+            "size_bytes": st.st_size if st else f.get("size_bytes", 0),
+            "cutoff_met": f.get("cutoff_met", True),
+        })
+        if st is not None:
+            with db._lock:
+                db.conn.execute(
+                    "UPDATE file_fingerprints SET size_bytes = ?, mtime_ns = ? WHERE file_id = ?",
+                    (st.st_size, st.st_mtime_ns, str(fid)),
+                )
+                db.conn.commit()
+    except Exception as exc:
+        logger.warning("Could not update library file stats after retag for %s: %s", fid, exc)
 
 
 def _retag_one_file(
@@ -1140,42 +1249,12 @@ def _retag_one_file(
             _record_retag_error(run, fid, f"Album or artist not found for track '{track['id']}'")
             return
 
-        # Hard rule: Seeding safety check
-        if not prepare_file_for_tagging(p, run.media_settings):
-            _record_retag_skip(run, fid, "hardlink keep")
-            return
-
-        # Check write tags vs embed art settings
+        # Check write tags vs embed art settings before splitting any seeding hardlink
         if not run.write_tags_setting and not run.embed_art_requested:
             _record_retag_skip(run, fid, "write_audio_tags disabled in media management settings")
             return
 
-        total_discs = _album_total_discs(run.db, track["album_id"])
-        album_artist_mbid = _resolve_retag_album_artist_mbid(run.db, album, artist)
-
-        track_artist, track_mbid = _resolve_track_artist_and_mbid(
-            run.db, track["id"], track["title"], run.media_settings
-        )
-
-        album_artist_name, album_artist_mbid = _resolve_retag_album_artist(
-            run.db, run.enricher, album, artist, run.media_settings, album_artist_mbid
-        )
-        tags_to_write = build_tags_to_write(
-            artist=track_artist or artist["name"],
-            album_artist=album_artist_name,
-            album=album["title"],
-            title=track["title"],
-            date=album.get("release_date") or album.get("year"),
-            track_number=track.get("track_number"),
-            total_tracks=album.get("total_tracks"),
-            disc_number=track.get("disc_number"),
-            total_discs=total_discs,
-            musicbrainz_artistid=track_mbid or artist.get("mbid"),
-            musicbrainz_albumartistid=album_artist_mbid,
-            musicbrainz_albumid=album.get("mb_release_id"),
-            musicbrainz_releasegroupid=album.get("mb_release_group_id"),
-            musicbrainz_trackid=track.get("mb_recording_id"),
-        )
+        tags_to_write = _tags_for_write(run, album, artist, track, p)
 
         cover_bytes = _album_cover_bytes(album, file_path=p) if run.embed_art_requested else None
 
@@ -1183,11 +1262,21 @@ def _retag_one_file(
             _record_retag_skip(run, fid, "no album cover art available to embed")
             return
 
+        # Hard rule: Seeding safety check
+        if not prepare_file_for_tagging(p, run.media_settings):
+            _record_retag_skip(run, fid, "hardlink keep")
+            return
+
         ok = False
         if run.write_tags_setting:
-            ok = write_audio_tags(p, tags=tags_to_write, cover_art_bytes=cover_bytes)
+            ok = write_audio_tags(
+                p,
+                tags=tags_to_write,
+                cover_art_bytes=cover_bytes,
+                id3_version=id3_version_for(run.media_settings),
+            )
         elif run.embed_art_requested and cover_bytes:
-            ok = embed_album_artwork(p, cover_bytes)
+            ok = embed_album_artwork(p, cover_bytes, id3_version=id3_version_for(run.media_settings))
 
         if not ok:
             err = f"Failed to write audio tags to {p.name}"
@@ -1195,23 +1284,7 @@ def _retag_one_file(
             _record_retag_error(run, fid, err)
             return
 
-        # Update size on catalog file
-        try:
-            run.db.upsert_library_file({
-                "id": fid,
-                "track_id": f["track_id"],
-                "file_path": str(p),
-                "relative_path": f.get("relative_path"),
-                "codec": f.get("codec"),
-                "bitrate": f.get("bitrate"),
-                "sample_rate": f.get("sample_rate"),
-                "bits_per_sample": f.get("bits_per_sample"),
-                "quality_name": f.get("quality_name"),
-                "size_bytes": p.stat().st_size if p.exists() else f.get("size_bytes", 0),
-                "cutoff_met": f.get("cutoff_met", True),
-            })
-        except Exception as exc:
-            logger.warning("Could not update library file stats after retag for %s: %s", fid, exc)
+        _update_retagged_file_stats(run.db, fid, f, p)
 
         run.album_retagged_files.setdefault(str(album["id"]), []).append(str(p))
         run.retagged_count += 1
@@ -1220,6 +1293,91 @@ def _retag_one_file(
     except Exception as exc:
         logger.exception("Failed to retag file ID %s (%s): %s", fid, current_path_str, redact_text(str(exc)))
         _record_retag_error(run, fid, f"Error retagging file '{fid}': {redact_text(str(exc))}")
+
+
+def _retag_eval_context(media_settings: dict[str, Any]) -> tuple[Path, bool, bool]:
+    root_folder_str = media_settings.get("root_folder_path") or "/music"
+    root_dir = Path(root_folder_str).resolve()
+    write_tags_enabled = bool(media_settings.get("write_audio_tags", True))
+    keep_hardlinks = str(media_settings.get("torrent_hardlink_tags") or "copy_and_tag") == "keep_hardlink"
+    return root_dir, write_tags_enabled, keep_hardlinks
+
+
+def _album_still_has_edition_diff(
+    db: Database,
+    album_id: str,
+    fields: set[str],
+    run: _RetagRun,
+    root_dir: Path,
+    write_tags_enabled: bool,
+    keep_hardlinks: bool,
+    artist_cache: dict[str, dict[str, Any]],
+    album_cache: dict[str, dict[str, Any]],
+    discs_cache: dict[str, int],
+) -> bool:
+    tracks = db.list_library_tracks(album_id=album_id, limit=10000)
+    if not tracks:
+        return True
+    for t in tracks:
+        f = db.get_library_file_for_track(str(t["id"]))
+        if not f:
+            continue
+        res = _evaluate_file_retag(
+            db=db,
+            t=t,
+            f=f,
+            root_dir=root_dir,
+            write_tags_enabled=write_tags_enabled,
+            keep_hardlinks=keep_hardlinks,
+            artist_cache=artist_cache,
+            album_cache=album_cache,
+            discs_cache=discs_cache,
+            media_settings=run.media_settings,
+            enricher=run.enricher,
+            edition_cache=run.edition_cache,
+            name_cache=run.name_cache,
+        )
+        if not res or res.get("skipped_reason"):
+            return True
+        if any(d.get("field") in fields for d in (res.get("diffs") or [])):
+            return True
+    return False
+
+
+def _clear_fixed_edition_findings(db: Database, album_ids: set[str], run: _RetagRun) -> None:
+    if not album_ids:
+        return
+    try:
+        root_dir, write_tags_enabled, keep_hardlinks = _retag_eval_context(run.media_settings)
+        artist_cache: dict[str, dict[str, Any]] = {}
+        album_cache: dict[str, dict[str, Any]] = {}
+        discs_cache: dict[str, int] = {}
+
+        for album_id in album_ids:
+            finding = db.get_library_health_finding_by_group("edition_mismatch", f"album:{album_id}")
+            if not finding:
+                continue
+            detail = finding.get("detail") or {}
+            fields = set(detail.get("fields") or [])
+            if not fields:
+                continue
+            if _album_still_has_edition_diff(
+                db,
+                album_id,
+                fields,
+                run,
+                root_dir,
+                write_tags_enabled,
+                keep_hardlinks,
+                artist_cache,
+                album_cache,
+                discs_cache,
+            ):
+                continue
+            db.delete_library_health_finding_by_path(finding["path"], kind="edition_mismatch")
+            logger.info("Retag fixed album %s; cleared its edition finding", album_id)
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        logger.warning("Failed to clear fixed edition findings after retag: %s", safe_exc(exc))
 
 
 def _finish_retag(
@@ -1238,6 +1396,7 @@ def _finish_retag(
         )
 
     if run.retagged_count > 0:
+        _clear_fixed_edition_findings(run.db, set(run.album_retagged_files), run)
         paths = [p for files in run.album_retagged_files.values() for p in files]
         request_library_refresh(
             as_media_server(run.plex_client),
@@ -1317,27 +1476,267 @@ def retag_apply(
         return _execute_apply()
 
 
+def _retag_confirmed(
+    db: Database,
+    f: dict[str, Any],
+    t: dict[str, Any],
+    diffs: list[dict[str, Any]],
+    fp_row: Optional[dict[str, Any]] = None,
+) -> bool:
+    """True when the file is confirmed to be this track: an AcoustID VERIFIED verdict, or it already carries the
+    catalog recording id. Cached fingerprint rows only; AcoustID is never called from here."""
+    if fp_row is not None:
+        try:
+            verdict = verdict_for(db, fp_row, t, str(f.get("file_path") or ""), current_size=f.get("size_bytes"))
+        except sqlite3.Error as exc:
+            logger.warning("Retag confirmation lookup failed for file %s: %s", f.get("id"), exc)
+            verdict = None
+        if verdict is not None:
+            if verdict["status"] == VERIFIED:
+                return True
+            if verdict["status"] in (MISMATCH, SAME_SONG):
+                return False
+    has_recording = bool(t.get("mb_recording_id"))
+    return has_recording and not any(d.get("field") == "musicbrainz_trackid" for d in diffs)
+
+
+def _library_pairs_with_fingerprints(
+    db: Database, batch_size: int = 1000
+) -> Iterator[tuple[dict[str, Any], dict[str, Any], Optional[dict[str, Any]]]]:
+    """Yields ``(track, file, cached fingerprint row)`` with one fingerprint query per batch of files."""
+    batch: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    def _flush() -> Iterator[tuple[dict[str, Any], dict[str, Any], Optional[dict[str, Any]]]]:
+        cached = db.get_file_fingerprints([str(f["id"]) for _, f in batch])
+        for t, f in batch:
+            yield t, f, cached.get(str(f["id"]))
+        batch.clear()
+
+    for pair in db.iter_library_files_for_rename(batch_size):
+        batch.append(pair)
+        if len(batch) >= batch_size:
+            yield from _flush()
+    yield from _flush()
+
+
+def _note_edition_hold(
+    edition_albums: dict[str, dict[str, Any]],
+    res: dict[str, Any],
+    reason_fields: list[str],
+    confirmed: bool = False,
+    file_row: Optional[dict[str, Any]] = None,
+    has_review: bool = False,
+) -> None:
+    """Groups a held file under its album for the edition-mismatch finding."""
+    album = res["album"]
+    artist = res["artist"]
+    entry = edition_albums.get(str(album["id"]))
+    if entry is None:
+        resolved = res.get("resolved_path")
+        folder = str(Path(resolved).parent) if resolved else str(Path(str(res["path"])).parent)
+        entry = {
+            "album_id": str(album["id"]),
+            "album_title": album.get("title"),
+            "artist_name": artist.get("name"),
+            "album_path": folder,
+            "release_group_id": album.get("mb_release_group_id"),
+            "file_count": 0,
+            "edition_pinned": bool(album.get("edition_pinned")),
+            "_fields": set(),
+            "_release_ids": set(),
+            "_all_confirmed": True,
+            "_held_files": [],
+            "sample": [],
+        }
+        edition_albums[str(album["id"])] = entry
+    entry["file_count"] += 1
+    entry["_fields"].update(reason_fields)
+    current_release = next(
+        (str(d.get("current") or "").strip() for d in res["diffs"] if d.get("field") == "musicbrainz_albumid"), ""
+    )
+    entry["_release_ids"].add(current_release or None)
+    entry["_all_confirmed"] = entry["_all_confirmed"] and confirmed
+    if file_row is not None and file_row.get("id") is not None:
+        entry["_held_files"].append(
+            {
+                "file_id": str(file_row["id"]),
+                "confirmed": confirmed,
+                "source": file_row.get("source"),
+                "has_review": has_review,
+            }
+        )
+    if len(entry["sample"]) < 3:
+        wanted = next((d for d in res["diffs"] if d["field"] in reason_fields), None)
+        if wanted is not None:
+            entry["sample"].append(
+                {
+                    "path": res["path"],
+                    "field": wanted["field"],
+                    "current": wanted["current"],
+                    "proposed": wanted["proposed"],
+                }
+            )
+
+
+def _empty_retag_summary(safe_only: bool) -> dict[str, Any]:
+    empty: dict[str, Any] = {"scanned": 0, "retagged": 0, "unchanged": 0, "skipped": 0, "errors": 0}
+    if safe_only:
+        empty.update({"held_edition": 0, "held_review": 0, "unconfirmed": 0, "edition_findings": []})
+    return empty
+
+
+def _retag_outcome(run: _RetagRun, idx: int, fid: str) -> str:
+    """Retags one file and says what happened: ``retagged``, ``errors``, ``skipped`` or ``""``."""
+    prev = (run.retagged_count, run.error_count, run.skipped_count)
+    _retag_one_file(run, idx, fid)
+    if run.retagged_count > prev[0]:
+        return "retagged"
+    if run.error_count > prev[1]:
+        return "errors"
+    return "skipped" if run.skipped_count > prev[2] else ""
+
+
+_MOVED_ALBUM_FIELDS = frozenset({
+    "album",
+    "albumartist",
+    "musicbrainz_albumartistid",
+    "musicbrainz_albumid",
+    "musicbrainz_releasegroupid",
+    "musicbrainz_trackid",
+    "date",
+    "tracknumber",
+    "totaltracks",
+    "discnumber",
+    "totaldiscs",
+})
+
+
+def _moved_file_writable(diffs: list[dict[str, Any]], same_release: bool) -> bool:
+    """True when every non-safe diff is an album/release-level field expected after Self-Heal moved the file."""
+    for diff in diffs:
+        field = str(diff.get("field") or "")
+        cls = _field_class(field, _text(diff.get("current")), _text(diff.get("proposed")), same_release)
+        if cls != VERDICT_SAFE and field not in _MOVED_ALBUM_FIELDS:
+            return False
+    return True
+
+
+def _safe_to_write(
+    db: Database,
+    t: dict[str, Any],
+    f: dict[str, Any],
+    fp_row: Optional[dict[str, Any]],
+    res: dict[str, Any],
+    held: dict[str, int],
+    edition_albums: dict[str, dict[str, Any]],
+    moved_file_ids: Optional[set[str]] = None,
+) -> bool:
+    """True when every change is safe and the song is confirmed; otherwise counts the hold (and groups edition ones)."""
+    confirmed = _retag_confirmed(db, f, t, res["diffs"], fp_row)
+    same_release = bool(res["album"].get("mb_release_id")) and not any(
+        d.get("field") == "musicbrainz_albumid" for d in res["diffs"]
+    )
+    if confirmed and moved_file_ids and str(f["id"]) in moved_file_ids and _moved_file_writable(res["diffs"], same_release):
+        return True
+    verdict, reason_fields = classify_retag(res["diffs"], confirmed=confirmed, same_release=same_release)
+    if verdict == VERDICT_SAFE:
+        return True
+    held[verdict] += 1
+    if verdict == VERDICT_EDITION:
+        has_review = any(
+            _field_class(
+                str(d.get("field") or ""),
+                _text(d.get("current")),
+                _text(d.get("proposed")),
+                same_release,
+            )
+            == VERDICT_REVIEW
+            for d in res["diffs"]
+        )
+        _note_edition_hold(edition_albums, res, reason_fields, confirmed, file_row=f, has_review=has_review)
+    return False
+
+
+def _count_album_file(album_files: dict[str, dict[str, int]], res: dict[str, Any]) -> None:
+    """Counts a scanned file per album, and those already carrying the linked release."""
+    album = res.get("album")
+    if not album:
+        return
+    counts = album_files.setdefault(str(album["id"]), {"scanned": 0, "on_linked": 0})
+    counts["scanned"] += 1
+    current_meta = res.get("current_meta")
+    linked_release = str(album.get("mb_release_id") or "").strip()
+    file_release = (
+        str(current_meta.get("musicbrainz_albumid") or "").strip()
+        if isinstance(current_meta, dict)
+        else ""
+    )
+    if (
+        not res.get("skipped_reason")
+        and current_meta
+        and linked_release
+        and file_release == linked_release
+    ):
+        counts["on_linked"] += 1
+
+
+def _finalize_edition_findings(
+    edition_albums: dict[str, dict[str, Any]], album_files: dict[str, dict[str, int]]
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for entry in edition_albums.values():
+        item = {k: v for k, v in entry.items() if not k.startswith("_")}
+        item["fields"] = sorted(entry["_fields"])
+        ids = entry["_release_ids"]
+        non_null = {r for r in ids if r}
+        counts = album_files.get(str(entry["album_id"]), {})
+        scanned_all = entry["file_count"] == counts.get("scanned", -1)
+        on_linked = counts.get("on_linked", 0)
+        can_relink = (
+            len(ids) == 1
+            and entry["_all_confirmed"]
+            and None not in ids
+            and not entry["edition_pinned"]
+            and scanned_all
+            and on_linked == 0
+        )
+        item["relink_release_id"] = next(iter(ids)) if can_relink else None
+        album_stray = on_linked >= 1 or len(non_null) > 1 or bool(entry["edition_pinned"])
+        item["stray_file_ids"] = [
+            hf["file_id"]
+            for hf in (entry.get("_held_files") or [])
+            if hf.get("confirmed") and not hf.get("has_review") and (album_stray or hf.get("source") == "download")
+        ]
+        out.append(item)
+    return out
+
+
 def retag_library(
     db: Database,
     plex_client: Optional[Any] = None,
     should_stop: Optional[Callable[[], bool]] = None,
     on_progress: Optional[Callable[[int, Optional[int]], None]] = None,
-) -> dict[str, int]:
-    """Iterates through all library files, computes tag diffs, and writes tags for files that differ from the catalog."""
+    safe_only: bool = False,
+    moved_file_ids: Optional[set[str]] = None,
+) -> dict[str, Any]:
+    """Iterates through all library files, computes tag diffs, and writes tags for files that differ from the catalog.
+
+    With ``safe_only`` only files whose every change is safe and whose song is confirmed are written; files pointing at
+    a different edition are returned grouped per album in ``edition_findings`` and everything else is left alone.
+    """
+    if is_read_only():
+        log_blocked("library retag")
+        return _empty_retag_summary(safe_only)
     media_settings = db.get_media_management_settings()
-    write_tags_enabled = bool(media_settings.get("write_audio_tags", True))
+    root_dir, write_tags_enabled, keep_hardlinks = _retag_eval_context(media_settings)
     if not write_tags_enabled:
         logger.info("write_audio_tags disabled in media management settings; skipping library retag")
-        return {"scanned": 0, "retagged": 0, "unchanged": 0, "skipped": 0, "errors": 0}
+        return _empty_retag_summary(safe_only)
 
     total: Optional[int] = None
     if on_progress is not None:
         total = db.count_library_files_with_track()
         on_progress(0, total)
-
-    root_folder_str = media_settings.get("root_folder_path") or "/music"
-    root_dir = Path(root_folder_str).resolve()
-    keep_hardlinks = str(media_settings.get("torrent_hardlink_tags") or "copy_and_tag") == "keep_hardlink"
 
     artist_cache: dict[str, dict[str, Any]] = {}
     album_cache: dict[str, dict[str, Any]] = {}
@@ -1349,6 +1748,9 @@ def retag_library(
     unchanged = 0
     skipped = 0
     errors = 0
+    held = {VERDICT_EDITION: 0, VERDICT_REVIEW: 0, VERDICT_UNCONFIRMED: 0}
+    edition_albums: dict[str, dict[str, Any]] = {}
+    album_files: dict[str, dict[str, int]] = {}
 
     run = _RetagRun(
         db=db,
@@ -1361,7 +1763,12 @@ def retag_library(
         enricher=enricher,
     )
 
-    for t, f in db.iter_library_files_for_rename(1000):
+    pairs = (
+        _library_pairs_with_fingerprints(db)
+        if safe_only
+        else ((t, f, None) for t, f in db.iter_library_files_for_rename(1000))
+    )
+    for t, f, fp_row in pairs:
         if should_stop is not None and should_stop():
             break
 
@@ -1381,11 +1788,16 @@ def retag_library(
             discs_cache=discs_cache,
             media_settings=media_settings,
             enricher=enricher,
+            edition_cache=run.edition_cache,
+            name_cache=run.name_cache,
         )
 
         if not res:
             skipped += 1
             continue
+
+        if safe_only:
+            _count_album_file(album_files, res)
 
         if res["skipped_reason"]:
             skipped += 1
@@ -1395,31 +1807,220 @@ def retag_library(
             unchanged += 1
             continue
 
-        prev_retagged = run.retagged_count
-        prev_skipped = run.skipped_count
-        prev_errors = run.error_count
+        if safe_only and not _safe_to_write(db, t, f, fp_row, res, held, edition_albums, moved_file_ids):
+            continue
 
-        _retag_one_file(run, scanned - 1, str(f["id"]))
-
-        if run.retagged_count > prev_retagged:
-            retagged += 1
-        elif run.error_count > prev_errors:
-            errors += 1
-        elif run.skipped_count > prev_skipped:
+        if not safe_only and _mismatch_block(db, str(f["id"]), t, str(f.get("file_path") or "")):
             skipped += 1
+            continue
+
+        outcome = _retag_outcome(run, scanned - 1, str(f["id"]))
+        retagged += outcome == "retagged"
+        errors += outcome == "errors"
+        skipped += outcome == "skipped"
 
     _finish_retag(run)
 
     if on_progress is not None:
         on_progress(scanned, total)
 
-    return {
+    summary: dict[str, Any] = {
         "scanned": scanned,
         "retagged": retagged,
         "unchanged": unchanged,
         "skipped": skipped,
         "errors": errors,
     }
+    if safe_only:
+        summary.update(
+            {
+                "held_edition": held[VERDICT_EDITION],
+                "held_review": held[VERDICT_REVIEW],
+                "unconfirmed": held[VERDICT_UNCONFIRMED],
+                "edition_findings": _finalize_edition_findings(edition_albums, album_files),
+            }
+        )
+    return summary
+
+
+def _retag_file_has_diff(run: _RetagRun, track: dict[str, Any], p: Path) -> Optional[bool]:
+    """Returns True/False when current tags can be compared to catalog tags, or None to fall back."""
+    album = run.db.get_library_album(track["album_id"])
+    artist = run.db.get_library_artist(album["artist_id"]) if album else None
+    if not album or not artist:
+        return None
+    try:
+        current_meta = inspect_audio_file(p)
+    except (OSError, ValueError, MutagenError) as exc:
+        logger.debug("Pre-check inspect failed for %s: %s", p, safe_exc(exc))
+        return None
+    if not current_meta:
+        return None
+
+    total_discs = _album_total_discs(run.db, track["album_id"])
+    album_artist_mbid = _resolve_retag_album_artist_mbid(run.db, album, artist)
+    album_artist_name, album_artist_mbid = _resolve_retag_album_artist(
+        run.db, run.enricher, album, artist, run.media_settings, album_artist_mbid
+    )
+    tags_to_write = _retag_tags(
+        run.db,
+        run.enricher,
+        album,
+        artist,
+        track,
+        run.media_settings,
+        total_discs=total_discs,
+        album_artist_name=album_artist_name,
+        album_artist_mbid=album_artist_mbid,
+        edition_cache=run.edition_cache,
+    )
+    tags_to_write = keep_credited_artist_names(run.db, current_meta, tags_to_write, name_cache=run.name_cache)
+    target_id3 = (run.media_settings or {}).get("id3_version") or "2.4"
+    return bool(_compute_tag_diffs(current_meta, tags_to_write, id3_version=target_id3))
+
+
+def _retag_file_precheck_skip(run: _RetagRun, fid: str) -> Optional[str]:
+    """Returns a skip reason when ``retag_file_ids`` should leave the file untouched (no write, no hardlink split)."""
+    f = run.db.get_library_file(fid)
+    if not f or not f.get("file_path"):
+        return None
+    current_path_str = str(f["file_path"])
+    track = run.db.get_library_track(f["track_id"])
+    if not track:
+        return None
+    mismatch = _mismatch_block(run.db, fid, track, current_path_str)
+    if mismatch:
+        return mismatch
+    try:
+        p = validate_media_path(current_path_str, db=run.db)
+    except HTTPException:
+        return None
+    if not p.exists() or not p.is_file():
+        return None
+    if p.suffix.lower() not in (".flac", ".mp3", ".m4a", ".aac", ".mp4", ".ogg", ".opus"):
+        return None
+    has_diff = _retag_file_has_diff(run, track, p)
+    if has_diff is False:
+        return "no tag changes"
+    return None
+
+
+def retag_file_ids(db: Database, plex_client: Optional[Any], file_ids: list[str]) -> dict[str, int]:
+    """Writes full catalog tags for the given library file IDs."""
+    if is_read_only():
+        log_blocked("file retag")
+        return {"retagged": 0, "errors": 0, "skipped": 0}
+    media_settings = db.get_media_management_settings()
+    if not bool(media_settings.get("write_audio_tags", True)):
+        logger.info("write_audio_tags disabled in media management settings; skipping file retag")
+        return {"retagged": 0, "errors": 0, "skipped": 0}
+
+    run = _RetagRun(
+        db=db,
+        plex_client=plex_client,
+        body=RetagApplyRequest(file_ids=file_ids, embed_art=False),
+        media_settings=media_settings,
+        write_tags_setting=True,
+        embed_art_requested=False,
+        total=len(file_ids),
+        enricher=get_shared_enricher(db),
+    )
+    counts = {"retagged": 0, "errors": 0, "skipped": 0}
+    for idx, fid in enumerate(file_ids):
+        skip_reason = _retag_file_precheck_skip(run, fid)
+        if skip_reason is not None:
+            _record_retag_skip(run, fid, skip_reason)
+            counts["skipped"] += 1
+            continue
+        outcome = _retag_outcome(run, idx, fid)
+        if outcome in counts:
+            counts[outcome] += 1
+    _finish_retag(run)
+    return counts
+
+
+def retag_files_in_background(
+    db: Database,
+    file_ids: list[str],
+    plex_client: Optional[Any] = None,
+) -> None:
+    """Writes catalog tags for the given file IDs on a daemon thread without blocking the request."""
+    ids = [str(fid) for fid in file_ids if fid]
+    if not ids:
+        return
+
+    def _run() -> None:
+        try:
+            counts = retag_file_ids(db, plex_client, ids)
+            logger.info(
+                "Background retag for %d file(s) finished: %d retagged, %d skipped, %d errors",
+                len(ids),
+                counts.get("retagged", 0),
+                counts.get("skipped", 0),
+                counts.get("errors", 0),
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            logger.warning("Background retag for %s failed: %s", ids, safe_exc(exc))
+
+    threading.Thread(target=_run, daemon=True, name="retag-files").start()
+
+
+def _collect_album_retag_file_ids(
+    db: Database, album_id: str, track_ids: Optional[list[str]] = None
+) -> list[str]:
+    file_ids: list[str] = []
+    with db.reader() as conn:
+        if track_ids is None:
+            rows = conn.execute(
+                "SELECT f.id FROM library_files f "
+                "JOIN library_tracks t ON t.id = f.track_id "
+                "WHERE t.album_id = ?",
+                (album_id,),
+            ).fetchall()
+            return [str(row[0]) for row in rows if row[0]]
+        for start in range(0, len(track_ids), 500):
+            chunk = track_ids[start : start + 500]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = conn.execute(
+                f"SELECT f.id FROM library_files f "
+                f"JOIN library_tracks t ON t.id = f.track_id "
+                f"WHERE t.album_id = ? AND f.track_id IN ({placeholders})",
+                (album_id, *chunk),
+            ).fetchall()
+            file_ids.extend(str(row[0]) for row in rows if row[0])
+    return file_ids
+
+
+def retag_album_files_in_background(
+    db: Database,
+    album_id: str,
+    plex_client: Optional[Any] = None,
+    track_ids: Optional[list[str]] = None,
+) -> None:
+    """Collects an album's file IDs and retags them on a daemon thread."""
+    aid = str(album_id)
+    tids = [str(tid) for tid in track_ids if tid] if track_ids is not None else None
+    if tids is not None and not tids:
+        return
+
+    def _run() -> None:
+        try:
+            file_ids = _collect_album_retag_file_ids(db, aid, tids)
+            if not file_ids:
+                return
+            counts = retag_file_ids(db, plex_client, file_ids)
+            logger.info(
+                "Background retag for album %s (%d file(s)) finished: %d retagged, %d skipped, %d errors",
+                aid,
+                len(file_ids),
+                counts.get("retagged", 0),
+                counts.get("skipped", 0),
+                counts.get("errors", 0),
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            logger.warning("Background retag for album %s failed: %s", aid, safe_exc(exc))
+
+    threading.Thread(target=_run, daemon=True, name="retag-files").start()
 
 
 @router.post(

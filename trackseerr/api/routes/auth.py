@@ -35,6 +35,7 @@ from trackseerr.api.schemas.auth import (
 )
 from trackseerr.api.sessions import request_session_token, resync_session_cookie, start_session
 from trackseerr.clients.core_client import CoreClient
+from trackseerr.core_shared_settings import get_shared_settings
 from trackseerr.local_login import (
     DETAIL_INVALID,
     DETAIL_THROTTLED,
@@ -53,6 +54,7 @@ from trackseerr.auth import (
 )
 from trackseerr.clients.plex import PlexClient
 from trackseerr.config import MEDIA_SERVER_PLEX, Config
+from trackseerr.display_timezone import resolve_display_timezone
 from trackseerr.media_server import MediaServerUnavailable
 from trackseerr.storage import Database
 from trackseerr.redaction import redact_text
@@ -373,11 +375,29 @@ def get_me(
     response: Response,
     current_user: dict[str, Any] = Depends(get_current_user),
     config: Config = Depends(get_config),
+    db: Database = Depends(get_db),
 ) -> dict[str, Any]:
     """Returns current user info, role and the deployment tier."""
     resync_session_cookie(request, response, request_session_token(request))
     public = {k: v for k, v in current_user.items() if not str(k).startswith("_")}
-    return {"user": public, "tier": tier_of(config)}
+    tier = tier_of(config)
+    display_tz: Optional[str] = None
+    if tier == "gateway":
+        shared = get_shared_settings(config)
+        if shared is not None and isinstance(shared.get("display_timezone"), str):
+            display_tz = shared["display_timezone"]
+    if display_tz is None:
+        stored_tz: str | None = None
+        try:
+            stored_tz = db.get_general_settings().get("display_timezone")
+        except sqlite3.Error as e:
+            logger.warning("Failed to read display_timezone for /me (%s)", type(e).__name__)
+        display_tz = resolve_display_timezone(stored_tz)
+    return {
+        "user": public,
+        "tier": tier,
+        "display_timezone": display_tz,
+    }
 
 
 # --------------------------------------------------------------------------- local (password) accounts

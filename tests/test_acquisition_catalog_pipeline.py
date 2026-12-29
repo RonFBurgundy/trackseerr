@@ -1148,3 +1148,30 @@ def test_import_disc1_only_for_multidisc_album_lands_without_disc_folder(test_db
     assert "Disc 01" not in rel_parts
 
 
+
+
+def test_resolve_catalog_rows_strips_styled_feat_from_tag_values(tmp_path: Path) -> None:
+    """Tags written as "A feat. B" / "Song (feat. B)" must not create a bogus artist or track."""
+    from types import SimpleNamespace
+
+    from trackseerr.acquisition_catalog import ImportCatalogMixin
+
+    db = MagicMock()
+    db.get_library_artist_by_name.return_value = None
+    db.upsert_library_artist.side_effect = lambda artist, **_kw: {"id": artist.id, "name": artist.name}
+    db.get_library_track_by_title.return_value = None
+    db.upsert_library_track.side_effect = lambda track: {"id": track.id, "title": track.title}
+    job = SimpleNamespace(root_path=tmp_path, item={}, req=None)
+    placed = tmp_path / "Artist" / "Album" / "01.flac"
+    mixin = ImportCatalogMixin()
+    with patch.object(ImportCatalogMixin, "_resolve_catalog_album", return_value={"id": "alb", "artist_id": "x"}):
+        artist_row, _album, track_row = mixin._resolve_catalog_rows(
+            db,
+            SimpleNamespace(media_settings={}),
+            job,
+            placed,
+            {"artist": "The Weeknd feat. Drake", "title": "Song (feat. Drake)"},
+        )
+    assert artist_row["name"] == "The Weeknd"
+    assert track_row["title"] == "Song"
+    db.get_library_artist_by_name.assert_called_once_with("The Weeknd")

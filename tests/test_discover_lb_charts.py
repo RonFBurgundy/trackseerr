@@ -79,7 +79,7 @@ def test_fetch_sitewide_parses_each_kind(monkeypatch):
     assert len(rgs) == 1 and rgs[0]["release_group_name"] == "Dummy"
     assert len(arts) == 1 and arts[0]["artist_name"] == "Massive Attack"
     assert [url.rsplit("/", 1)[-1] for url, _ in calls] == ["recordings", "release-groups", "artists"]
-    assert all(p == {"range": "week", "count": 50} for _, p in calls)
+    assert all(p == {"range": "week", "count": 100} for _, p in calls)
 
 
 def test_fetch_error_returns_empty(monkeypatch):
@@ -144,14 +144,17 @@ def test_artists_unresolved_are_skipped(monkeypatch):
             return {
                 "payload": {
                     "artists": [
-                        {"artist_name": "Massive Attack", "artist_mbid": "art-1", "listen_count": 300},
-                        {"artist_name": "Ghost Band", "artist_mbid": "art-2", "listen_count": 200},
+                        {"artist_name": "Massive Attack", "listen_count": 300},
+                        {"artist_name": "Ghost Band", "listen_count": 200},
+                        {"artist_name": "Boards of Canada", "artist_mbid": "art-3", "listen_count": 150},
                     ]
                 }
             }
         return {"payload": {}}
 
     monkeypatch.setattr(discover_charts, "get_json", fake_get_json)
+    monkeypatch.setattr(discover_charts, "artist_photo", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(discover_charts, "artist_picture", lambda *_args, **_kwargs: None)
 
     discovery = MagicMock()
     discovery.search_artist.side_effect = [
@@ -161,7 +164,7 @@ def test_artists_unresolved_are_skipped(monkeypatch):
 
     items = discover_charts._build_row_items(discovery, "lb_artists", "artists")
 
-    assert len(items) == 1
+    assert len(items) == 2
     assert items[0] == {
         "id": "deezer:artist:42",
         "item_type": "artist",
@@ -169,6 +172,14 @@ def test_artists_unresolved_are_skipped(monkeypatch):
         "artist": "Massive Attack",
         "cover_url": "https://img.example/ma.jpg",
         "artist_discovery_id": "deezer:artist:42",
+    }
+    assert items[1] == {
+        "id": "musicbrainz:artist:art-3",
+        "item_type": "artist",
+        "title": "Boards of Canada",
+        "artist": "Boards of Canada",
+        "cover_url": None,
+        "artist_discovery_id": "musicbrainz:artist:art-3",
     }
 
 
@@ -265,7 +276,7 @@ def test_expired_rows_served_while_rebuilding(monkeypatch):
 
 
 def test_duplicate_catalog_ids_dropped(monkeypatch):
-    def fake_fetch(lb_kind: str):
+    def fake_fetch(lb_kind: str, db=None):
         if lb_kind == "release_groups":
             return [
                 {"artist_name": "Portishead", "release_group_name": "Dummy", "release_group_mbid": "rg-1"},
@@ -289,7 +300,7 @@ def test_duplicate_catalog_ids_dropped(monkeypatch):
 
 
 def test_at_most_two_per_artist_in_song_and_album_rows(monkeypatch):
-    def fake_fetch(lb_kind: str):
+    def fake_fetch(lb_kind: str, db=None):
         if lb_kind == "recordings":
             return [
                 {"artist_name": "Radiohead", "track_name": "Track 1"},
@@ -331,7 +342,7 @@ def test_at_most_two_per_artist_in_song_and_album_rows(monkeypatch):
 
 
 def test_artist_row_not_capped(monkeypatch):
-    def fake_fetch(lb_kind: str):
+    def fake_fetch(lb_kind: str, db=None):
         if lb_kind == "artists":
             return [
                 {"artist_name": "Artist 1"},
@@ -343,9 +354,9 @@ def test_artist_row_not_capped(monkeypatch):
     monkeypatch.setattr(discover_charts, "fetch_sitewide", fake_fetch)
     discovery = MagicMock()
     discovery.search_artist.side_effect = [
-        {"id": "art-1", "name": "Artist 1"},
-        {"id": "art-1", "name": "Artist 1"},
-        {"id": "art-2", "name": "Artist 2"},
+        {"id": "deezer:artist:art-1", "name": "Artist 1"},
+        {"id": "deezer:artist:art-1", "name": "Artist 1"},
+        {"id": "deezer:artist:art-2", "name": "Artist 2"},
     ]
 
     items = discover_charts._build_row_items(discovery, "lb_artists", "artists")
@@ -542,3 +553,41 @@ def test_unresolved_recording_fallback_ignores_different_title_same_artist():
     assert card is not None
     assert not card.get("cover_url")
     assert not card.get("album_discovery_id")
+
+
+def _lb_setup(monkeypatch, items):
+    from trackseerr.api.routes import discovery as disc_routes
+    from trackseerr import chart_personal
+
+    row = {"key": "lb_recordings", "title": "Top songs on ListenBrainz", "kind": "tracks", "items": items}
+    monkeypatch.setattr(discover_charts, "get_rows", lambda _d: ([row], False))
+    monkeypatch.setattr(disc_routes, "_annotate_chart_items", lambda window, *a, **k: list(window))
+    monkeypatch.setattr(chart_personal, "fill_covers", lambda _d, its, budget=0: its)
+    return disc_routes
+
+
+def _track(artist, title):
+    return {"id": f"t:{title}", "item_type": "track", "title": title, "artist": artist}
+
+
+def test_lb_chart_rows_capped_per_artist(monkeypatch):
+    from trackseerr import chart_personal
+
+    items = [_track("BTS", f"S{i}") for i in range(5)] + [_track("Bjork", "B1")]
+    disc_routes = _lb_setup(monkeypatch, items)
+    monkeypatch.setattr(chart_personal, "_owned_names", lambda *_: set())
+    monkeypatch.setattr(chart_personal, "_top_genres", lambda *_: [])
+    rows, _ = disc_routes._lb_chart_rows(MagicMock(), MagicMock(), None, MagicMock(), {"id": "u1"})
+    assert [i["title"] for i in rows[0]["items"]] == ["S0", "S1", "B1"]
+
+
+def test_lb_chart_rows_personal_order(monkeypatch):
+    from trackseerr import chart_personal
+    from trackseerr.storage_common import clean_library_name
+
+    items = [_track("BTS", "S0"), _track("Bjork", "B1"), _track("Owned", "O1")]
+    disc_routes = _lb_setup(monkeypatch, items)
+    monkeypatch.setattr(chart_personal, "_owned_names", lambda *_: {clean_library_name("Owned")})
+    monkeypatch.setattr(chart_personal, "_top_genres", lambda *_: [])
+    rows, _ = disc_routes._lb_chart_rows(MagicMock(), MagicMock(), None, MagicMock(), {"id": "u1"})
+    assert [i["title"] for i in rows[0]["items"]] == ["O1", "S0", "B1"]

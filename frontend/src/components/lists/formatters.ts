@@ -1,3 +1,5 @@
+import { formatDate as formatDisplayDate, formatDateTime as formatDisplayDateTime } from '@/lib/time';
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -30,11 +32,7 @@ export function formatEta(seconds: number | null | undefined): string {
 }
 
 export function formatDateTime(value: string | null | undefined): string {
-  if (!value) return '-';
-  const d = new Date(value);
-  return Number.isNaN(d.getTime())
-    ? value
-    : d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return formatDisplayDateTime(value);
 }
 
 /** `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, optionally with a midnight-UTC time part (`T00:00:00Z`, as Lidarr sends release dates). */
@@ -82,13 +80,9 @@ export function formatCalendarDate(value: string | null | undefined): string {
   );
 }
 
-/** A timestamp rendered as a date in the viewer's local timezone. Use `formatCalendarDate` for release dates. */
+/** A timestamp rendered as a date in the display timezone. Use `formatCalendarDate` for release dates. */
 export function formatDate(value: string | null | undefined): string {
-  if (!value) return '-';
-  const d = new Date(value);
-  return Number.isNaN(d.getTime())
-    ? value
-    : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return formatDisplayDate(value);
 }
 
 /** Em-dash placeholder for nullable text cells. */

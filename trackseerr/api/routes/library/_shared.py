@@ -15,6 +15,7 @@ from trackseerr import library_paging as paging
 from trackseerr.library_filters import LibraryFacetFilter
 from trackseerr import art_thumbs
 from trackseerr import lidarr_library
+from trackseerr import tag_options
 from trackseerr.download_roots import allowed_roots_for_all_clients
 from trackseerr.item_history import emit
 from trackseerr.recycle_bin import _client_roots, _library_root, dispose_for_settings
@@ -279,29 +280,52 @@ def artist_tile_image_url(artist: dict[str, Any]) -> str:
     return _versioned_art_url("artist", artist_id, artist.get("art_version"), fallback) or fallback
 
 
+def album_cover_url(album_id: Any, version: Optional[str], cover_url: Optional[str]) -> Optional[str]:
+    """Returns the cover URL for a native album: versioned local URL when cached, proxy route when a remote URL exists, else None."""
+    fallback = f"/api/library/albums/{album_id}/cover" if cover_url else None
+    return _versioned_art_url("album", album_id, version, fallback)
+
+
 def _art_media_type(path: Path) -> str:
     return "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+
+def _serve_file_or_304(
+    path: Path, media_type: str, cache: str, etag: Optional[str], if_none_match: Optional[str]
+) -> Response:
+    """Returns 304 when ``if_none_match`` matches ``etag``, otherwise serves ``path`` with cache + ETag headers."""
+    if etag and lidarr_library.etag_matches(if_none_match, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=_image_headers(cache, etag))
+    return FileResponse(str(path), media_type=media_type, headers=_image_headers(cache, etag))
+
 
 def _native_art(
     src: Path, media_type: str, size: Optional[int], if_none_match: Optional[str], version: Optional[str] = None
 ) -> Response:
-    """Serves native artwork. ``size`` 250/500 returns a cached JPEG derivative (generated once, off the event loop
-    because the routes are sync), with a strong ETag and a body-less 304 on a match; any other size serves the original."""
+    """Serves native artwork. ``size`` 64/250/500 returns a cached JPEG derivative (generated once, off the event loop
+    because the routes are sync), with a strong ETag and a body-less 304 on a match; cold 64px requests never block on
+    resize and fall back to 250px or the original while scheduling background pre-generation."""
     cache = _art_cache_control(version, art_thumbs.art_version(src))
     wanted = art_thumbs.normalize_size(size)
+    thumbs_dir = mediacover_service.base_dir / "mediacover" / "thumbs"
+    if wanted == 64:
+        existing_64 = art_thumbs.existing_thumb(src, 64, thumbs_dir)
+        if existing_64:
+            return _serve_file_or_304(existing_64[0], "image/jpeg", cache, existing_64[1], if_none_match)
+        art_thumbs.schedule_pregenerate(src, thumbs_dir)
+        existing_250 = art_thumbs.existing_thumb(src, 250, thumbs_dir)
+        if existing_250:
+            return _serve_file_or_304(
+                existing_250[0], "image/jpeg", _NATIVE_ART_CACHE, existing_250[1], if_none_match
+            )
+        return _serve_file_or_304(src, media_type, _NATIVE_ART_CACHE, art_thumbs.original_etag(src), if_none_match)
     if wanted:
         key = art_thumbs.thumb_key(src, wanted)
         if key and lidarr_library.etag_matches(if_none_match, key[1]):
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=_image_headers(cache, key[1]))
-        made = art_thumbs.ensure_thumb(src, wanted, mediacover_service.base_dir / "mediacover" / "thumbs")
+        made = art_thumbs.ensure_thumb(src, wanted, thumbs_dir, prune=False)
         if made:
-            return FileResponse(
-                str(made[0]), media_type="image/jpeg", headers=_image_headers(cache, made[1])
-            )
-    original = art_thumbs.original_etag(src)
-    if original and lidarr_library.etag_matches(if_none_match, original):
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=_image_headers(cache, original))
-    return FileResponse(str(src), media_type=media_type, headers=_image_headers(cache, original))
+            return FileResponse(str(made[0]), media_type="image/jpeg", headers=_image_headers(cache, made[1]))
+    return _serve_file_or_304(src, media_type, cache, art_thumbs.original_etag(src), if_none_match)
 
 def _library_sort_key(kind: str, sort_key: Optional[str]) -> str:
     return validate_sort_key(sort_key, paging.sort_keys(kind), paging.default_sort_key(kind))
@@ -388,6 +412,38 @@ def _index(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"sort_key": key, "sort_dir": sort_dir, "total": total, "groups": groups}
+
+
+def _lite(
+    kind: str,
+    sort_key: Optional[str],
+    sort_dir: str,
+    q: Optional[str],
+    monitored_only: bool,
+    artist_id: Optional[str],
+    album_id: Optional[str],
+    db: Database,
+    facets: Optional[LibraryFacetFilter] = None,
+    has_file: Optional[bool] = None,
+    status: Optional[str] = None,
+) -> dict[str, Any]:
+    key = _library_sort_key(kind, sort_key)
+    try:
+        total, rows, capped = paging.lite_library(
+            db,
+            kind,
+            key,
+            sort_dir,
+            q,
+            monitored_only,
+            _library_filters(kind, artist_id, album_id),
+            facets=facets,
+            has_file=has_file,
+            status=status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"total": total, "capped": capped, "rows": rows}
 
 def facet_query(
     genre: list[str] = Query(default=[]),
@@ -645,6 +701,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         return []
     artist_ids = [a["id"] for a in artists if a.get("id") is not None]
     album_counts: dict[Any, int] = {}
+    owned_album_counts: dict[Any, int] = {}
     if artist_ids:
         with db.reader() as conn:
             for chunk in _chunked(artist_ids, 500):
@@ -654,6 +711,12 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
                     list(chunk),
                 )
                 album_counts.update(dict(album_cur.fetchall()))
+                owned_cur = conn.execute(
+                    "SELECT t.artist_id, COUNT(DISTINCT t.album_id) FROM library_tracks t "
+                    f"WHERE t.has_file = 1 AND t.artist_id IN ({placeholders}) GROUP BY t.artist_id",
+                    list(chunk),
+                )
+                owned_album_counts.update(dict(owned_cur.fetchall()))
     track_counts = _artist_track_counts(db, artist_ids)
     str_artist_ids = [str(aid) for aid in artist_ids]
     cutoff_counts = _cutoff_unmet_counts(db, "artist_id", str_artist_ids)
@@ -666,6 +729,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         a_dict = dict(artist)
         a_dict["tags"] = tag_ids.get(str(artist["id"]), [])
         a_dict["album_count"] = album_counts.get(artist["id"], 0)
+        a_dict["owned_album_count"] = owned_album_counts.get(artist["id"], 0)
         tc, ttc, tfc = track_counts.get(artist["id"], (0, 0, 0))
         a_dict["track_count"] = tc
         a_dict["total_track_count"] = ttc
@@ -696,7 +760,7 @@ def _unlink_library_file(db: Database, file_row: dict[str, Any]) -> Optional[str
         result = dispose_for_settings(mm, library_root, path, _client_roots(db, mm))
     except OSError as exc:
         logger.warning("Failed to delete file %s from disk: %s", path, exc)
-        return f"Could not remove the file: {exc}"
+        return "Could not remove the file. See the log for details."
     if result.status == "kept":
         logger.warning("Kept %s on disk: %s", path, result.reason)
         return str(result.reason or "Kept on disk")
@@ -781,42 +845,56 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
         a_dict["missing_track_count"] = missing_counts.get(str(album["id"]), 0)
         a_dict["collecting_missing_track_count"] = collecting_counts.get(str(album["id"]), 0)
-        a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
+        a_dict["cover_url"] = album_cover_url(album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
     _attach_album_at_home(db, results)
     return results
 
 def _batch_load_track_enrichment(
     db: Database, tracks: list[dict[str, Any]]
-) -> tuple[dict[Any, str], dict[Any, str], dict[Any, dict[str, Any]], set[str]]:
-    """Batch-loads artist names, album titles, library files and collecting album ids for a page of tracks."""
+) -> tuple[
+    dict[Any, str],
+    dict[Any, str],
+    dict[str, tuple[Optional[str], Optional[str]]],
+    dict[Any, dict[str, Any]],
+    set[str],
+    dict[str, Optional[str]],
+    dict[str, Optional[str]],
+]:
+    """Batch-loads artist names, album titles/meta, library files and collecting album ids for a page of tracks."""
     distinct_artist_ids = [aid for aid in {t.get("artist_id") for t in tracks} if aid]
     distinct_album_ids = [aid for aid in {t.get("album_id") for t in tracks} if aid]
     track_ids = list(dict.fromkeys(t["id"] for t in tracks if t.get("id") is not None))
 
     artist_cache: dict[Any, str] = {}
     album_cache: dict[Any, str] = {}
+    album_meta: dict[str, tuple[Optional[str], Optional[str]]] = {}
     files_by_track: dict[Any, dict[str, Any]] = {}
     collecting_albums: set[str] = set()
+    album_covers: dict[str, Optional[str]] = {}
+    artist_genre: dict[str, Optional[str]] = {}
 
     with db.reader() as conn:
         if distinct_artist_ids:
             for chunk in _chunked(distinct_artist_ids, 500):
                 placeholders = ",".join("?" for _ in chunk)
                 cur = conn.execute(
-                    f"SELECT id, name FROM library_artists WHERE id IN ({placeholders})",
+                    f"SELECT id, name, genres FROM library_artists WHERE id IN ({placeholders})",
                     list(chunk),
                 )
                 for r in cur.fetchall():
                     val = r[1] if r[1] is not None else "Unknown Artist"
                     artist_cache[r[0]] = val
                     artist_cache[str(r[0])] = val
+                    cleaned = tag_options.clean_genres(r[2], limit=1)
+                    artist_genre[str(r[0])] = cleaned[0] if cleaned else None
 
         if distinct_album_ids:
             for chunk in _chunked(distinct_album_ids, 500):
                 placeholders = ",".join("?" for _ in chunk)
                 cur = conn.execute(
-                    f"SELECT id, title, collecting_since FROM library_albums WHERE id IN ({placeholders})",
+                    f"SELECT id, title, collecting_since, release_date, year, genres, cover_url, art_version "
+                    f"FROM library_albums WHERE id IN ({placeholders})",
                     list(chunk),
                 )
                 for r in cur.fetchall():
@@ -825,6 +903,11 @@ def _batch_load_track_enrichment(
                     album_cache[str(r[0])] = val
                     if r[2]:
                         collecting_albums.add(str(r[0]))
+                    rd = str(r[3] or "")
+                    yr = rd[:4] if len(rd) >= 4 and rd[:4].isdigit() else (str(r[4]) if r[4] else None)
+                    cleaned = tag_options.clean_genres(r[5], limit=1)
+                    album_meta[str(r[0])] = (yr, cleaned[0] if cleaned else None)
+                    album_covers[str(r[0])] = album_cover_url(r[0], r[7], r[6])
 
         if track_ids:
             for chunk in _chunked(track_ids, 500):
@@ -841,14 +924,23 @@ def _batch_load_track_enrichment(
                         files_by_track[str_tid] = mapped
                         files_by_track[tid] = mapped
 
-    return artist_cache, album_cache, files_by_track, collecting_albums
+    return artist_cache, album_cache, album_meta, files_by_track, collecting_albums, album_covers, artist_genre
+
 
 def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Attaches artist name, album title and the linked library file to library tracks."""
+    """Attaches artist name, album title, year, genre and the linked library file to library tracks."""
     if not tracks:
         return []
 
-    artist_cache, album_cache, files_by_track, collecting_albums = _batch_load_track_enrichment(db, tracks)
+    (
+        artist_cache,
+        album_cache,
+        album_meta,
+        files_by_track,
+        collecting_albums,
+        album_covers,
+        artist_genre,
+    ) = _batch_load_track_enrichment(db, tracks)
     filed_tracks_cache: dict[str, list[dict[str, Any]]] = {}
 
     for t in tracks:
@@ -861,8 +953,15 @@ def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str,
         alb_id = t.get("album_id")
         if alb_id:
             t["album_title"] = album_cache.get(alb_id, album_cache.get(str(alb_id), "Unknown Album"))
+            t["year"], t["genre"] = album_meta.get(str(alb_id), (None, None))
+            t["album_cover_url"] = album_covers.get(str(alb_id))
         else:
             t["album_title"] = "Unknown Album"
+            t["year"] = None
+            t["genre"] = None
+            t["album_cover_url"] = None
+        if not t["genre"] and art_id:
+            t["genre"] = artist_genre.get(str(art_id))
         t["album_collecting"] = str(alb_id) in collecting_albums if alb_id else False
 
         tid = t.get("id")

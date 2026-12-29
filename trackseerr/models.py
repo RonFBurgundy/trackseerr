@@ -1066,6 +1066,7 @@ class TailoredMixConfig:
     discovery_ratio: float = 0.7
     seed_window_days: int = 14
     excluded_genres: List[str] = field(default_factory=list)
+    included_genres: List[str] = field(default_factory=list)
     auto_acquire_missing: bool = False
     max_weekly_acquisitions: int = 10
     quality_profile_id: Optional[str] = None
@@ -1084,6 +1085,7 @@ class TailoredMixConfig:
             discovery_ratio=float(row.get("discovery_ratio", 0.7)),
             seed_window_days=int(row.get("seed_window_days", 14)),
             excluded_genres=list(row.get("excluded_genres") or []),
+            included_genres=list(row.get("included_genres") or []),
             auto_acquire_missing=bool(row.get("auto_acquire_missing", False)),
             max_weekly_acquisitions=int(row.get("max_weekly_acquisitions", 10)),
             quality_profile_id=row.get("quality_profile_id"),
@@ -1103,6 +1105,7 @@ class TailoredMixConfig:
             "discovery_ratio": self.discovery_ratio,
             "seed_window_days": self.seed_window_days,
             "excluded_genres": list(self.excluded_genres),
+            "included_genres": list(self.included_genres),
             "auto_acquire_missing": self.auto_acquire_missing,
             "max_weekly_acquisitions": self.max_weekly_acquisitions,
             "quality_profile_id": self.quality_profile_id,

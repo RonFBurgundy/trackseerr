@@ -16,6 +16,7 @@ from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.album_titles import clean_new_album_title
 from trackseerr.library import (
     inspect_audio_file,
+    primary_artist,
 )
 from trackseerr.models import (
     DownloadStatus,
@@ -25,6 +26,7 @@ from trackseerr.models import (
     LibraryTrack,
 )
 from trackseerr.redaction import safe_exc
+from trackseerr.track_credits import strip_trailing_feat
 from trackseerr.compilation_filing import ensure_primary_credit, refile_various_album
 from trackseerr.import_fingerprint import queue_import_fingerprint
 from trackseerr.match_suggestions import auto_match_album
@@ -74,12 +76,14 @@ class ImportCatalogMixin:
     ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         """Resolve or upsert artist, album, and track records for an unmatched placed file."""
         assert job.root_path is not None
-        artist_name = (
+        # f_meta is read back from the tagged file: strip a "feat." credit the tag style added.
+        raw_artist = (
             f_meta.get("artist")
             or job.item.get("artist")
             or (job.req.get("artist") if job.req else None)
             or "Unknown Artist"
         ).strip()
+        artist_name = primary_artist(raw_artist) or raw_artist
 
         # 1. Resolve / upsert LibraryArtist
         artist_row = None
@@ -109,12 +113,13 @@ class ImportCatalogMixin:
         artist_id = artist_row["id"]
 
         # 2. Resolve / upsert LibraryAlbum
-        track_title = (
+        raw_title = (
             f_meta.get("title")
             or job.item.get("title")
             or (job.req.get("title") if job.req else None)
             or placed_p.stem
         ).strip()
+        track_title = strip_trailing_feat(raw_title) or raw_title
         album_row = self._resolve_catalog_album(
             db, job, existing_track, artist_id, placed_p, f_meta, track_title
         )

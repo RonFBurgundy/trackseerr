@@ -34,7 +34,7 @@ from trackseerr.clients.scrobbler import (
     ListenBrainzClient,
     ListenBrainzError,
 )
-from trackseerr import local_auth
+from trackseerr import listenbrainz_auth, local_auth
 from trackseerr.config import Config
 from trackseerr.internal_auth import HEADER_SIGNATURE
 from trackseerr.models import UserListen, UserScrobbleConfig
@@ -240,6 +240,8 @@ def _apply_config_update(
         if "lastfm_session_key" in sent:
             fields["lastfm_session_key"] = (body.lastfm_session_key or "").strip() or None
     db.upsert_scrobble_config(user_id, **fields)
+    if "listenbrainz_token" in fields or "listenbrainz_username" in fields:
+        listenbrainz_auth.reset()
 
 
 # ---------------------------------------------------------------------------

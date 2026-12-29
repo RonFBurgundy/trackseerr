@@ -175,6 +175,7 @@ class SystemHealthResponse(ApiModel):
 class HealthSettings(ApiModel):
     indexer_fail_minutes: int = Field(default=15, ge=0, le=10080)
     client_fail_minutes: int = Field(default=5, ge=0, le=10080)
+    soulseek_fail_minutes: int = Field(default=60, ge=0, le=10080)
     media_server_fail_minutes: int = Field(default=10, ge=0, le=10080)
     disk_free_min_gb: int = Field(default=20, ge=0, le=100000)
     download_stall_minutes: int = Field(default=60, ge=0, le=10080)

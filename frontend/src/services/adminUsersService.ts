@@ -54,6 +54,7 @@ export function normalizeAdminUser(raw: Schema<'AdminUser'>): AdminUser {
     permissions: raw.permissions,
     disabled: raw.disabled,
     mfa_enabled: raw.mfa_enabled,
+    linked: raw.linked ?? true,
     last_login_at: raw.last_login_at ?? null,
     created_at: raw.created_at ?? null,
     quotas,
@@ -67,6 +68,10 @@ const base = (id: string): string => `/api/admin/users/${encodeURIComponent(id)}
 export async function listAdminUsers(): Promise<AdminUser[]> {
   const rows = await apiRequest<Schema<'AdminUser'>[]>('/api/admin/users');
   return (rows ?? []).map(normalizeAdminUser);
+}
+
+export async function plexCheckUsers(): Promise<Schema<'PlexCheckResult'>> {
+  return apiRequest<Schema<'PlexCheckResult'>>('/api/admin/users/plex-check');
 }
 
 export async function createLocalUser(

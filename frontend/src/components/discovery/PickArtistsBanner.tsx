@@ -8,6 +8,8 @@ export interface PickArtistsBannerProps {
   isDismissing?: boolean;
   artUrls: string[];
   listenBrainz?: { connected: boolean; onSetup: () => void };
+  /** Replaces the default blurb under the title. */
+  message?: string;
 }
 
 /** One wide hero card at the top of the feed that invites the user to pick favourite artists. */
@@ -17,6 +19,7 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
   isDismissing = false,
   artUrls,
   listenBrainz,
+  message,
 }) => {
   const tiles = artUrls.slice(0, 4);
   return (
@@ -51,9 +54,10 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
             </h2>
           </div>
           <p className="text-sm text-neutral-300">
-            {onStart
+            {message ??
+              (onStart
               ? "Pick a few artists you love and we'll tune your picks and mixes."
-              : 'Connect ListenBrainz and your listening will shape your picks and mixes.'}
+              : 'Connect ListenBrainz and your listening will shape your picks and mixes.')}
           </p>
         </div>
         <div className="col-span-2 mt-2 grid grid-cols-2 gap-2 sm:mt-3">

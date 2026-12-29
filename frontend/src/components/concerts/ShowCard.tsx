@@ -17,6 +17,10 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
   const [open, setOpen] = useState(false);
   const headliner = showHeadliner(show);
   const place = showPlace(show);
+  const acts = show.support_acts ?? [];
+  const supportLine =
+    acts.length === 0 ? '' : `With ${acts.slice(0, 2).join(', ')}${acts.length > 2 ? ` +${acts.length - 2}` : ''}`;
+  const supportFull = acts.length === 0 ? '' : `With ${acts.join(', ')}`;
 
   return (
     <>
@@ -75,6 +79,16 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
             {place && (
               <p className="truncate text-tiny text-neutral-400 sm:text-xs" title={place}>
                 {place}
+              </p>
+            )}
+            {show.reason && (
+              <p className="line-clamp-2 min-w-0 break-words text-micro text-neutral-500 sm:text-tiny" title={show.reason}>
+                {show.reason}
+              </p>
+            )}
+            {supportLine && (
+              <p className="line-clamp-2 min-w-0 break-words text-micro text-neutral-400 sm:text-tiny" title={supportFull}>
+                {supportLine}
               </p>
             )}
           </div>

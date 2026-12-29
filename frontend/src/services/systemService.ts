@@ -78,10 +78,11 @@ export async function getScheduledTasks(): Promise<ScheduledTaskItem[]> {
 }
 
 export async function triggerScheduledTask(
-  taskId: string
+  taskId: string,
+  dryRun = false
 ): Promise<Schema<'TaskActionResult'>> {
   return await apiRequest<Schema<'TaskActionResult'>>(
-    `/api/system/tasks/${taskId}/run`,
+    `/api/system/tasks/${taskId}/run${dryRun ? '?dry_run=true' : ''}`,
     {
       method: 'POST',
     }

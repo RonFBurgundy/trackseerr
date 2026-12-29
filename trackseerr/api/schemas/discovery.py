@@ -9,7 +9,7 @@ and the routes use ``response_model_exclude_unset=True`` to keep absent keys abs
 admin-only below are never set for a non-admin, so they stay absent from the non-admin JSON.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
 from trackseerr.api.response_models import ApiModel
 
@@ -36,6 +36,8 @@ class DiscoveryItem(ApiModel):
     record_type: Optional[str] = None  # artist discography entries
     track_count: Optional[int] = None  # artist discography entries
     release_status: Optional[str] = None  # missing / partial / upcoming (set on "new" row)
+    reason: Optional[str] = None  # why a recommended artist is shown (For Me)
+    genres: Optional[list[str]] = None  # an artist card's top genres (For Me)
 
 
 class DiscoveryListResponse(ApiModel):
@@ -62,6 +64,7 @@ class ForMeFeed(ApiModel):
     built_at: Optional[str] = None
     stale: bool = False
     setup: ForMeSetup
+    profile_source: Literal["personal", "library"] = "personal"
 
 
 class ForMeRowPage(ForMeRow):

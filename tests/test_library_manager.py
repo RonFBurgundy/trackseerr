@@ -58,13 +58,33 @@ def app_and_client(test_db, test_config):
     return app, TestClient(app)
 
 
-@pytest.fixture(autouse=True)
-def _clean_singletons():
-    job_tracker.clear()
-    yield
+def _drain_trickle_worker() -> None:
+    """Stops the module-level trickle worker and joins its thread so no run leaks into the next test.
+
+    A thread left over from an earlier test (slow under -n 8) would otherwise flip _is_running back to False after a
+    later test set it, or consume work the later test queued."""
+    with lidarr_worker._lock:
+        thread = lidarr_worker._thread
+        if lidarr_worker._is_running:
+            lidarr_worker._stop_event.set()
+            lidarr_worker._pause_event.clear()
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=30)
     with lidarr_worker._lock:
         lidarr_worker._is_running = False
         lidarr_worker._is_paused = False
+        lidarr_worker._pending = []
+        lidarr_worker._stop_event.clear()
+
+
+@pytest.fixture(autouse=True)
+def _clean_singletons():
+    _drain_trickle_worker()
+    job_tracker.clear()
+    # The worker paces itself with time.sleep(delay + random jitter); drop the jitter so runs stay short under load.
+    with patch("trackseerr.lidarr_queue.random.uniform", return_value=0.0):
+        yield
+    _drain_trickle_worker()
     job_tracker.clear()
 
 
@@ -96,9 +116,9 @@ def _seed_native(db):
     )
 
 
-def _wait_for(predicate, timeout=5.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+def _wait_for(predicate, timeout=20.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if predicate():
             return True
         time.sleep(0.05)
@@ -828,14 +848,14 @@ class TestTrickleQueuesWhileRunning:
         def add(artist_name, album_names, auto_search, **kwargs):
             seen.append(artist_name)
             if artist_name == "Radiohead":
-                gate.wait(10)
+                gate.wait(30)
             return {"status": "success"}
 
         client = MagicMock()
         client.add_artist_and_albums.side_effect = add
         first = lidarr_worker.start_trickle(
             items=[{"id": "r1", "artist": "Radiohead", "album": "OK Computer", "is_request": True}],
-            client=client, db=test_db, delay_seconds=0.5,
+            client=client, db=test_db, delay_seconds=0.0,
         )
         assert first["status"] == "started"
         assert _wait_for(lambda: "Radiohead" in seen)
@@ -844,7 +864,7 @@ class TestTrickleQueuesWhileRunning:
             test_db, client, [{"id": "r2", "artist": "Portishead", "album": "Dummy", "is_request": True}]
         ) is True
         gate.set()
-        assert _wait_for(lambda: not lidarr_worker.is_running(), timeout=15)
+        assert _wait_for(lambda: not lidarr_worker.is_running(), timeout=30)
         assert seen == ["Radiohead", "Portishead"]
         assert lidarr_worker.get_status()["total_items"] == 2
 

@@ -33,7 +33,7 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     Still open after 1.0: CD rip logs, Discogs, Bandcamp collection sync. Requester uploads are #43, which revisits
     the admin-only decision.
 
-42. **P2 · Tracks tab with an iTunes-style list feel** (Ron, 2026-12-10). Decided: no unified all-tabs Library mode;
+42. **DONE 2026-12-25 (iTunes-style Songs list, Albums and Artists outline modes) · P2 · Tracks tab with an iTunes-style list feel** (Ron, 2026-12-10). Decided: no unified all-tabs Library mode;
     make Tracks the "whole library as a list" view instead. Desktop only; phone keeps today's ListRow rows.
     Today `frontend/src/components/library/TracksPanel.tsx` has 6 columns (title, artist, album, quality, size,
     added) and 7 sort keys (`SORT_OPTIONS` ~L30). Wanted:
@@ -96,6 +96,46 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     whose tracklist and file count fit, folder names that include the edition, and Wanted/requests counting a song
     owned if any edition has it. Off unless an album has more than one edition, so nothing changes for everyone
     else. Read-only integration audit before shipping.
+
+52. **DONE (HEALTHCHECK reads $PORT) · P2 · Core Docker healthcheck probes the wrong port** (Ron, 2026-12-22). `Dockerfile` hardcodes
+    `http://127.0.0.1:5250/api/health` in the HEALTHCHECK (L34-35), but the app binds `$PORT` (default 5250; the live
+    Unraid deploy sets `PORT=5251`), so `TrackSeerr-Core` shows `(unhealthy)` even though `/api/health` returns 200 on
+    5251. Fix the HEALTHCHECK to read `$PORT` (e.g. `http://127.0.0.1:${PORT}/api/health`) instead of hardcoding 5250,
+    then rebuild the image. Cosmetic today, but a false `(unhealthy)` hides real health issues and can trigger a
+    restart-on-unhealthy policy.
+
+53. **DONE 2026-12-25 (Deezer/iTunes switchable fallbacks, relink task for stored ids, plain playlist-import message; Deezer playlist import kept until it actually breaks) · P1 · Deezer public API shuts down Jan 2027** (Ron, 2026-12-23). Deezer confirmed (community-manager reply; still
+    no formal announcement or exact date) that it will discontinue unauthenticated access to the public API in January
+    2027; the developer portal already closed to new apps Oct 2025. TrackSeerr's Deezer surface: browse/search and
+    charts (`clients/discovery.py`, already dual-sourced with iTunes and degrades fine), compilation-track placement
+    (`deezer_home.py`, fallback only), and playlist import/sync (`clients/deezer.py`) — the one hard break, Deezer-only.
+    Prep: gate every Deezer call behind a `DEEZER_ENABLED` flag (default on); confirm `deezer:*` stored IDs fail soft;
+    **open decision** = drop Deezer playlist import or move to the unofficial GraphQL/ARL path (fragile, advised
+    against). Revisit when Deezer firms up the date.
+
+54. **P2 · Taste profile & discovery feedback** (Ron, 2026-12-24) — **built on dev 2026-12-24**; follow-ups: ListenBrainz love/hate from track cards, MBID artist pages (#53), popularity damping.
+55. **DONE 2026-12-25 (scored picks, Hidden gems, fame score from Wikipedia reach) · P2 · Recommendation engine: scored picks, hidden gems, song recommendations** (Ron, 2026-12-24). One scoring model with a genre lane gate, ListenBrainz popularity for a Hidden gems row, ListenBrainz collaborative-filtering songs in Discover and mixes, two-hop discovery, generalised feedback + close-to-further feed + freshness. Plan: `docs/design/recommendation-engine.md`.
+56. **DONE 2026-12-25 (all 6 phases) · P1 · MusicBrainz & ListenBrainz first; Deezer and iTunes as fallbacks** (Ron, 2026-12-24). Search, charts, new releases, release rows, artist pictures on MusicBrainz/ListenBrainz/Wikidata; fallback toggles; ListenBrainz token health check and guide; relink task; Deezer playlist import kept until it breaks. Plan: `docs/design/musicbrainz-listenbrainz-first.md`.
+    6. **Taste map (phase 6, planned)**: Discover Feed/Map toggle; your taste as a night city seen from orbit (amber
+       lights = your music, white = to discover); stable server-side layout, one canvas, no new dependency. Every Discover row and every tailored mix's
+    discovery half comes from Deezer related artists, which go away with Deezer's API (#53). Replace that source,
+    then make Discover steerable and explain itself. Linking ListenBrainz (already under Scrobbling) unlocks the full
+    version; shared similarity data stays open to everyone. See [taste-profile-and-feedback.md](taste-profile-and-feedback.md).
+    Everything personal is per user; only public music facts are shared. Setup lives in "Make Discovery Yours"
+    (artists → genres → ListenBrainz, same modal).
+    1. **Similar-artist sources**: ListenBrainz similar artists, MusicBrainz relationships, Deezer while it lasts;
+       Last.fm last resort, only with an admin key, nothing depends on it. Also feeds the artist picker. Done when Discover and mixes fill with Deezer off.
+    2. **Clean genres**: official MusicBrainz genre list, genres on candidates; makes the dead `excluded_genres` mix
+       setting work; adds the genre step to onboarding.
+    3. **One-tap feedback** in the card ⋯ menu: More like this, Not for me, Hide genre; undo list in Customize rows.
+       Never an acquisition exclusion.
+    4. **Taste profile, genre rows, reasons**: weighted listens/favorites/feedback, "Because you listen to [genre]"
+       rows, genre focus for mixes, a plain reason line per card (no % scores); ListenBrainz step in onboarding.
+    5. **Shows**: support acts on bills with artists you play, local shows in your genres.
+
+## Watching
+
+- **Artist skipped by the genre rebuild and popularity fill (2026-12-27).** On the live box, "!!!" keeps its old genres ("dance-punk, alternative rock, rock, rock and indie, sillyname, warp") and has no popularity score after two rebuilds and a Self-Heal, with no error logged. The same code against MusicBrainz gives "dance-punk, alternative rock, rock". Likely a bad cached MusicBrainz entry for that artist, or something keyed on its cleaned name, which is empty for "!!!". Left alone for now; if another artist shows the same thing, compare the two and add a per-artist refresh that skips the cache.
 
 ## Done
 

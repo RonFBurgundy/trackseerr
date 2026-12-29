@@ -304,7 +304,7 @@ def test_refresh_single_artist_hydrates_tracks_and_caches_artwork(test_db: Datab
     mock_enricher.get_artist_details.return_value = {
         "id": "mbid-pink-floyd",
         "country": "GB",
-        "genres": ["Progressive Rock", "Psychedelic Rock"],
+        "official_genres": ["Progressive Rock", "Psychedelic Rock"],
         "bio": "Legendary English progressive rock band",
     }
     mock_enricher.get_artist_discography.return_value = [
@@ -365,7 +365,7 @@ def test_refresh_single_artist_hydrates_tracks_and_caches_artwork(test_db: Datab
         artist = test_db.get_library_artist(artist_id)
         assert artist is not None
         assert artist["country"] == "GB"
-        assert "Progressive Rock" in artist["genres"]
+        assert "progressive rock" in artist["genres"]
         assert artist["bio"] == "Legendary English progressive rock band"
 
         # Verify album creation in DB
@@ -393,12 +393,73 @@ def test_refresh_single_artist_hydrates_tracks_and_caches_artwork(test_db: Datab
         missing_titles = {t["track_title"] for t in missing_tracks}
         assert {"Speak to Me", "Breathe", "Time"}.issubset(missing_titles)
 
-        # Verify artwork caching was invoked for album cover
-        mock_cover.assert_called_once_with(
-            "album_cover",
-            album["id"],
-            "https://coverartarchive.org/release-group/rg-dark-side-123/front-500.jpg",
+        # Album covers are no longer downloaded inline during refresh (owned/monitored covers come from schedule_precache)
+        album_cover_calls = [c for c in mock_cover.call_args_list if c.args and c.args[0] == "album_cover"]
+        assert album_cover_calls == []
+
+
+def test_refresh_does_not_download_album_covers(test_db: Database):
+    """refresh_single_artist never calls mediacover_service.ensure_artwork('album_cover', ...); it delegates to schedule_precache."""
+    artist_id = "artist-no-cover-dl"
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id=artist_id,
+            name="Cover Skip Band",
+            mbid="mbid-cover-skip",
+            monitored=True,
+            monitor_option="all",
         )
+    )
+
+    mock_enricher = MagicMock(spec=MbidEnricherClient)
+    mock_enricher.get_artist_details.return_value = {"id": "mbid-cover-skip"}
+    mock_enricher.get_artist_discography_result.return_value = (
+        [
+            {
+                "id": "rg-skip-1",
+                "title": "Album One",
+                "album_type": "album",
+                "year": 2020,
+                "cover_url": "https://coverartarchive.org/release-group/rg-skip-1/front-500.jpg",
+            },
+            {
+                "id": "rg-skip-2",
+                "title": "Album Two",
+                "album_type": "album",
+                "year": 2021,
+                "cover_url": "https://coverartarchive.org/release-group/rg-skip-2/front-500.jpg",
+            },
+        ],
+        True,
+    )
+    mock_enricher.source_available.return_value = True
+    mock_enricher.stats.return_value = {"network_requests": 0, "cache_hits": 0}
+    mock_enricher.get_release_group_tracks.return_value = []
+
+    mock_discovery = MagicMock()
+    mock_discovery.search_artist.return_value = None
+    mock_discovery.get_artist_details.return_value = {
+        "albums": [
+            {"id": "dz-1", "title": "Deezer Album", "cover_url": "https://cdn.example/dz-1.jpg"}
+        ]
+    }
+    mock_discovery.stats.return_value = {"network_requests": 0, "cache_hits": 0}
+
+    with (
+        patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/art.jpg")) as mock_cover,
+        patch("trackseerr.artist_refresh.art_pipeline.schedule_precache") as mock_precache,
+    ):
+        result = refresh_single_artist(
+            artist_id=artist_id,
+            db=test_db,
+            enricher=mock_enricher,
+            discovery_client=mock_discovery,
+        )
+
+    assert result["success"] is True
+    album_cover_calls = [c for c in mock_cover.call_args_list if c.args and c.args[0] == "album_cover"]
+    assert album_cover_calls == []
+    mock_precache.assert_called_once_with(test_db, artist_id)
 
 
 def test_refresh_matches_existing_track_by_recording_id(test_db: Database):

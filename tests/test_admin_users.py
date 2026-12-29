@@ -105,7 +105,7 @@ def _delete(client: TestClient, url: str, headers: dict[str, str], body: Optiona
 
 
 USER_KEYS = {
-    "id", "username", "email", "auth_type", "is_admin", "permissions", "disabled", "mfa_enabled",
+    "id", "username", "email", "auth_type", "is_admin", "permissions", "disabled", "mfa_enabled", "linked",
     "last_login_at", "created_at", "quotas", "usage",
 }
 
@@ -815,3 +815,80 @@ def test_refresh_does_not_demote_admins_granted_in_the_ui(env, db):
     env["client"].app.dependency_overrides[get_plex_client] = lambda: fake_plex
     assert env["client"].post("/api/users/refresh", headers=env["admin"]).status_code == 200
     assert db.get_user("1001")["is_admin"] is True
+
+
+# --------------------------------------------------------------------------- linked flag and Plex check
+
+
+def _add_server(db: Database) -> None:
+    with db._lock:
+        db.conn.execute("INSERT INTO media_servers (id, kind, name) VALUES ('srv1', 'plex', 'Plex')")
+        db.conn.commit()
+
+
+def test_admin_users_marks_linked(env):
+    db = env["db"]
+    _add_server(db)
+    db.link_server_user("1001", "srv1", "1001", "alice")
+    _mk_local(db)
+    rows = {u["username"]: u for u in env["client"].get("/api/admin/users", headers=env["admin"]).json()}
+    assert rows["alice"]["linked"] is True
+    assert rows["bob"]["linked"] is False
+    assert rows["carol"]["linked"] is True  # local accounts never need a server link
+
+
+class _FakePlex:
+    def __init__(self, ids=(), names=(), error=None):
+        self._ids, self._names, self._error = set(ids), set(names), error
+
+    def list_account_user_ids(self):
+        if self._error is not None:
+            raise self._error
+        return self._ids, self._names
+
+
+def _plex_check(env, fake):
+    from trackseerr.api.dependencies import get_plex_client
+
+    env["client"].app.dependency_overrides[get_plex_client] = lambda: fake
+    return env["client"].get("/api/admin/users/plex-check", headers=env["admin"])
+
+
+def test_plex_check_lists_users_missing_from_plex(env):
+    db = env["db"]
+    _add_server(db)
+    db.link_server_user("1002", "srv1", "1002", "bob")
+    _mk_local(db)
+    db.upsert_user("1003", "dave", "d@x.tv", is_admin=False)
+    db.set_disabled("1003", True)
+    res = _plex_check(env, _FakePlex(ids={"admin-1"}, names={"alice"}))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["checked"] == 3  # root, alice, bob: local and disabled accounts are skipped
+    missing = {m["id"]: m for m in body["missing"]}
+    assert set(missing) == {"1002"} and missing["1002"]["linked"] is True
+    assert "error" not in body or body["error"] is None
+
+
+def test_plex_check_matches_on_username_when_ids_differ(env):
+    res = _plex_check(env, _FakePlex(ids={"x"}, names={"root", "alice", "bob"}))
+    assert res.json()["missing"] == []
+
+
+def test_plex_check_plex_error_returns_error_not_everyone(env):
+    from plexapi.exceptions import PlexApiException
+
+    res = _plex_check(env, _FakePlex(error=PlexApiException("boom")))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["missing"] == [] and body["checked"] == 0 and body["error"]
+
+
+def test_plex_check_without_plex_is_an_error_message(env):
+    res = _plex_check(env, None)
+    assert res.json()["missing"] == [] and res.json()["error"]
+
+
+def test_plex_check_requires_admin(env):
+    res = env["client"].get("/api/admin/users/plex-check", headers=env["alice"])
+    assert res.status_code == 403

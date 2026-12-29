@@ -12,7 +12,7 @@ import {
   Shuffle,
   User,
 } from 'lucide-react';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { MONITOR_OPTIONS } from '@/types/monitoring';
 import type { MetadataProfilePreview } from '@/types/metadataProfiles';
@@ -96,9 +96,6 @@ export interface ArtistDetailProps {
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   onViewInDiscover: (discoveryId: string) => void;
   /** Release detail modal wiring for the rest-of-discography section. */
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   onDropOptimistic?: (ids: readonly string[]) => void;
   issuesHook: UseIssuesReturn;
@@ -169,9 +166,6 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   onRequestItem,
   onRequestDiscography,
   onViewInDiscover,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   requestedIds,
   onDropOptimistic,
   issuesHook,
@@ -731,9 +725,6 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           onRequestItem={onRequestItem}
           onRequestDiscography={onRequestDiscography}
           onViewInDiscover={onViewInDiscover}
-          onPlayTrack={onPlayTrack}
-          currentPreviewTrackId={currentPreviewTrackId}
-          isPreviewPlaying={isPreviewPlaying}
           requestedIds={requestedIds}
           onDropOptimistic={onDropOptimistic}
           onAlbumAdded={handleAlbumAdded}

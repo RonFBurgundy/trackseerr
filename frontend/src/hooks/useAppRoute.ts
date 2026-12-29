@@ -29,9 +29,12 @@ export interface LibraryDetail {
   albumId?: string;
 }
 
+export type DiscoverSub = 'feed' | 'map';
+
 /** Discover, optionally drilled into one artist profile (`#/discover/artist/<encodedDiscoveryId>`) or a For Me row (`#/discover/for-me/<encodedKey>`). */
 export interface DiscoverRoute {
   tab: 'discover';
+  sub?: DiscoverSub;
   artistId?: string;
   forMeRow?: string;
 }
@@ -162,7 +165,9 @@ function libraryDetailSegments(detail: LibraryDetail | undefined): string[] {
 /** `#/<tab>[/<sub>[/<leaf>]]`; discover adds `/artist/<id>`, library adds `/artist/<id>`, `/collection/<id>` and `/album/<id>` drill-down segments. */
 export function routeToHash(route: AppRoute): string {
   const parts: string[] = [route.tab];
-  if ('sub' in route) parts.push(route.sub);
+  if ('sub' in route && route.sub !== undefined) {
+    parts.push(route.sub);
+  }
   if ('leaf' in route) parts.push(route.leaf);
   if (route.tab === 'library') parts.push(...libraryDetailSegments(route.detail));
   if (route.tab === 'requests' && route.sub === 'issues' && route.issueId) parts.push(encodeURIComponent(route.issueId));
@@ -227,6 +232,7 @@ export function parseRouteHash(hash: string): AppRoute | null {
   const sub = segments[1];
   switch (tab) {
     case 'discover': {
+      if (sub === 'map' || sub === 'feed') return { tab, sub };
       const artistId = sub === 'artist' ? decodeSegment(segments[2]) : undefined;
       if (artistId !== undefined) return { tab, artistId };
       const forMeRow = sub === 'for-me' ? decodeSegment(segments[2]) : undefined;
@@ -253,7 +259,7 @@ export function parseRouteHash(hash: string): AppRoute | null {
   }
 }
 
-/** OAuth return trips (`?connected`, `?scrobble_error`) land on Settings > Requests > Scrobbling. */
+/** OAuth return trips (`?connected`, `?scrobble_error`, `?lastfm_state`) land on Settings > Account. */
 function readRoute(initial: boolean): AppRoute {
   const fromHash = parseRouteHash(window.location.hash);
   if (fromHash) {
@@ -265,7 +271,7 @@ function readRoute(initial: boolean): AppRoute {
     return fromHash;
   }
   // Only the first load can be an OAuth return trip; later popstate/hashchange must not re-route.
-  // The params are left in place: useScrobbling reads and strips them when the scrobbling page mounts.
+  // The params are left in place: Account's useScrobbling reads and strips them when Account mounts.
   if (initial) {
     if (peekPendingImport()) {
       const canonical = routeToHash({ tab: 'playlists' });
@@ -275,7 +281,7 @@ function readRoute(initial: boolean): AppRoute {
       return { tab: 'playlists' };
     }
     const q = new URLSearchParams(window.location.search);
-    if (q.has('connected') || q.has('scrobble_error') || q.has('lastfm_state')) return settingsRouteFor('requests', 'scrobbling');
+    if (q.has('connected') || q.has('scrobble_error') || q.has('lastfm_state')) return settingsRouteFor('account');
   }
   return defaultRoute('discover');
 }

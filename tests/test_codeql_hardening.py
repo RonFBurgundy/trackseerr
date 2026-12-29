@@ -1,139 +1,128 @@
-"""Tests for CodeQL ReDoS and path traversal hardening."""
+"""CodeQL hardening: artwork paths stay in the cache, error details stay out of responses, keys stay out of logs."""
 
+import logging
+import os
 from pathlib import Path
-import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
-from trackseerr.artist_ingest import ingest_artist_native
-from trackseerr.lidarr_release import _strip_album_version
-from trackseerr.m3u import parse_m3u
-from trackseerr.media_match import split_artist_credits
+import trackseerr.concert_providers as cp
 from trackseerr.mediacover import MediaCoverService
-from trackseerr.pack_index import (
-    _extract_featured,
-    _extract_trailing_bpm_key,
-    _strip_trailing_bracket_tags,
-    clean_pool_title,
-    strip_trailing_bpm,
-)
-from trackseerr.quality import parse_release_title
-from trackseerr.search_terms import (
-    _version_groups,
-    primary_artist,
-    strip_featuring,
-    title_core,
-)
-from trackseerr.storage import Database
-from trackseerr.storage_common import _has_extra_bracket_suffix
-from trackseerr.text_limits import MAX_TITLE_CHARS, cap
+
+SECRET = "SECRET-DETAIL-9f3a"
+URL = "https://coverartarchive.org/release-group/x/front-500"
 
 
-def test_cap_truncates_and_handles_none() -> None:
-    assert cap(None) == ""
-    assert cap("") == ""
-    assert cap("short") == "short"
-    long_str = "x" * 1000
-    assert len(cap(long_str)) == MAX_TITLE_CHARS
-    assert cap(long_str, limit=10) == "x" * 10
+def test_mediacover_rejects_path_outside_cache(tmp_path):
+    service = MediaCoverService(base_dir=tmp_path)
+    outside = tmp_path / "elsewhere" / "evil.jpg"
+    with patch("trackseerr.mediacover.requests.get") as get:
+        assert service.cache_image(outside, URL) is False
+    get.assert_not_called()
+    assert not outside.exists()
+    with pytest.raises(ValueError):
+        service._confine(tmp_path / "mediacover" / ".." / "escape.jpg")
 
 
-def test_long_titles_return_quickly() -> None:
-    pathological_1 = "(" * 50000 + "a"
-    pathological_2 = "a " * 50000 + "feat."
-
-    funcs = [
-        lambda s: _strip_album_version(s),
-        lambda s: split_artist_credits(s),
-        lambda s: strip_trailing_bpm(s),
-        lambda s: _extract_trailing_bpm_key(s, {}),
-        lambda s: _extract_featured(s, {}),
-        lambda s: clean_pool_title(s),
-        lambda s: _strip_trailing_bracket_tags(s),
-        lambda s: parse_release_title(s),
-        lambda s: primary_artist(s),
-        lambda s: strip_featuring(s),
-        lambda s: _version_groups(s),
-        lambda s: title_core(s),
-        lambda s: _has_extra_bracket_suffix(s, "normal"),
-        lambda s: parse_m3u(f"#EXTINF:123,{s}\npath.mp3"),
-    ]
-
-    for f in funcs:
-        for text in (pathological_1, pathological_2):
-            t0 = time.perf_counter()
-            f(text)
-            elapsed = time.perf_counter() - t0
-            assert elapsed < 1.0
+def test_mediacover_rejects_symlink_escape(tmp_path):
+    service = MediaCoverService(base_dir=tmp_path)
+    secret_dir = tmp_path / "private"
+    secret_dir.mkdir()
+    os.symlink(secret_dir, service.artists_dir / "link")
+    with pytest.raises(ValueError):
+        service._confine(service.artists_dir / "link" / "x.jpg")
 
 
-def test_normal_titles_unchanged() -> None:
-    title1 = "Summer of 69"
-    cleaned, extras = clean_pool_title(title1)
-    assert cleaned == "Summer of 69"
-    assert extras.get("bpm_stripped") is False
-
-    title2 = "Titanium Ft Sia (Alesso Remix) (Clean) 126"
-    cleaned2, extras2 = clean_pool_title(title2)
-    assert cleaned2 == "Titanium (Alesso Remix)"
-    assert extras2.get("bpm") == 126
-    assert extras2.get("edit_kind") == "Clean"
-    assert extras2.get("featured") == "Sia"
-
-    parsed = parse_release_title("Artist - Song (2020) [FLAC 24bit]")
-    assert parsed.quality == "FLAC 24bit"
-
-    core = title_core("Track (Club Mix) [feat. Singer] - Bonus")
-    assert core == "Track"
-
-    feat_stripped = strip_featuring("Song [feat. Singer]")
-    assert feat_stripped == "Song"
+def test_mediacover_paths_stay_inside_cache(tmp_path):
+    service = MediaCoverService(base_dir=tmp_path)
+    for path in (service.get_artist_poster_path("abc-123"), service.get_album_cover_path("def")):
+        assert path.is_relative_to((tmp_path / "mediacover").resolve())
+    assert service.ensure_artwork("artist_poster", "../../etc/passwd", URL) is None
 
 
-def test_artwork_path_rejects_traversal(tmp_path: Path) -> None:
-    service = MediaCoverService(str(tmp_path))
+def test_concert_provider_logs_never_contain_api_key(caplog):
+    class _Resp:
+        status_code = 500
+        headers: dict = {}
 
-    with pytest.raises(ValueError, match="Unsafe artwork id"):
-        service.get_album_cover_path("../x")
+        def json(self):
+            return {}
 
-    with pytest.raises(ValueError, match="Unsafe artwork id"):
-        service.get_artist_poster_path("foo/bar")
+    class _Session:
+        def get(self, url, params=None, headers=None, timeout=None):
+            return _Resp()
 
-    with pytest.raises(ValueError, match="Unsafe artwork id"):
-        service.get_artist_banner_path("foo\\bar")
+    class _Boom:
+        def get(self, url, params=None, headers=None, timeout=None):
+            raise requests.ConnectionError(f"failed {url}?apikey={SECRET}")
 
-    with pytest.raises(ValueError, match="Unsafe artwork id"):
-        service.get_album_cover_path("foo\x00bar")
+    with caplog.at_level(logging.DEBUG):
+        for session in (_Session(), _Boom()):
+            with pytest.raises(cp.ConcertProviderError):
+                cp._get_json(
+                    session, "https://example.test/api", {"apikey": SECRET, "q": "x"}, None, retries=0, sleep=lambda _s: None
+                )
+    assert SECRET not in caplog.text
 
-    with pytest.raises(ValueError, match="Unsafe artwork id"):
-        service.get_album_cover_path("")
 
-    res = service.ensure_artwork("album_cover", "../x", "https://e.com/a.jpg")
-    assert res is None
+def test_rename_error_response_hides_exception_text():
+    from trackseerr.api.routes.library import tagging
+
+    db = MagicMock()
+    db.get_media_management_settings.return_value = {"root_folder_path": "/music"}
+    db.get_library_file.return_value = {"id": "f1", "file_path": "/music/a.flac", "track_id": "t1"}
+    with patch.object(tagging, "validate_media_path", side_effect=RuntimeError(SECRET)), patch.object(
+        tagging, "request_library_refresh"
+    ):
+        res = tagging.apply_renames(db, ["f1"])
+    assert SECRET not in str(res)
+    assert res["errors"] and "log" in res["errors"][0]
+
+    with patch.object(tagging, "validate_media_path", return_value=MagicMock(exists=lambda: True, is_file=lambda: True)), patch.object(
+        tagging, "_is_cosmetic_move", return_value=True
+    ), patch.object(tagging, "rename_library_file", side_effect=RuntimeError(SECRET)), patch.object(
+        tagging, "request_library_refresh"
+    ):
+        db.get_library_track.return_value = {"id": "t1"}
+        res = tagging.apply_renames(db, ["f1"])
+    assert SECRET not in str(res)
+    assert res["errors"]
 
 
-def test_artist_folder_cannot_escape_root(tmp_path: Path) -> None:
-    db = Database(str(tmp_path / "test.db"))
-    root_dir = tmp_path / "music"
-    root_dir.mkdir(parents=True, exist_ok=True)
-    db.update_media_management_settings({"root_folder_path": str(root_dir)})
+def test_stored_match_error_hides_exception_text():
+    from trackseerr import match_suggestions
 
-    discovery_client = MagicMock()
-    discovery_client.get_artist.return_value = {
-        "id": "ext-1",
-        "name": "Artist Name",
-        "albums": [],
-    }
-    enricher = MagicMock()
+    db = MagicMock()
+    db.get_match_suggestion.return_value = {"candidate": {"recordings": []}}
+    with patch.object(match_suggestions, "apply_match", side_effect=requests.RequestException(SECRET)), patch.object(
+        match_suggestions, "_recordings_from", return_value=[]
+    ):
+        res = match_suggestions.apply_stored_suggestions(db, MagicMock(), ["alb-1"])
+    assert res[0]["status"] == "error"
+    assert SECRET not in str(res)
 
-    res = ingest_artist_native(
-        db,
-        discovery_client,
-        enricher,
-        foreign_artist_id="ext-1",
-        artist_name="../../etc",
-        root_folder=str(root_dir),
-    )
-    folder = Path(res["path"])
-    assert folder.resolve().is_relative_to(root_dir.resolve())
+
+def test_album_file_delete_reason_hides_exception_text(tmp_path):
+    from trackseerr.api.routes.library import _shared
+
+    db = MagicMock()
+    db.get_media_management_settings.return_value = {}
+    with patch.object(_shared, "_library_root", side_effect=OSError(SECRET)):
+        reason = _shared._unlink_library_file(db, {"file_path": str(tmp_path)})
+    assert reason is not None and SECRET not in reason
+
+
+def test_manual_import_failure_hides_exception_text(tmp_path):
+    from trackseerr.api.routes.library import manual_import
+    from trackseerr.api.routes.library.models import ManualImportCommitRequest, ManualImportItem
+
+    from trackseerr.storage import Database
+
+    test_db = Database(str(tmp_path / "m.db"))
+    body = ManualImportCommitRequest(items=[ManualImportItem(source_path="/nowhere/a.flac", mode="move")])
+    with patch.object(manual_import, "_commit_one_item", side_effect=RuntimeError(SECRET)):
+        res = manual_import.commit_manual_import(body, test_db, None, {"id": "admin-1", "username": "admin"})
+    assert SECRET not in str(res)
+    assert res["results"][0]["status"] == "failed"

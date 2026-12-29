@@ -408,7 +408,7 @@ def test_queue_seeding_field(db: Database):
     db.record_seed_progress("dl-1", 0.62, 31 * 3600)
     rec = svc.native_queue(db, 1, 25, "added_at", "desc")["records"][0]
     assert rec["seeding"] == {"ratio": 0.62, "ratio_target": 1.0, "seeding_minutes": 31 * 60, "time_target_minutes": 4320,
-                              "removes_in_minutes": None, "action": "keep"}
+                              "removes_in_minutes": None, "action": "keep", "shared_with_pack": False}
 
 
 def test_queue_seeding_null_for_non_seeding_rows(db: Database):
@@ -426,7 +426,7 @@ def test_queue_seeding_legacy_row_uses_global_targets(db: Database):
     db.set_download_release_meta("dl-1", protocol="torrent")
     s = svc.native_queue(db, 1, 25, "added_at", "desc")["records"][0]["seeding"]
     assert s == {"ratio": 0.0, "ratio_target": 2.0, "seeding_minutes": 0, "time_target_minutes": 120,
-                 "removes_in_minutes": None, "action": "keep"}
+                 "removes_in_minutes": None, "action": "keep", "shared_with_pack": False}
 
 
 # ------------------------------------------------------------------ indexer test route key resolution

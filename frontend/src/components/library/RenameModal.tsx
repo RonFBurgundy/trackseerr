@@ -21,6 +21,9 @@ export interface RenameScope {
   artistName?: string;
   albumId?: string;
   albumTitle?: string;
+  /** One song's file only. */
+  trackId?: string;
+  trackTitle?: string;
 }
 
 export interface RenameModalProps {
@@ -31,6 +34,7 @@ export interface RenameModalProps {
 
 function modalSubtitle(scope: RenameScope | null): string {
   if (!scope) return 'Preview proposed file path changes';
+  if (scope.trackTitle) return `Song: ${scope.trackTitle}`;
   if (scope.albumTitle) return `Album: ${scope.albumTitle}`;
   if (scope.artistName) return `Artist: ${scope.artistName}`;
   return 'Entire library';
@@ -38,6 +42,7 @@ function modalSubtitle(scope: RenameScope | null): string {
 
 function modalTitle(scope: RenameScope | null): string {
   if (!scope) return 'Rename Files';
+  if (scope.trackId) return 'Rename Song File';
   if (scope.albumTitle) return `Rename Album Files`;
   if (scope.artistName) return `Rename Artist Files`;
   return 'Rename Files';
@@ -219,6 +224,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
   } = useRenamePreview({
     artistId: scope?.artistId,
     albumId: scope?.albumId,
+    trackId: scope?.trackId,
     enabled: isOpen,
   });
 

@@ -78,7 +78,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
   const settings: NavNode = {
     key: 'settings',
     label: 'Settings',
-    description: 'System & server configuration',
+    description: 'System and server setup',
     icon: <Settings className={`${ico} text-[#e5a00d]`} />,
     children: settingsChildren,
   };
@@ -88,14 +88,17 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
     {
       key: 'discover',
       label: 'Discover',
-      description: 'Explore trending & search catalog',
+      description: 'Trending picks and search',
       icon: <Compass className={ico} />,
-      route: defaultRoute('discover'),
+      children: [
+        leaf('discover/feed', 'Feed', { tab: 'discover', sub: 'feed' }),
+        leaf('discover/map', 'Map', { tab: 'discover', sub: 'map' }),
+      ],
     },
     {
       key: 'requests',
       label: 'Requests',
-      description: 'Manage & monitor your queue',
+      description: 'Your requests and their status',
       icon: <Inbox className={ico} />,
       badge: isAdmin ? issuesOpenCount : issuesUnreadCount,
       children: [
@@ -115,7 +118,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
     tree.push({
       key: 'library',
       label: 'Library',
-      description: 'Synced audio collection',
+      description: 'Your music collection',
       icon: <Library className={ico} />,
       children: [
         leaf('library/artists', 'Artists', { tab: 'library', sub: 'artists' }),
@@ -128,7 +131,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
   tree.push({
     key: 'playlists',
     label: 'Playlists',
-    description: 'Synced playlists from Spotify, Deezer, YouTube Music & more',
+    description: 'Synced from Spotify and others',
     icon: <ListMusic className={ico} />,
     route: defaultRoute('playlists'),
   });
@@ -137,7 +140,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
       {
         key: 'activity',
         label: 'Activity',
-        description: 'Lidarr & download deck status',
+        description: 'Downloads, history and searches',
         icon: <Activity className={ico} />,
         badge: reviewCount,
         children: [
@@ -152,7 +155,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
       {
         key: 'wanted',
         label: 'Wanted',
-        description: 'Missing & cutoff-unmet music',
+        description: 'Missing music and upgrades',
         icon: <ListTodo className={ico} />,
         children: [
           leaf('wanted/missing', 'Missing', { tab: 'wanted', sub: 'missing' }),
@@ -168,9 +171,15 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
 
 /** Keys of every group on the path to the active leaf (so the hub opens with the current page visible). */
 export function activeAncestorKeys(nodes: NavNode[], route: AppRoute): string[] {
+  const normalized =
+    route.tab === 'library'
+      ? { tab: 'library' as const, sub: route.sub }
+      : route.tab === 'discover'
+        ? { tab: 'discover' as const, sub: route.sub ?? 'feed' }
+        : route;
   const walk = (list: NavNode[], trail: string[]): string[] | null => {
     for (const node of list) {
-      if (node.route && routesEqual(node.route, route.tab === 'library' ? { tab: 'library', sub: route.sub } : route.tab === 'discover' ? { tab: 'discover' } : route)) return trail;
+      if (node.route && routesEqual(node.route, normalized)) return trail;
       if (node.children) {
         const found = walk(node.children, [...trail, node.key]);
         if (found) return found;

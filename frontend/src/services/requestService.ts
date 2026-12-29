@@ -53,7 +53,6 @@ export interface CreateRequestPayload {
   /** Sent as `item_type`; the server defaults to album when omitted. */
   item_type?: 'album' | 'track';
   foreign_id?: string;
-  preview_url?: string;
   release_date?: string;
   /** Admin album requests only: add to the library as "Getting it myself" without searching. */
   collecting?: boolean;

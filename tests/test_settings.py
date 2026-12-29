@@ -275,6 +275,49 @@ class TestMediaManagementAPI:
         assert get_data["featured_artists"] == "in_artist"
         assert get_data["compilation_artist_folder"] == "Compilations"
 
+    def test_put_tag_settings_round_trip(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        payload = {
+            "tag_date_source": "edition",
+            "id3_version": "2.3",
+            "tag_genre": "top3",
+            "tag_sort_names": True,
+            "tag_featured_artists": "primary_only",
+            "self_heal_retag": False,
+        }
+        resp = client.put("/api/settings/media-management", json=payload, headers=admin_headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        for key, value in payload.items():
+            assert data[key] == value
+
+        db_settings = test_db.get_media_management_settings()
+        for key, value in payload.items():
+            assert db_settings[key] == value
+
+        get_resp = client.get("/api/settings/media-management", headers=admin_headers)
+        assert get_resp.status_code == 200
+        get_data = get_resp.json()["settings"]
+        for key, value in payload.items():
+            assert get_data[key] == value
+
+    def test_put_tag_settings_rejects_invalid(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        invalid_cases = [
+            ("tag_date_source", "x", "original"),
+            ("id3_version", "2.2", "2.4"),
+            ("tag_genre", "all", "off"),
+            ("tag_featured_artists", "x", "same_as_files"),
+        ]
+        for key, bad_value, expected_default in invalid_cases:
+            resp = client.put("/api/settings/media-management", json={key: bad_value}, headers=admin_headers)
+            assert resp.status_code in (400, 422)
+            assert test_db.get_media_management_settings()[key] == expected_default
+
     def test_put_mb_mirror_url_org_stores_cc(self, app_and_client, test_db, test_config, seeded_users):
         _, client = app_and_client
         admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
@@ -680,6 +723,42 @@ class TestGeneralSettingsAPI:
         resp = client.post("/api/settings/general", json={"application_url": ""}, headers=admin_headers)
         assert resp.status_code == 200
         assert resp.json()["application_url"] == ""
+
+    def test_post_general_settings_display_timezone_saved(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        resp = client.post("/api/settings/general", json={"display_timezone": "  America/Regina  "}, headers=admin_headers)
+        assert resp.status_code == 200
+        assert resp.json()["display_timezone"] == "America/Regina"
+        assert test_db.get_general_settings()["display_timezone"] == "America/Regina"
+
+    def test_post_general_settings_display_timezone_invalid_400(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        resp = client.post("/api/settings/general", json={"display_timezone": "Mars/Olympus"}, headers=admin_headers)
+        assert resp.status_code == 400
+        assert "Unknown time zone" in resp.json()["detail"]
+
+    def test_post_general_settings_display_timezone_clear(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        test_db.update_general_settings({"display_timezone": "America/Regina"})
+        resp = client.post("/api/settings/general", json={"display_timezone": ""}, headers=admin_headers)
+        assert resp.status_code == 200
+        assert resp.json()["display_timezone"] == ""
+        assert test_db.get_general_settings()["display_timezone"] == ""
+
+    def test_get_general_settings_reports_server_timezone(self, app_and_client, test_db, test_config, seeded_users, monkeypatch):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        monkeypatch.setenv("TZ", "Europe/London")
+        resp = client.get("/api/settings/general", headers=admin_headers)
+        assert resp.status_code == 200
+        assert resp.json()["server_timezone"] == "Europe/London"
 
 
 def test_normalize_mb_mirror_url_unparseable_is_kept_and_logged(caplog):

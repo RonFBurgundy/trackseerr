@@ -19,7 +19,7 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
+import type { ArtistDiscographyAlbum, ArtistProfileAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 
 export interface ArtistRestOfDiscographyProps {
   /** Library artist id of the page this renders on (admin-only endpoint). */
@@ -28,9 +28,6 @@ export interface ArtistRestOfDiscographyProps {
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   onViewInDiscover: (discoveryId: string) => void;
   /** Release detail modal wiring, shared with Discover. */
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   onDropOptimistic?: (ids: readonly string[]) => void;
   onAlbumAdded?: () => void;
@@ -51,9 +48,6 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   onRequestItem,
   onRequestDiscography,
   onViewInDiscover,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   requestedIds,
   onDropOptimistic,
   onAlbumAdded,
@@ -250,11 +244,8 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
             albumDetail.tracks.find((t) => busyIds.has(t.id))?.id ??
             (busyIds.has(albumDetail.album.id) ? albumDetail.album.id : null)
           }
-          currentPreviewTrackId={currentPreviewTrackId}
-          isPreviewPlaying={isPreviewPlaying}
           issuesHook={issuesHook}
           onClose={closeAlbum}
-          onPlayTrack={onPlayTrack}
           onRequestAlbum={() => albumDetail.album && addRelease(albumDetail.album)}
           onRequestTrack={addRelease}
           onOpenTrack={(item) => void openTrack(item)}
@@ -277,11 +268,8 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
             const trackAlbumId = trackDetail.detail?.album_discovery_id ?? openedTrack.album_discovery_id;
             return trackAlbumId && busyIds.has(trackAlbumId) ? trackAlbumId : null;
           })()}
-          currentPreviewTrackId={currentPreviewTrackId}
-          isPreviewPlaying={isPreviewPlaying}
           issuesHook={issuesHook}
           onClose={closeTrack}
-          onPlayTrack={onPlayTrack}
           onRequestTrack={addRelease}
           onRequestAlbum={addRelease}
           onOpenArtist={viewInDiscover}

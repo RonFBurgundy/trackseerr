@@ -2106,3 +2106,37 @@ def test_slskd_chat_http_error_returns_empty(caplog):
             assert driver.send_private_message("Bob X", "hi") is False
     assert len([r for r in caplog.records if "ConnectError" in r.getMessage()]) == 4
     assert all("secretkey" not in r.getMessage() for r in caplog.records)
+
+
+def test_qbit_get_files_progress_sums_only_given_indices():
+    driver = QbittorrentDriver("http://qbittorrent:8080", "admin", "pwd")
+    driver._cookie = "SID=ok"
+    files_payload = [
+        {"index": 0, "name": "pack/01.flac", "size": 6_000_000, "progress": 1.0, "priority": 1},
+        {"index": 1, "name": "pack/02.flac", "size": 15_000_000, "progress": 0.5, "priority": 1},
+        {"index": 2, "name": "pack/03.flac", "size": 40_000_000, "progress": 0.0, "priority": 0},
+    ]
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = files_payload
+
+    with patch("httpx.Client.get", return_value=resp):
+        assert driver.get_files_progress("abc123", [0]) == (6_000_000, 1.0)
+        assert driver.get_files_progress("abc123", [1]) == (15_000_000, 0.5)
+        size_both, prog_both = driver.get_files_progress("abc123", [0, 1])
+        assert size_both == 21_000_000
+        assert prog_both == pytest.approx((6_000_000 * 1.0 + 15_000_000 * 0.5) / 21_000_000)
+
+
+def test_qbit_get_files_progress_http_error_returns_none(caplog):
+    driver = QbittorrentDriver("http://qbittorrent:8080", "admin", "pwd")
+    driver._cookie = "SID=ok"
+    resp_err = MagicMock()
+    resp_err.status_code = 500
+
+    with caplog.at_level("WARNING", logger="trackseerr.clients.acquisition.qbittorrent"):
+        with patch("httpx.Client.get", return_value=resp_err):
+            assert driver.get_files_progress("abc123", [0]) is None
+        with patch("httpx.Client.get", side_effect=httpx.ConnectError("refused")):
+            assert driver.get_files_progress("abc123", [0]) is None
+    assert len(caplog.records) >= 2

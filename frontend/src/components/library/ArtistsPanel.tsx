@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import type { ArtistItem } from '@/types/models';
-import { getArtistsIndex, getArtistsPaged } from '@/services/libraryService';
+import { getArtistsIndex, getArtistsLite, getArtistsPaged } from '@/services/libraryService';
 import { pagedFetcher } from '@/hooks/useVirtualPagedList';
 import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCatalog';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -13,7 +13,7 @@ import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { TapeDeckButton } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
-import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
+import { LibraryToolbarPortal, type LibrarySelectAction, type LibrarySortAction } from './LibraryToolbarPortal';
 import { ArtistTile } from './ArtistTile';
 import { ArtistBulkBar } from './ArtistBulkBar';
 
@@ -51,6 +51,7 @@ export interface ArtistsPanelProps {
   onModeChange: (mode: string | null) => void;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   onSelectActionChange: (action: LibrarySelectAction | null) => void;
+  onSortActionChange: (action: LibrarySortAction | null) => void;
   facets?: Readonly<Record<string, string | readonly string[]>>;
   onAddArtist?: (initialQuery?: string) => void;
 }
@@ -72,6 +73,7 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   onModeChange,
   onToast,
   onSelectActionChange,
+  onSortActionChange,
   facets,
   onAddArtist,
 }) => {
@@ -82,11 +84,15 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<ArtistItem>({
     fetchPage: fetchArtists,
     fetchIndex: getArtistsIndex,
+    fetchLite: getArtistsLite,
+    fillAll: 12000,
+    pageSize: 200,
     getKey,
     sortOptions: SORT_OPTIONS,
     query,
     monitoredOnly,
     extraFilters: catalogFilters,
+    persistKey: 'library:artists',
   });
   const phone = useMediaQuery('(max-width: 639px)');
   const { reload, refresh, mode } = list;
@@ -116,6 +122,18 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
       onSelectActionChange(null);
     };
   }, [canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
+
+  useEffect(() => {
+    onSortActionChange({
+      options: SORT_OPTIONS,
+      sortKey,
+      sortDir,
+      onChange: changeSort,
+    });
+    return () => {
+      onSortActionChange(null);
+    };
+  }, [sortKey, sortDir, changeSort, onSortActionChange]);
 
   useEffect(() => onModeChange(mode), [mode, onModeChange]);
   useEffect(() => {

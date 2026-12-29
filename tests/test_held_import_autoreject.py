@@ -1,6 +1,7 @@
 """Tests for catalog-link preservation, owned-song upgrades, and wrong-version auto-reject."""
 from __future__ import annotations
 
+import os
 import struct
 from pathlib import Path
 from typing import Any
@@ -1385,3 +1386,861 @@ def test_third_wrong_version_reject_on_retried_item_has_single_prefix(db: Databa
     err = updated["error_message"] or ""
     assert err.startswith("Retried import: ")
     assert err.count("Retried import: ") == 1
+
+
+def test_live_folder_file_held_for_studio_track(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-1", name="The Decemberists", path=str(music / "The Decemberists")))
+    db.upsert_library_album(LibraryAlbum(id="alb-1", artist_id="art-1", title="The Crane Wife", year=2006))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-1",
+            album_id="alb-1",
+            artist_id="art-1",
+            title="Tongues & Teeth",
+            duration_seconds=250.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-1",
+            user_id="u1",
+            item_type="track",
+            title="Tongues & Teeth",
+            artist="The Decemberists",
+            album="The Crane Wife",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-1", status="seeded", track_id="trk-1", album_id="alb-1")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            client_id="c1",
+            request_id="req-1",
+            title="The Decemberists - Tongues & Teeth",
+            artist="The Decemberists",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h1",
+            album_id="alb-1",
+            track_id="trk-1",
+        )
+    )
+
+    dl = staging / "Here I Am_ Live from the Listening Room"
+    _flac(dl / "20 Tongues & Teeth.flac")
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        stats, _ = _run_worker(
+            db,
+            dl,
+            staging,
+            {
+                "20 Tongues & Teeth.flac": {
+                    "title": "Tongues & Teeth",
+                    "album": "",
+                    "duration": 250.0,
+                }
+            },
+            artist="The Decemberists",
+            album="",
+        )
+
+    assert stats["imported"] == 0
+    assert db.get_library_file_for_track("trk-1") is None
+    assert db.is_blocklisted(release_title="The Decemberists - Tongues & Teeth")
+    events, _ = db.list_download_history(page=1, page_size=50, sort_dir="desc", event="auto_blocklisted")
+    assert len(events) == 1
+    assert "Different version (" in (events[0]["message"] or "")
+    assert db.get_kv("auto_reject:req-1") == "1"
+
+
+def test_live_album_tag_held_without_request_album(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    _seed_track_hold(
+        db,
+        music,
+        artist_name="Artist",
+        album_title="Some Album",
+        req_title="Song",
+        req_album="",
+        release_title="Artist - Song [FLAC]",
+    )
+
+    dl = staging / "Artist.Song.FLAC"
+    _flac(dl / "song.flac")
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        stats, _ = _run_worker(
+            db,
+            dl,
+            staging,
+            {
+                "song.flac": {
+                    "title": "Song",
+                    "album": "X: Live from Y",
+                    "duration": 200.0,
+                }
+            },
+            artist="Artist",
+            album="X: Live from Y",
+        )
+
+    assert stats["imported"] == 0
+    assert db.is_blocklisted(release_title="Artist - Song [FLAC]")
+    events, _ = db.list_download_history(page=1, page_size=50, sort_dir="desc", event="auto_blocklisted")
+    assert len(events) == 1
+    assert "Different version (Song / X: Live from Y)" in (events[0]["message"] or "")
+
+
+def test_studio_file_in_artist_named_live_not_held(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-live", name="Live", path=str(music / "Live")))
+    db.upsert_library_album(LibraryAlbum(id="alb-tc", artist_id="art-live", title="Throwing Copper", year=1994))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-lc",
+            album_id="alb-tc",
+            artist_id="art-live",
+            title="Lightning Crashes",
+            duration_seconds=325.0,
+            track_number=3,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-1",
+            user_id="u1",
+            item_type="track",
+            title="Lightning Crashes",
+            artist="Live",
+            album="Throwing Copper",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-1", status="seeded", track_id="trk-lc", album_id="alb-tc")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            client_id="c1",
+            request_id="req-1",
+            title="Live - Lightning Crashes",
+            artist="Live",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h1",
+            album_id="alb-tc",
+            track_id="trk-lc",
+        )
+    )
+
+    dl = staging / "Live"
+    _flac(dl / "03 Lightning Crashes.flac")
+    stats, _ = _run_worker(
+        db,
+        dl,
+        staging,
+        {
+            "03 Lightning Crashes.flac": {
+                "title": "Lightning Crashes",
+                "album": "Throwing Copper",
+                "track_number": 3,
+                "duration": 325.0,
+            }
+        },
+        artist="Live",
+        album="Throwing Copper",
+    )
+
+    assert stats["imported"] == 1
+    assert db.get_library_file_for_track("trk-lc") is not None
+
+
+def test_wrong_version_slskd_file_deleted_on_retry(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    _seed_track_hold(
+        db,
+        music,
+        artist_name="James Taylor",
+        album_title="Sweet Baby James",
+        req_title="Steamroller Blues",
+        req_album="Sweet Baby James",
+        release_title="James.Taylor.Live.FLAC",
+    )
+
+    dl = staging / "James.Taylor.Live.FLAC"
+    held_file = dl / "steamroller.flac"
+    _flac(held_file)
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        _run_worker(
+            db,
+            dl,
+            staging,
+            {"steamroller.flac": {"title": "Steamroller Blues", "album": "Live at the Beacon", "duration": 250.0}},
+            artist="James Taylor",
+            album="Live at the Beacon",
+        )
+
+    assert not held_file.exists()
+    assert not dl.exists()
+    assert staging.exists()
+
+
+def test_wrong_version_torrent_file_kept_and_progress_100(db: Database, tmp_path: Path):
+    from trackseerr.acquisition_import import _ImportJob
+
+    music, staging = _init_env(db, tmp_path)
+    db.create_download_client(
+        DownloadClientConfig(
+            id="c-qbit",
+            name="qBit",
+            driver_type=DownloadDriverType.QBITTORRENT,
+            host_url="http://qbit:8080",
+        )
+    )
+    db.upsert_library_artist(LibraryArtist(id="art-mm", name="Mac Miller", path=str(music / "Mac Miller")))
+    db.upsert_library_album(LibraryAlbum(id="alb-kids", artist_id="art-mm", title="K.I.D.S.", year=2010))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-traffic",
+            album_id="alb-kids",
+            artist_id="art-mm",
+            title="Traffic in the Sky",
+            duration_seconds=175.0,
+            track_number=7,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    dl_row = db.create_active_download(
+        ActiveDownload(
+            id="dl-tor-2",
+            client_id="c-qbit",
+            request_id=None,
+            title="Mac.Miller.Traffic.Live.FLAC",
+            artist="Mac Miller",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            progress=0.0,
+            download_hash="hash-tor-2",
+            album_id="alb-kids",
+            track_id="trk-traffic",
+        )
+    )
+    db.record_download_grab("dl-tor-2", indexer="TorrentLeech", quality="FLAC 16bit", protocol="torrent")
+    dl_row = db.get_active_download("dl-tor-2")
+    assert dl_row is not None
+
+    held_file = staging / "Mac.Miller.Live" / "07 Traffic in the Sky.flac"
+    _flac(held_file)
+    job = _ImportJob(
+        item=dl_row,
+        download_id="dl-tor-2",
+        client_id="c-qbit",
+        client_config={},
+        driver=MagicMock(),
+        driver_type="qbittorrent",
+        import_mode="hardlink",
+        status_dict={},
+        target_lookup={},
+        db=db,
+        req=None,
+        held_files=[str(held_file)],
+        held_meta={str(held_file): {"title": "Traffic in the Sky", "album": "Live from Space", "duration": 175.0}},
+        held_msg="Different version (Traffic in the Sky / Live from Space)",
+    )
+    mock_driver = MagicMock()
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.activity_service.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        rejected = AcquisitionWorker()._handle_wrong_version_hold(db, job)
+
+    assert rejected is True
+    assert held_file.exists()
+    mock_driver.cancel.assert_not_called()
+    row = db.get_active_download("dl-tor-2")
+    assert row is not None
+    assert row["progress"] == 100.0
+    assert row["status"] == DownloadStatus.COMPLETED.value
+    assert row["hidden_from_queue"] is True
+
+
+def test_wrong_version_hardlinked_file_kept(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    _seed_track_hold(
+        db,
+        music,
+        artist_name="James Taylor",
+        album_title="Sweet Baby James",
+        req_title="Steamroller Blues",
+        req_album="Sweet Baby James",
+        release_title="James.Taylor.Live.FLAC",
+    )
+
+    dl = staging / "James.Taylor.Live.FLAC"
+    held_file = dl / "steamroller.flac"
+    _flac(held_file)
+    other_link = tmp_path / "hardlink_copy.flac"
+    os.link(held_file, other_link)
+    assert held_file.stat().st_nlink == 2
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        _run_worker(
+            db,
+            dl,
+            staging,
+            {"steamroller.flac": {"title": "Steamroller Blues", "album": "Live at the Beacon", "duration": 250.0}},
+            artist="James Taylor",
+            album="Live at the Beacon",
+        )
+
+    assert held_file.exists()
+
+
+def test_third_strike_keeps_file(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    _seed_track_hold(
+        db,
+        music,
+        artist_name="James Taylor",
+        album_title="Sweet Baby James",
+        req_title="Steamroller Blues",
+        req_album="Sweet Baby James",
+        release_title="James.Taylor.Live.FLAC",
+    )
+    db.set_kv("auto_reject:req-1", "3")
+
+    dl = staging / "James.Taylor.Live.FLAC"
+    held_file = dl / "steamroller.flac"
+    _flac(held_file)
+
+    _run_worker(
+        db,
+        dl,
+        staging,
+        {"steamroller.flac": {"title": "Steamroller Blues", "album": "Live at the Beacon", "duration": 250.0}},
+        artist="James Taylor",
+        album="Live at the Beacon",
+    )
+
+    assert held_file.exists()
+    updated = db.get_active_download("dl-1")
+    assert updated is not None
+    assert updated["status"] == DownloadStatus.WARNING.value
+    assert "Wrong version three times" in (updated["error_message"] or "")
+
+
+def test_auto_reject_counter_cleared_on_import(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-1", name="Artist", path=str(music / "Artist")))
+    db.upsert_library_album(LibraryAlbum(id="alb-1", artist_id="art-1", title="Studio Album", year=2020))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-1",
+            album_id="alb-1",
+            artist_id="art-1",
+            title="Song One",
+            duration_seconds=200.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-1",
+            user_id="u1",
+            item_type="track",
+            title="Song One",
+            artist="Artist",
+            album="Studio Album",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-1", status="seeded", track_id="trk-1", album_id="alb-1")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            client_id="c1",
+            request_id="req-1",
+            title="Artist - Song One",
+            artist="Artist",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h1",
+            album_id="alb-1",
+            track_id="trk-1",
+        )
+    )
+    db.set_kv("auto_reject:req-1", "2")
+    db.set_kv("auto_reject:track:trk-1", "2")
+
+    dl = staging / "Artist.Studio.FLAC"
+    _flac(dl / "01 Song One.flac")
+    stats, _ = _run_worker(
+        db,
+        dl,
+        staging,
+        {
+            "01 Song One.flac": {
+                "title": "Song One",
+                "album": "Studio Album",
+                "track_number": 1,
+                "duration": 200.0,
+            }
+        },
+        artist="Artist",
+        album="Studio Album",
+    )
+
+    assert stats["imported"] == 1
+    assert db.get_kv("auto_reject:req-1") is None
+    assert db.get_kv("auto_reject:track:trk-1") is None
+
+
+def test_torrent_wrong_version_not_reimported_after_retire(db: Database, tmp_path: Path):
+    """After retiring a finished wrong-version torrent (COMPLETED + hidden), a second poll must not re-import it."""
+    music, staging = _init_env(db, tmp_path)
+    db.create_download_client(
+        DownloadClientConfig(
+            id="c-qbit",
+            name="qBit",
+            driver_type=DownloadDriverType.QBITTORRENT,
+            host_url="http://qbit:8080",
+        )
+    )
+    db.upsert_library_artist(LibraryArtist(id="art-1", name="James Taylor", path=str(music / "James Taylor")))
+    db.upsert_library_album(LibraryAlbum(id="alb-1", artist_id="art-1", title="Sweet Baby James", year=1970))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-1",
+            album_id="alb-1",
+            artist_id="art-1",
+            title="Steamroller Blues",
+            duration_seconds=200.0,
+            track_number=4,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-1",
+            user_id="u1",
+            item_type="track",
+            title="Steamroller Blues",
+            artist="James Taylor",
+            album="Sweet Baby James",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-1", status="seeded", track_id="trk-1", album_id="alb-1")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-tor-retire",
+            client_id="c-qbit",
+            request_id="req-1",
+            title="James.Taylor.Live.At.Beacon.FLAC",
+            artist="James Taylor",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-tor-retire",
+            album_id="alb-1",
+            track_id="trk-1",
+        )
+    )
+    db.record_download_grab("dl-tor-retire", indexer="TorrentLeech", quality="FLAC 16bit", protocol="torrent")
+
+    dl = staging / "James.Taylor.Live"
+    held_file = dl / "steamroller.flac"
+    _flac(held_file)
+
+    driver = MagicMock()
+    driver.get_status.return_value = {
+        "status": DownloadStatus.COMPLETED.value,
+        "progress": 100.0,
+        "size_bytes": 1,
+        "speed_bps": 0,
+        "eta_seconds": 0,
+        "ratio": 0.2,
+        "seeding_time_seconds": 60,
+        "source_path": str(dl),
+        "error_message": None,
+    }
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    metas = {
+        "steamroller.flac": {
+            "title": "Steamroller Blues",
+            "album": "Live at the Beacon Theatre",
+            "duration": 200.0,
+        }
+    }
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        stats1, _ = _run_worker(
+            db, dl, staging, metas, artist="James Taylor", album="Live at the Beacon Theatre", driver=driver
+        )
+        assert stats1["imported"] == 0
+        assert db.get_kv("auto_reject:req-1") == "1"
+        row1 = db.get_active_download("dl-tor-retire")
+        assert row1 is not None
+        assert row1["status"] == DownloadStatus.COMPLETED.value
+        assert row1["hidden_from_queue"] is True
+        assert row1["target_path"] is None
+
+        # Second poll cycle: must take the already-handled seeding path, not re-import or burn strike #2
+        stats2, _ = _run_worker(
+            db, dl, staging, metas, artist="James Taylor", album="Live at the Beacon Theatre", driver=driver
+        )
+
+    assert stats2["imported"] == 0
+    assert db.get_kv("auto_reject:req-1") == "1"
+    assert mock_search.call_count == 1
+    row2 = db.get_active_download("dl-tor-retire")
+    assert row2 is not None
+    assert row2["status"] == DownloadStatus.COMPLETED.value
+    assert row2["hidden_from_queue"] is True
+    assert held_file.exists()
+
+
+def test_hidden_retired_torrent_not_pending():
+    """Retired seeding torrents (hidden_from_queue=True) must not block backlog re-searches."""
+    from trackseerr.backlog_worker import _pending_active_downloads
+
+    rows = [
+        {"id": "dl-retired", "status": DownloadStatus.COMPLETED.value, "placed_files": None, "hidden_from_queue": True},
+        {"id": "dl-seeding", "status": DownloadStatus.COMPLETED.value, "placed_files": ["/music/a.flac"], "hidden_from_queue": False},
+        {"id": "dl-downloading", "status": DownloadStatus.DOWNLOADING.value, "placed_files": None, "hidden_from_queue": False},
+        {"id": "dl-queued", "status": DownloadStatus.QUEUED.value, "placed_files": None, "hidden_from_queue": 0},
+    ]
+    assert [r["id"] for r in _pending_active_downloads(rows)] == ["dl-downloading", "dl-queued"]
+
+
+def test_requested_acoustic_version_not_held(db: Database, tmp_path: Path):
+    """A request for 'Creep (Acoustic)' linked to studio track 'Creep' must import without being held."""
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-rh", name="Radiohead", path=str(music / "Radiohead")))
+    db.upsert_library_album(LibraryAlbum(id="alb-ph", artist_id="art-rh", title="Pablo Honey", year=1993))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-creep",
+            album_id="alb-ph",
+            artist_id="art-rh",
+            title="Creep",
+            duration_seconds=238.0,
+            track_number=2,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-creep",
+            user_id="u1",
+            item_type="track",
+            title="Creep (Acoustic)",
+            artist="Radiohead",
+            album="Pablo Honey",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-creep", status="seeded", track_id="trk-creep", album_id="alb-ph")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-creep",
+            client_id="c1",
+            request_id="req-creep",
+            title="Radiohead - Creep (Acoustic) [FLAC]",
+            artist="Radiohead",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h-creep",
+            album_id="alb-ph",
+            track_id="trk-creep",
+        )
+    )
+
+    dl = staging / "Radiohead.Creep.Acoustic.FLAC"
+    _flac(dl / "02 Creep (Acoustic).flac")
+    stats, _ = _run_worker(
+        db,
+        dl,
+        staging,
+        {
+            "02 Creep (Acoustic).flac": {
+                "title": "Creep (Acoustic)",
+                "album": "Pablo Honey",
+                "track_number": 2,
+                "duration": 255.0,
+            }
+        },
+        artist="Radiohead",
+        album="Pablo Honey",
+    )
+
+    assert stats["imported"] == 1
+    assert db.get_library_file_for_track("trk-creep") is not None
+    row = db.get_active_download("dl-creep")
+    assert row is not None and row["status"] == DownloadStatus.IMPORTED.value
+    assert not db.is_blocklisted(release_title="Radiohead - Creep (Acoustic) [FLAC]")
+
+
+def test_live_tag_caught_after_cross_album_match(db: Database, tmp_path: Path):
+    """Original file title/album tags are checked by _hold_if_different_version even after _cross_album_match overwrites metadata."""
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-jt", name="James Taylor", path=str(music / "James Taylor")))
+    # Target album on download lacks the wanted song so import falls through to _cross_album_match.
+    db.upsert_library_album(LibraryAlbum(id="alb-gh", artist_id="art-jt", title="Greatest Hits", year=1976))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-other",
+            album_id="alb-gh",
+            artist_id="art-jt",
+            title="Something in the Way She Moves",
+            duration_seconds=185.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    # Another album of the same artist has a fileless studio track with matching title & duration.
+    db.upsert_library_album(LibraryAlbum(id="alb-sbj", artist_id="art-jt", title="Sweet Baby James", year=1970))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-fire",
+            album_id="alb-sbj",
+            artist_id="art-jt",
+            title="Fire and Rain",
+            duration_seconds=200.0,
+            track_number=3,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-fire",
+            user_id="u1",
+            item_type="track",
+            title="Fire and Rain",
+            artist="James Taylor",
+            album="Greatest Hits",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-fire", status="seeded", album_id="alb-gh")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-fire",
+            client_id="c1",
+            request_id="req-fire",
+            title="James.Taylor.Fire.And.Rain.Live.FLAC",
+            artist="James Taylor",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h-fire",
+            album_id="alb-gh",
+        )
+    )
+
+    dl = staging / "JT.Release"
+    _flac(dl / "fire.flac")
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        stats, _ = _run_worker(
+            db,
+            dl,
+            staging,
+            {
+                "fire.flac": {
+                    "title": "Fire and Rain",
+                    "album": "Live at the Beacon Theatre",
+                    "duration": 200.0,
+                }
+            },
+            artist="James Taylor",
+            album="Live at the Beacon Theatre",
+        )
+
+    assert stats["imported"] == 0
+    assert db.get_library_file_for_track("trk-fire") is None
+    assert db.is_blocklisted(release_title="James.Taylor.Fire.And.Rain.Live.FLAC")
+    assert db.get_kv("auto_reject:req-fire") == "1"
+    events, _ = db.list_download_history(page=1, page_size=50, sort_dir="desc", event="auto_blocklisted")
+    assert len(events) == 1
+    assert "Different version (Fire and Rain / Live at the Beacon Theatre)" in (events[0]["message"] or "")
+
+
+def test_unplugged_album_live_title_not_held(db: Database, tmp_path: Path):
+    """When the target album/title allows 'unplugged', a file tagged '(Live)' must not be held."""
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-nirv", name="Nirvana", path=str(music / "Nirvana")))
+    db.upsert_library_album(
+        LibraryAlbum(id="alb-unp", artist_id="art-nirv", title="MTV Unplugged in New York", year=1994)
+    )
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-aag",
+            album_id="alb-unp",
+            artist_id="art-nirv",
+            title="About a Girl",
+            duration_seconds=217.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-aag",
+            user_id="u1",
+            item_type="track",
+            title="About a Girl",
+            artist="Nirvana",
+            album="MTV Unplugged in New York",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-aag", status="seeded", track_id="trk-aag", album_id="alb-unp")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-aag",
+            client_id="c1",
+            request_id="req-aag",
+            title="Nirvana - About a Girl (Live) [FLAC]",
+            artist="Nirvana",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h-aag",
+            album_id="alb-unp",
+            track_id="trk-aag",
+        )
+    )
+
+    dl = staging / "Nirvana.MTV.Unplugged"
+    _flac(dl / "01 About a Girl (Live).flac")
+    stats, _ = _run_worker(
+        db,
+        dl,
+        staging,
+        {
+            "01 About a Girl (Live).flac": {
+                "title": "About a Girl (Live)",
+                "album": "MTV Unplugged in New York",
+                "track_number": 1,
+                "duration": 217.0,
+            }
+        },
+        artist="Nirvana",
+        album="MTV Unplugged in New York",
+    )
+
+    assert stats["imported"] == 1
+    assert db.get_library_file_for_track("trk-aag") is not None
+    row = db.get_active_download("dl-aag")
+    assert row is not None and row["status"] == DownloadStatus.IMPORTED.value
+    assert not db.is_blocklisted(release_title="Nirvana - About a Girl (Live) [FLAC]")
+
+
+def test_cleanup_skips_paths_outside_allowed_roots(db: Database, tmp_path: Path):
+    """Wrong-version source cleanup only unlinks paths inside allowed_roots and outside the library root."""
+    from trackseerr.acquisition_import import _ImportJob
+    from trackseerr.download_roots import AllowedRoots
+
+    music, staging = _init_env(db, tmp_path)
+    outside = tmp_path / "outside" / "keep_me.flac"
+    in_library = music / "Artist" / "Album" / "library_file.flac"
+    in_staging = staging / "dl" / "wrong_version.flac"
+    _flac(outside)
+    _flac(in_library)
+    _flac(in_staging)
+
+    worker = AcquisitionWorker()
+    worker.allowed_roots = AllowedRoots(roots=[staging.resolve()], library_root=music.resolve())
+    job = _ImportJob(
+        item={"id": "dl-1"},
+        download_id="dl-1",
+        client_id="c1",
+        client_config={},
+        driver=MagicMock(),
+        driver_type="slskd",
+        import_mode="move",
+        status_dict={},
+        target_lookup="dl-1",
+        db=db,
+        root_path=music.resolve(),
+        held_files=[str(outside), str(in_library), str(in_staging)],
+    )
+
+    worker._cleanup_held_wrong_version_sources(job)
+
+    assert outside.exists()
+    assert in_library.exists()
+    assert not in_staging.exists()
+
+    # Even if allowed_roots lacks library_root, job.root_path still protects files inside the library.
+    worker.allowed_roots = AllowedRoots(roots=[tmp_path.resolve()], library_root=None)
+    job.held_files = [str(in_library)]
+    worker._cleanup_held_wrong_version_sources(job)
+    assert in_library.exists()
+
+    # When allowed_roots is None, nothing is deleted even under staging.
+    in_staging_2 = staging / "dl2" / "kept_when_unconfigured.flac"
+    _flac(in_staging_2)
+    worker.allowed_roots = None
+    job.held_files = [str(in_staging_2)]
+    worker._cleanup_held_wrong_version_sources(job)
+    assert in_staging_2.exists()
+
+
+def test_cleanup_read_only_noop(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """READ_ONLY=1 blocks wrong-version source cleanup without deleting files."""
+    from trackseerr.acquisition_import import _ImportJob
+    from trackseerr.download_roots import AllowedRoots
+
+    music, staging = _init_env(db, tmp_path)
+    held = staging / "dl" / "wrong_version.flac"
+    _flac(held)
+
+    monkeypatch.setenv("READ_ONLY", "1")
+    worker = AcquisitionWorker()
+    worker.allowed_roots = AllowedRoots(roots=[staging.resolve()], library_root=music.resolve())
+    job = _ImportJob(
+        item={"id": "dl-1"},
+        download_id="dl-1",
+        client_id="c1",
+        client_config={},
+        driver=MagicMock(),
+        driver_type="slskd",
+        import_mode="move",
+        status_dict={},
+        target_lookup="dl-1",
+        db=db,
+        root_path=music.resolve(),
+        held_files=[str(held)],
+    )
+
+    worker._cleanup_held_wrong_version_sources(job)
+
+    assert held.exists()

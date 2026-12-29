@@ -1039,3 +1039,198 @@ def test_bug13_rematch_preserves_source_and_source_store(tmp_path, db, client, h
     assert f1_rematched is not None
     assert (f1_rematched["source"], f1_rematched["source_store"]) == (None, None)
 
+
+def test_manual_import_clears_source_release_ids(tmp_path, db):
+    from types import SimpleNamespace
+    from trackseerr.api.routes.library.manual_import import _manual_import_tags
+
+    artist = db.upsert_library_artist(LibraryArtist(id="art-ss", name="Stealing Sheep", mbid="cat-art-ss"))
+    album = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-ss",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            mb_release_id=None,
+            mb_release_group_id=None,
+            total_tracks=None,
+        )
+    )
+    track = db.upsert_library_track(
+        LibraryTrack(
+            id="trk-ss",
+            album_id=album["id"],
+            artist_id=artist["id"],
+            title="Shut Eye",
+            track_number=1,
+            disc_number=1,
+            mb_recording_id=None,
+        )
+    )
+    run = SimpleNamespace(db=db, media_settings=db.get_media_management_settings())
+    meta = {
+        "title": "Shut Eye",
+        "artist": "Stealing Sheep",
+        "album": "Not Real",
+        "track_number": 1,
+        "total_tracks": 11,
+        "musicbrainz_albumid": "src-rel-lp",
+        "musicbrainz_releasegroupid": "src-rg-lp",
+        "musicbrainz_trackid": "src-rec-lp",
+    }
+    tags = _manual_import_tags(run, meta, artist, album, track)  # type: ignore[arg-type]
+    assert tags["musicbrainz_albumid"] == ""
+    assert tags["musicbrainz_releasegroupid"] == ""
+    assert tags["musicbrainz_trackid"] == ""
+    assert tags["totaltracks"] == ""
+
+
+def test_manual_import_same_album_keeps_totaltracks(tmp_path, db, client, headers):
+    from types import SimpleNamespace
+    from trackseerr.api.routes.library.manual_import import _manual_import_tags
+    from trackseerr.library import inspect_audio_file, write_audio_tags
+
+    music, staging = tmp_path / "music", tmp_path / "staging"
+    music.mkdir(exist_ok=True)
+    staging.mkdir(exist_ok=True)
+    db.update_media_management_settings(
+        {
+            "root_folder_path": str(music),
+            "staging_folder_path": str(staging),
+            "library_mode": "native",
+            "enrich_mbids": False,
+            "write_audio_tags": True,
+            "embed_artwork": False,
+        }
+    )
+    artist = db.upsert_library_artist(LibraryArtist(id="art-ss", name="Stealing Sheep", mbid="cat-art-ss"))
+    album = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-ss",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            mb_release_id=None,
+            mb_release_group_id=None,
+            total_tracks=None,
+        )
+    )
+    track = db.upsert_library_track(
+        LibraryTrack(
+            id="trk-ss",
+            album_id=album["id"],
+            artist_id=artist["id"],
+            title="Shut Eye",
+            track_number=1,
+            disc_number=1,
+            mb_recording_id=None,
+        )
+    )
+
+    # 1. Direct tag-builder check: same-album source keeps total_tracks and MBIDs.
+    run = SimpleNamespace(db=db, media_settings=db.get_media_management_settings())
+    meta = {
+        "title": "Shut Eye",
+        "artist": "Stealing Sheep",
+        "album": "Shut Eye",
+        "track_number": 1,
+        "total_tracks": 11,
+        "musicbrainz_albumid": "src-rel-same",
+        "musicbrainz_releasegroupid": "src-rg-same",
+        "musicbrainz_trackid": "src-rec-same",
+    }
+    tags = _manual_import_tags(run, meta, artist, album, track, source_album="Shut Eye")  # type: ignore[arg-type]
+    assert tags["musicbrainz_albumid"] == "src-rel-same"
+    assert tags["musicbrainz_releasegroupid"] == "src-rg-same"
+    assert tags["musicbrainz_trackid"] == "src-rec-same"
+    assert tags.get("totaltracks") != ""
+    assert tags["total_tracks"] == 11
+
+    # 2. Full commit check: inspected source album is preserved across _commit_one_item -> _record_commit_file.
+    src_same = staging / "same" / "01_Shut_Eye.flac"
+    _flac(src_same)
+    assert write_audio_tags(
+        src_same,
+        {
+            "title": "Shut Eye",
+            "artist": "Stealing Sheep",
+            "album": "Shut Eye",
+            "tracknumber": 1,
+            "totaltracks": 11,
+            "musicbrainz_albumid": "src-rel-same",
+            "musicbrainz_releasegroupid": "src-rg-same",
+            "musicbrainz_trackid": "src-rec-same",
+        },
+    )
+    resp = client.post(
+        "/api/library/manual-import/commit",
+        json={
+            "items": [
+                {
+                    "source_path": str(src_same),
+                    "artist_id": artist["id"],
+                    "album_id": album["id"],
+                    "track_id": track["id"],
+                    "track_title": "Shut Eye",
+                    "track_number": 1,
+                    "mode": "move",
+                    "write_tags": True,
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    dest = Path(resp.json()["results"][0]["destination_path"])
+    written = inspect_audio_file(dest)
+    assert written["total_tracks"] == 11
+    assert written["musicbrainz_albumid"] == "src-rel-same"
+    assert written["musicbrainz_releasegroupid"] == "src-rg-same"
+    assert written["musicbrainz_trackid"] == "src-rec-same"
+
+
+def test_finding_1_manual_import_passes_enricher_for_series_label(db: Database) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from trackseerr.api.routes.library.manual_import import _manual_import_tags
+    from trackseerr.tag_recipe import VARIOUS_ARTISTS_MBID
+
+    db.update_media_management_settings({"compilation_album_artist": "series_label"})
+    va = db.upsert_library_artist(
+        LibraryArtist(id="va-1", name="Various Artists", mbid=VARIOUS_ARTISTS_MBID)
+    )
+    alb = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-va",
+            artist_id="va-1",
+            title="Some Compilation Vol. 1",
+            mb_release_group_id="rg-va-1",
+        )
+    )
+    trk = db.upsert_library_track(
+        LibraryTrack(
+            id="trk-va-1",
+            album_id="alb-va",
+            artist_id="va-1",
+            title="Track One",
+            track_number=1,
+            disc_number=1,
+        )
+    )
+    fake_enricher = MagicMock()
+    fake_enricher.get_release_group_identity.return_value = {
+        "complete": True,
+        "series": ["Now That's What I Call Music Series"],
+        "labels": [],
+    }
+    run = SimpleNamespace(db=db, media_settings=db.get_media_management_settings())
+    meta = {"title": "Track One", "artist": "Artist A", "album": "Some Compilation Vol. 1"}
+
+    with patch("trackseerr.mb_metadata_store.get_shared_enricher", return_value=fake_enricher):
+        tags = _manual_import_tags(run, meta, va, alb, trk)  # type: ignore[arg-type]
+
+    assert tags["albumartist"] == "Now That's What I Call Music"
+    reloaded = db.get_library_album("alb-va")
+    assert reloaded is not None
+    assert reloaded["compilation_artist"] == "Now That's What I Call Music"
+

@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ListSortDir } from '@/types/activity';
-import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
+import type { ListKey, LiteRow, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStickyFits } from '@/hooks/useStickyFits';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
-import { SelectionCheckbox, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { useTrackScrollSpeed } from '@/hooks/useScrollSettled';
+import { OPEN_TEXT_CLASS, SelectionCheckbox, TabStrip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
 import { ListErrorBar, ListStates } from './ListStates';
 import { cancelJumpsOnUserScroll, createScrollJumper } from './scrollJump';
@@ -32,6 +33,8 @@ export interface FlatListColumn<T> {
   xlOnly?: boolean;
   /** Desktop: one line with ellipsis instead of wrapping; mobile is unchanged. */
   truncate?: boolean;
+  /** Optional label shown before the value in card lines. */
+  cardLabel?: string;
   align?: 'left' | 'right';
 }
 
@@ -51,6 +54,15 @@ export interface FlatListProps<T> {
   /** Selection (over loaded rows) is enabled when both are provided. */
   selectedKeys?: ReadonlySet<ListKey>;
   onSelectedKeysChange?: (next: ReadonlySet<ListKey>) => void;
+  /**
+   * Custom content for the leading desktop header cell. When provided, renders a leading header cell of
+   * `selectColumnWidth` in place of the built-in select-all checkbox (even when `selectedKeys` is omitted).
+   */
+  selectHeader?: React.ReactNode;
+  /** Width of the leading select column on desktop when selection or `selectHeader` is active. Default `'28px'`. */
+  selectColumnWidth?: string;
+  /** Custom leading cell renderer per desktop row when `selectHeader` is used without `selectedKeys`. */
+  selectCell?: (item: T) => React.ReactNode;
   /** Memoize with useCallback. */
   rowActions?: (item: T) => React.ReactNode;
   actionsLabel?: string;
@@ -85,6 +97,24 @@ export interface FlatListProps<T> {
   rowAttention?: (item: T) => { label: string; onSelect: () => void } | null;
   /** Rendered after the last row inside the scroll area. */
   footer?: React.ReactNode;
+  /** Desktop table row density. Default `'normal'`. */
+  density?: 'normal' | 'compact';
+  /** Alternating row background on desktop table rows. Default `false`. */
+  zebra?: boolean;
+  /** Optional expansion block rendered below a loaded row inside its measured wrapper; return `null` to omit. */
+  rowExpansion?: (item: T) => React.ReactNode | null;
+  /** Optional overlay rendered inside a loaded row's measured wrapper (spanning row + expansion), receiving the sticky header height. */
+  rowOverlay?: (item: T, headerHeight: number) => React.ReactNode | null;
+  /** Desktop table rows: called for a click anywhere on a row (including blank space). The handler filters out controls. */
+  onRowClick?: (item: T, e: React.MouseEvent<HTMLElement>) => void;
+  /** Optional minimum height (px) for a loaded row's measured wrapper (row + expansion). */
+  rowMinHeight?: (item: T) => number | undefined;
+  /** Optional minimum width (CSS length) for the desktop table; enables horizontal scrolling instead of clipping. */
+  minTableWidth?: string;
+  /** Optional custom placeholder for a row whose full record has not arrived yet. */
+  renderPlaceholder?: (index: number, lite: LiteRow | undefined) => React.ReactNode;
+  /** Optional fixed height (px) for unloaded placeholder rows and virtualizer estimate. */
+  placeholderHeight?: number;
 }
 
 export interface MobileCardLayout<T> {
@@ -123,6 +153,7 @@ const FALLBACK_MAX_HEIGHT = 'clamp(360px, calc(100dvh - 240px), 1000px)';
 /** Border of the list box (1px each side) that the scroll area sits inside. */
 const BOX_BORDER_PX = 2;
 const DESKTOP_ROW_ESTIMATE_PX = 44;
+const DESKTOP_COMPACT_ROW_ESTIMATE_PX = 28;
 const OVERSCAN_ROWS = 8;
 
 const ROW_GRID =
@@ -131,12 +162,18 @@ const ROW_GRID =
 interface RowProps<T> {
   item: T;
   rowKey: ListKey;
+  rowIndex: number;
   columns: ReadonlyArray<FlatListColumn<T>>;
+  hasSelectColumn: boolean;
   selectable: boolean;
   selected: boolean;
   onToggle: (key: ListKey) => void;
+  selectCell?: (item: T) => React.ReactNode;
   rowActions?: (item: T) => React.ReactNode;
   tone: RowTone;
+  density?: 'normal' | 'compact';
+  zebra?: boolean;
+  onRowClick?: (item: T, e: React.MouseEvent<HTMLElement>) => void;
   /** Set (below `lg`, compact layout) to render the compact card instead of the grid/stacked row. */
   card: MobileCardLayout<T> | null;
 }
@@ -169,8 +206,9 @@ function CardLine<T>({
           {i > 0 && SEPARATOR}
           <span
             data-clip
-            className={`min-w-0 ${wrap ? 'whitespace-normal break-words' : 'truncate'}`}
+            className={`min-w-0 ${wrap ? 'whitespace-normal break-words' : 'truncate flex-[1_1_0%] max-w-fit'}`}
           >
+            {c.cardLabel && <span className="text-neutral-500">{c.cardLabel} </span>}
             {c.render(item)}
           </span>
         </React.Fragment>
@@ -252,7 +290,7 @@ function CardInner<T>({
         role={clippable ? 'button' : 'cell'}
         tabIndex={clippable ? 0 : undefined}
         aria-expanded={clippable ? textOpen : undefined}
-        className={`min-w-0 flex-1 py-2 font-mono cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        className={`min-w-0 flex-1 overflow-hidden py-2 font-mono cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
         onClick={handleTextClick}
         onKeyDown={clippable ? handleTextKeyDown : undefined}
       >
@@ -290,32 +328,59 @@ function TruncatedCell({ value }: { value: React.ReactNode }): React.ReactElemen
 }
 
 function RowInner<T>(props: RowProps<T>) {
-  const { item, rowKey, columns, selectable, selected, onToggle, rowActions, tone, card } = props;
+  const {
+    item,
+    rowKey,
+    rowIndex,
+    columns,
+    hasSelectColumn,
+    selectable,
+    selected,
+    onToggle,
+    selectCell,
+    rowActions,
+    tone,
+    density = 'normal',
+    zebra = false,
+    card,
+    onRowClick,
+  } = props;
   if (card) return <CardInner {...props} card={card} />;
+  const isCompact = density === 'compact';
+  const rowBg = selected
+    ? '!bg-[#e5a00d]/5'
+    : zebra && rowIndex % 2 === 0
+      ? 'bg-[#111111]'
+      : 'bg-[#141414]';
   return (
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
-      className={`${ROW_GRID} hover:bg-[#1a1a1a] ${tone ? TONE_CLASS[tone] : 'border-l-transparent'} ${
-        selected ? 'bg-[#e5a00d]/5' : 'bg-[#141414]'
-      }`}
+      onClick={onRowClick ? (e) => onRowClick(item, e) : undefined}
+      className={`${ROW_GRID} ${onRowClick ? 'cursor-pointer' : ''} ${isCompact ? 'lg:!py-0 lg:min-h-[28px]' : ''} hover:!bg-[#1a1a1a] ${
+        tone ? TONE_CLASS[tone] : 'border-l-transparent'
+      } ${rowBg}`}
     >
-      {selectable && (
-        <div role="cell" className="flex items-center min-h-[36px] lg:min-h-0">
-          <SelectionCheckbox
-            inline
-            name="select-row"
-            checked={selected}
-            onChange={() => onToggle(rowKey)}
-            label="Select row"
-          />
+      {hasSelectColumn && (
+        <div role="cell" className="flex items-center justify-center min-h-[36px] lg:min-h-0">
+          {selectable ? (
+            <SelectionCheckbox
+              inline
+              name="select-row"
+              checked={selected}
+              onChange={() => onToggle(rowKey)}
+              label="Select row"
+            />
+          ) : selectCell ? (
+            selectCell(item)
+          ) : null}
         </div>
       )}
       {columns.map((col, idx) => (
         <div
           key={col.key}
           role="cell"
-          className={`min-w-0 text-xs font-mono ${
+          className={`min-w-0 font-mono ${isCompact ? 'text-xs lg:text-compact lg:py-0.5' : 'text-xs'} ${
             col.hideOnMobile
               ? col.xlOnly
                 ? 'hidden xl:block'
@@ -324,7 +389,11 @@ function RowInner<T>(props: RowProps<T>) {
                 ? 'flex lg:hidden xl:block justify-between gap-3'
                 : 'flex lg:block justify-between gap-3'
           } ${col.align === 'right' ? 'lg:text-right' : ''} ${
-            idx === 0 ? 'text-white font-bold text-sm lg:text-xs' : 'text-neutral-300'
+            idx === 0
+              ? isCompact
+                ? 'text-white font-bold text-sm lg:text-compact'
+                : 'text-white font-bold text-sm lg:text-xs'
+              : 'text-neutral-300'
           }`}
         >
           {idx !== 0 && (
@@ -340,7 +409,7 @@ function RowInner<T>(props: RowProps<T>) {
         </div>
       ))}
       {rowActions && (
-        <div role="cell" className="flex flex-wrap items-center gap-1.5 lg:justify-end pt-1 lg:pt-0">
+        <div role="cell" className="flex flex-wrap items-center gap-1.5 lg:justify-end lg:min-h-0 pt-1 lg:pt-0">
           {rowActions(item)}
         </div>
       )}
@@ -350,20 +419,52 @@ function RowInner<T>(props: RowProps<T>) {
 
 const Row = React.memo(RowInner) as typeof RowInner;
 
-/** Skeleton for a row whose page has not arrived. Fixed height so it never fights the virtualizer's measurement. */
-const PlaceholderRow: React.FC<{ height: number }> = React.memo(({ height }) => (
-  <div
-    role="row"
-    aria-busy="true"
-    className="flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent bg-[#141414]"
-    style={{ height }}
-  >
-    <div className="w-full space-y-2">
-      <div className="h-2.5 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
-      <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse lg:hidden" />
+/** Placeholder for a row whose full record has not arrived. Fixed height so it never fights the virtualizer's measurement. */
+const PlaceholderRow: React.FC<{
+  height: number;
+  lite?: LiteRow;
+  density?: 'normal' | 'compact';
+  zebra?: boolean;
+  rowIndex?: number;
+}> = React.memo(({ height, lite, density = 'normal', zebra = false, rowIndex = 0 }) => {
+  const rowBg = zebra && rowIndex % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]';
+  if (lite && (lite.title || lite.subtitle)) {
+    return (
+      <div
+        role="row"
+        aria-busy="true"
+        className={`flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent overflow-hidden ${rowBg}`}
+        style={{ height }}
+      >
+        <div className="min-w-0 flex-1 font-mono">
+          <div
+            className={`truncate font-bold text-white ${
+              density === 'compact' ? 'text-sm lg:text-compact' : 'text-sm lg:text-xs'
+            }`}
+          >
+            {lite.title}
+          </div>
+          {lite.subtitle && (
+            <div className="truncate text-xs leading-4 text-neutral-400">{lite.subtitle}</div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div
+      role="row"
+      aria-busy="true"
+      className={`flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent ${rowBg}`}
+      style={{ height }}
+    >
+      <div className="w-full space-y-2">
+        <div className="h-2.5 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
+        <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse lg:hidden" />
+      </div>
     </div>
-  </div>
-));
+  );
+});
 PlaceholderRow.displayName = 'PlaceholderRow';
 
 /**
@@ -381,6 +482,9 @@ export function FlatList<T>({
   onSortChange,
   selectedKeys,
   onSelectedKeysChange,
+  selectHeader,
+  selectColumnWidth = '28px',
+  selectCell,
   rowActions,
   actionsLabel = 'Actions',
   actionsWidth = '170px',
@@ -400,11 +504,22 @@ export function FlatList<T>({
   rowDetails,
   rowAttention,
   footer,
+  density = 'normal',
+  zebra = false,
+  rowExpansion,
+  rowOverlay,
+  onRowClick,
+  rowMinHeight,
+  minTableWidth,
+  renderPlaceholder,
+  placeholderHeight,
 }: FlatListProps<T>): React.ReactElement {
-  const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
+  const { total, loading, error, getItem, getLite, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
+  const hasSelectColumn = selectable || selectHeader !== undefined;
   const headerRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  useTrackScrollSpeed(scrollEl);
   const [headerH, setHeaderH] = useState<number>(0);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -434,14 +549,15 @@ export function FlatList<T>({
   }, []);
 
   const estimate = useMemo((): number => {
+    if (placeholderHeight !== undefined) return placeholderHeight;
     if (isCard) {
       return cardLayout?.meta.length ? COMPACT_ROW_META_PX : COMPACT_ROW_PX;
     }
-    if (isDesktop) return DESKTOP_ROW_ESTIMATE_PX;
+    if (isDesktop) return density === 'compact' ? DESKTOP_COMPACT_ROW_ESTIMATE_PX : DESKTOP_ROW_ESTIMATE_PX;
     if (card) return card.meta.length > 0 ? COMPACT_ROW_META_PX : COMPACT_ROW_PX;
     const mobileCols = columns.filter((c) => !c.hideOnMobile).length;
     return 22 + mobileCols * 24 + (rowActions ? 44 : 0) + (selectable ? 44 : 0);
-  }, [isCard, cardLayout, isDesktop, card, columns, rowActions, selectable]);
+  }, [placeholderHeight, isCard, cardLayout, isDesktop, density, card, columns, rowActions, selectable]);
 
   const virtualizer = useVirtualizer({
     count: total,
@@ -524,7 +640,7 @@ export function FlatList<T>({
 
   const buildTemplate = (cols: ReadonlyArray<FlatListColumn<T>>): string =>
     [
-      selectable ? '28px' : null,
+      hasSelectColumn ? selectColumnWidth : null,
       ...cols.map((c) => c.width ?? 'minmax(0,1fr)'),
       rowActions ? actionsWidth : null,
     ]
@@ -565,26 +681,33 @@ export function FlatList<T>({
             tabIndex={0}
             role="region"
             aria-label={`${ariaLabel} (scrollable)`}
-            className="virtual-scroll relative"
+            className={`virtual-scroll relative${minTableWidth ? ' overflow-x-auto' : ''}`}
             style={{ maxHeight: maxHeight ?? (fillHeight !== null ? fillHeight - BOX_BORDER_PX : FALLBACK_MAX_HEIGHT) }}
           >
+            <div style={minTableWidth ? { minWidth: minTableWidth } : undefined}>
             <div ref={headerRef} className="sticky top-0 z-10">
               {/* Desktop header */}
               {layout !== 'card' && (
                 <div
                   role="row"
-                  className="hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 py-2 bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono"
+                  className={`hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 ${
+                    density === 'compact' ? 'py-1' : 'py-2'
+                  } bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono`}
                 >
-                  {selectable && (
-                    <div role="columnheader">
-                      <SelectionCheckbox
-                        inline
-                        name="select-all-loaded"
-                        checked={allSelected}
-                        onChange={toggleAll}
-                        disabled={loaded.length === 0}
-                        label="Select all loaded rows"
-                      />
+                  {hasSelectColumn && (
+                    <div role="columnheader" className="flex items-center justify-center">
+                      {selectHeader !== undefined ? (
+                        selectHeader
+                      ) : (
+                        <SelectionCheckbox
+                          inline
+                          name="select-all-loaded"
+                          checked={allSelected}
+                          onChange={toggleAll}
+                          disabled={loaded.length === 0}
+                          label="Select all loaded rows"
+                        />
+                      )}
                     </div>
                   )}
                   {columns.map((col) => (
@@ -618,9 +741,9 @@ export function FlatList<T>({
 
               {/* Sort bar (all viewports when layout="card", below lg when layout="table") */}
               {(!hideMobileSortBar || selectable) && (
-              <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-1.5 overflow-x-auto px-2 py-1.5 bg-[#121212] border-b border-[#2a2a2a]`}>
+              <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-2 px-2 ${density === 'compact' ? 'py-1' : 'py-2'} bg-[#121212] border-b border-[#2a2a2a]`}>
                 {selectable && (
-                  <div className="flex items-center gap-1.5 text-micro uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-2">
+                  <div className="flex items-center gap-1.5 text-micro uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-1">
                     <SelectionCheckbox
                       inline
                       name="select-all-loaded"
@@ -632,22 +755,25 @@ export function FlatList<T>({
                     <span>All</span>
                   </div>
                 )}
-                {!hideMobileSortBar &&
-                  columns
-                  .filter((c) => c.sortable)
-                  .map((col) => (
-                    <TapeDeckButton
-                      key={col.key}
-                      size="sm"
-                      active={col.key === sortKey}
-                      onClick={() => handleSort(col)}
-                      className="shrink-0 whitespace-nowrap"
-                      aria-label={`Sort by ${col.label}`}
-                      icon={sortIndicator(col)}
-                    >
-                      {col.label}
-                    </TapeDeckButton>
-                  ))}
+                {!hideMobileSortBar && columns.some((c) => c.sortable) && (
+                  <TabStrip aria-label="Sort by" className="min-w-0 flex-1">
+                    {columns
+                      .filter((c) => c.sortable)
+                      .map((col) => (
+                        <TapeDeckButton
+                          key={col.key}
+                          size="sm"
+                          active={col.key === sortKey}
+                          onClick={() => handleSort(col)}
+                          className="shrink-0 whitespace-nowrap"
+                          aria-label={`Sort by ${col.label}`}
+                          icon={sortIndicator(col)}
+                        >
+                          {col.label}
+                        </TapeDeckButton>
+                      ))}
+                  </TabStrip>
+                )}
               </div>
               )}
             </div>
@@ -673,15 +799,22 @@ export function FlatList<T>({
                 {virtualItems.map((vi) => {
                   const item = getItem(vi.index);
                   const key = item !== undefined ? getKey(item) : vi.index;
+                  const expansion = item !== undefined && rowExpansion ? rowExpansion(item) : null;
+                  const overlay = item !== undefined && rowOverlay ? rowOverlay(item, headerH) : null;
+                  const minHeight = item !== undefined && rowMinHeight ? rowMinHeight(item) : undefined;
                   return (
                     <div
                       key={vi.index}
                       data-index={vi.index}
                       ref={virtualizer.measureElement}
                       aria-rowindex={vi.index + 1}
-                      className="absolute left-0 top-0 w-full"
-                      style={{ transform: `translateY(${vi.start - headerH}px)` }}
+                      className="absolute left-0 w-full"
+                      style={{
+                        top: vi.start - headerH,
+                        ...(minHeight !== undefined ? { minHeight } : {}),
+                      }}
                     >
+                      {overlay}
                       {item !== undefined ? (
                         layout === 'card' && cardLayout ? (
                           <ItemCard<T>
@@ -704,24 +837,40 @@ export function FlatList<T>({
                           <Row<T>
                             item={item}
                             rowKey={key}
+                            rowIndex={vi.index}
                             columns={columns}
+                            hasSelectColumn={hasSelectColumn}
                             selectable={selectable}
                             selected={selectedKeys?.has(key) ?? false}
                             onToggle={toggleKey}
+                            selectCell={selectCell}
                             rowActions={rowActions}
                             tone={rowTone ? rowTone(item) : null}
+                            density={density}
+                            zebra={zebra}
+                            onRowClick={onRowClick}
                             card={card}
                           />
                         )
+                      ) : renderPlaceholder ? (
+                        renderPlaceholder(vi.index, getLite(vi.index))
                       ) : (
-                        <PlaceholderRow height={estimate} />
+                        <PlaceholderRow
+                          height={placeholderHeight ?? estimate}
+                          lite={getLite(vi.index)}
+                          density={density}
+                          zebra={zebra}
+                          rowIndex={vi.index}
+                        />
                       )}
+                      {expansion}
                     </div>
                   );
                 })}
               </div>
             )}
             {footer}
+            </div>
           </div>
           {error !== null && hasRows && <ListErrorBar error={error} onRetry={retry} />}
         </div>

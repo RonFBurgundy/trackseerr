@@ -50,7 +50,7 @@ from trackseerr.api.schemas.playlists import (
     PlaylistTracksResponse,
     TrackAliasSuggestion,
 )
-from trackseerr.clients.deezer import DeezerClient
+from trackseerr.clients.deezer import DeezerApiUnavailable, DeezerClient
 from trackseerr.clients.import_lists import listenbrainz as lb_provider
 from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.media_servers import PlaylistSyncOptions, as_media_server, describe_error
@@ -408,6 +408,8 @@ def _fetch_tracks_snapshot(
         return None
     try:
         fetched = client.get_playlist_tracks(pl_id)
+    except DeezerApiUnavailable as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=e.message) from e
     except (spotipy.exceptions.SpotifyException, requests.RequestException, ValueError, KeyError, YTMusicError) as e:
         logger.warning("Could not load %s tracks for %s: %s", service, pl_id, e)
         return None
@@ -539,6 +541,8 @@ def _fetch_playlist_metadata(
                 title = meta.name
                 description = meta.description
                 poster_url = meta.poster
+        except DeezerApiUnavailable as e:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=e.message) from e
         except Exception as e:
             logger.warning("Could not fetch Deezer metadata for %s: %s", pl_id, e)
     elif service == "youtube_music":

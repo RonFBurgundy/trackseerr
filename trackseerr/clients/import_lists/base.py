@@ -19,7 +19,14 @@ _DEFAULT_HEADERS = {"User-Agent": "TrackSeerr/1.0 (https://github.com/RonFBurgun
 
 
 class ImportListError(Exception):
-    """A provider fetch failed. The message is safe to show to the admin (it never carries credentials)."""
+    """A provider fetch failed. The message is safe to show to the admin (it never carries credentials).
+
+    ``status`` is the HTTP status behind the failure when there was one (None for network or parsing errors).
+    """
+
+    def __init__(self, message: str = "", status: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass
@@ -87,6 +94,7 @@ def get_json(
     ImportListError with a message carrying only the status code, never the URL, which can hold an API key.
     """
     last_error = "request failed"
+    last_status: Optional[int] = None
     for attempt in range(MAX_ATTEMPTS):
         try:
             resp = requests.get(
@@ -94,10 +102,12 @@ def get_json(
             )
         except requests.RequestException as exc:
             last_error = f"could not reach the provider ({type(exc).__name__})"
+            last_status = None
             logger.warning("Import list request failed (attempt %d/%d): %s", attempt + 1, MAX_ATTEMPTS, type(exc).__name__)
         else:
             if resp.status_code in _RETRY_STATUSES:
                 last_error = f"provider returned HTTP {resp.status_code}"
+                last_status = resp.status_code
                 logger.warning("Import list provider HTTP %d (attempt %d/%d)", resp.status_code, attempt + 1, MAX_ATTEMPTS)
                 if attempt + 1 < MAX_ATTEMPTS:
                     time.sleep(_backoff_seconds(resp, attempt))
@@ -109,10 +119,10 @@ def get_json(
                     return resp.json()
                 except ValueError as exc:
                     raise ImportListError("provider returned invalid JSON") from exc
-            raise ImportListError(f"provider returned HTTP {resp.status_code}")
+            raise ImportListError(f"provider returned HTTP {resp.status_code}", status=resp.status_code)
         if attempt + 1 < MAX_ATTEMPTS:
             time.sleep(min(_MAX_BACKOFF_SECONDS, 2.0**attempt))
-    raise ImportListError(last_error)
+    raise ImportListError(last_error, status=last_status)
 
 
 def _backoff_seconds(resp: "requests.Response", attempt: int) -> float:

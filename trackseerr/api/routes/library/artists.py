@@ -93,7 +93,7 @@ def get_artist_server_links(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artist not found")
     return server_links(db, config, "artist", artist_id)
 
-from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _attach_album_at_home, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
+from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, album_cover_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _attach_album_at_home, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
 from .models import (
     ArtistBulkEditRequest,
     ArtistMonitoredRequest,
@@ -236,7 +236,7 @@ def get_artist(
         # Informational only: albums outside the profile stay in the catalog and can be monitored manually.
         alb["artist_name"] = artist.get("name")
         alb["in_profile"] = album_in_metadata_profile(profile, alb.get("album_type"), alb.get("secondary_types"))
-        alb["cover_url"] = _versioned_art_url("album", alb["id"], alb.get("art_version"), alb.get("cover_url"))
+        alb["cover_url"] = album_cover_url(alb["id"], alb.get("art_version"), alb.get("cover_url"))
         # Release track count (provider-reported, else the stored rows) and how many tracks own a file.
         alb["track_count"] = alb.get("total_tracks") or stored.get(alb["id"], 0)
         alb["track_file_count"] = with_files.get(alb["id"], 0)
@@ -264,7 +264,7 @@ def get_artist_image(
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
     if_none_match: Optional[str] = Header(None),
-    size: Optional[int] = Query(None, description="Thumbnail size: 250 or 500; anything else serves the original"),
+    size: Optional[int] = Query(None, description="Thumbnail size: 64, 250 or 500; anything else serves the original"),
     v: Optional[str] = Query(None, description="Art version token; the response is immutable only when it equals the served file's version"),
     _user: dict[str, Any] = Depends(require_user),
 ) -> Any:

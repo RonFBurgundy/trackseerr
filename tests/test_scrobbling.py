@@ -166,7 +166,7 @@ def test_migration_v25_tables_and_columns(db):
     assert {"state", "user_id", "forward_url", "created_at"} == cols("lastfm_auth_states")
     assert {
         "id", "user_id", "mix_type", "name", "seed_artist", "track_count", "discovery_ratio",
-        "seed_window_days", "excluded_genres_json", "auto_acquire_missing", "max_weekly_acquisitions",
+        "seed_window_days", "excluded_genres_json", "included_genres_json", "auto_acquire_missing", "max_weekly_acquisitions",
         "quality_profile_id", "enabled", "last_generated_at", "last_result_json", "created_at", "updated_at",
     } == cols("tailored_mix_configs")
     assert {"mix_id", "request_id", "created_at"} == cols("mix_acquisitions")
@@ -1146,6 +1146,44 @@ def test_worker_history_poll_inserts_through_resolver(db, config, users):
     again = worker.poll_history_once(db, plex, now=now + timedelta(minutes=16))
     assert again == [] and len(db.list_listens("1001")) == 1
     assert worker.get_status()["listens_ingested"] == 3
+
+
+def test_worker_history_poll_converts_plex_local_time_to_utc(db, config, users, monkeypatch):
+    import os
+    import time
+
+    orig_tz = os.environ.get("TZ")
+    monkeypatch.setenv("TZ", "America/Regina")
+    time.tzset()
+    try:
+        epoch = datetime(2026, 12, 26, 23, 57, 30, tzinfo=timezone.utc)
+        naive_local = datetime.fromtimestamp(epoch.timestamp())
+        entries = [history_entry(1, "Owner Artist", "Owner Song", naive_local, 11)]
+        plex = fake_plex(entries, {1: "ronadmin"})
+        worker = ScrobbleWorker()
+        with patch("trackseerr.scrobble_worker.forward_listen"):
+            worker.run_iteration(db, config, plex, now=epoch + timedelta(minutes=2), force=True)
+        owner = db.list_listens("u-admin")
+        assert len(owner) == 1
+        assert owner[0]["played_at"] == "2026-12-26T23:57:30+00:00"
+    finally:
+        if orig_tz is None:
+            monkeypatch.delenv("TZ", raising=False)
+        else:
+            monkeypatch.setenv("TZ", orig_tz)
+        time.tzset()
+
+
+def test_worker_history_poll_keeps_aware_viewed_at(db, config, users):
+    epoch = datetime(2026, 12, 26, 23, 57, 30, tzinfo=timezone.utc)
+    entries = [history_entry(1, "Owner Artist", "Owner Song", epoch, 11)]
+    plex = fake_plex(entries, {1: "ronadmin"})
+    worker = ScrobbleWorker()
+    with patch("trackseerr.scrobble_worker.forward_listen"):
+        worker.run_iteration(db, config, plex, now=epoch + timedelta(minutes=2), force=True)
+    owner = db.list_listens("u-admin")
+    assert len(owner) == 1
+    assert owner[0]["played_at"] == "2026-12-26T23:57:30+00:00"
 
 
 def test_worker_history_poll_respects_interval_and_disable(db, config, users):

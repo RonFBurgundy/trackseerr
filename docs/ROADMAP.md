@@ -26,7 +26,7 @@ To ask for something, [open a feature request](https://github.com/RonFBurgundy/t
 ## Recently done
 
 - Upcoming shows near you on Discover and artist pages, with Add to calendar.
-- Getting it myself, an inbox folder for rips and purchases, Where to buy links, At home (CDs, vinyl and tapes you own), and a record of where each file came from.
+- Getting it myself, an inbox folder for rips and purchases, Listen & buy links, At home (CDs, vinyl and tapes you own), and a record of where each file came from.
 - Approve or reject selected requests together, and edit permissions for several users at once.
 - Discover as one scrolling page, with rows each user can hide and reorder.
 - Fingerprint checks and MusicBrainz linking right after import.

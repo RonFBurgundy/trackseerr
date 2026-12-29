@@ -517,6 +517,10 @@ def _start_local_workers(db: Database, config: Config) -> None:
     # Daily (editable) missing-only pass; the last run is read from the task history so a restart does not repeat it.
     art_pipeline.art_backfill_scheduler.start(db, interval_fn(db, config, "art_thumbnail_backfill"))
 
+    from .art_cache_cleanup import art_cache_cleanup_scheduler
+
+    art_cache_cleanup_scheduler.start(db, interval_fn(db, config, "unowned_art_cleanup"))
+
     if config.enable_import_lists:
         from .import_list_worker import import_list_worker
 
@@ -562,6 +566,11 @@ def _start_local_workers(db: Database, config: Config) -> None:
 
     logger.info("Starting ConcertRefreshWorker (daily concert listings refresh)")
     concert_refresh_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "concert_refresh"))
+
+    from .discover_warm import discover_warm_worker
+
+    logger.info("Starting DiscoverWarmWorker (builds Discover and the taste map ahead of time)")
+    discover_warm_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "discover_warm"))
 
     from .slskd_share_rescan import slskd_share_rescan_worker
 
@@ -949,6 +958,7 @@ def _serve(
 
             gateway_link_worker.stop()
         if role != "gateway":
+            task_manager.begin_shutdown()
             signalled = task_manager.cancel_all_manual_runs()
             if signalled > 0:
                 logger.info("Signalled %d running manual task(s) to stop", signalled)
@@ -964,6 +974,7 @@ def _serve(
                 ("RecycleBinWorker", "recycle_bin", "recycle_bin_worker"),
                 ("InboxWorker", "inbox", "inbox_worker"),
                 ("ConcertRefreshWorker", "concert_refresh", "concert_refresh_worker"),
+                ("DiscoverWarmWorker", "discover_warm", "discover_warm_worker"),
                 ("SlskdShareRescanWorker", "slskd_share_rescan", "slskd_share_rescan_worker"),
                 ("LibrarySelfHealWorker", "library_self_heal", "library_self_heal_worker"),
             ):
@@ -977,6 +988,10 @@ def _serve(
             art_pipeline.stop_startup_backfill()
             art_pipeline.art_backfill_scheduler.stop()
             art_pipeline.shutdown()  # cancel queued pre-cache/thumbnail work so exit never drains it
+
+            from .art_cache_cleanup import art_cache_cleanup_scheduler
+
+            art_cache_cleanup_scheduler.stop()
             try:
                 from .backlog_worker import backlog_worker, rss_worker
 

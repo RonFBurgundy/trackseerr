@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from trackseerr.lidarr_release import titles_match
+from trackseerr.text_limits import cap
 
 _FORMAT_WORDS = r"(?:remaster(?:ed)?|sacd|shm|flac|mp3|320|24\s*bit|16\s*bit|hi-?res|vinyl|rip|web)"
 
@@ -98,7 +99,7 @@ def strip_album_junk(title: str) -> str:
     """Repeatedly strip trailing year, single/EP, disc, and format/remaster tags from an album title."""
     if not isinstance(title, str) or not title:
         return ""
-    cur = title.strip()
+    cur = cap(title).strip()  # bounded: the trailing-anchored patterns are quadratic on long runs
     if not cur:
         return title
     while True:
@@ -113,7 +114,7 @@ def strip_edition(title: str) -> str:
     """Strip trailing album junk and edition qualifiers without ever returning an empty string."""
     if not isinstance(title, str) or not title:
         return ""
-    original_stripped = title.strip()
+    original_stripped = cap(title).strip()
     if not original_stripped:
         return title
     cur = strip_album_junk(original_stripped)

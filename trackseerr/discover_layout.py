@@ -12,6 +12,8 @@ ROW_GROUPS: tuple[tuple[str, str], ...] = (
     ("soon", "Out soon from your artists"),
     ("new", "New from your artists"),
     ("shows", "Upcoming shows near you"),
+    ("hot", "What's hot"),
+    ("hot_songs", "Hot songs"),
     ("trending", "Trending"),
     ("spotlight", "Spotlight: you like…"),
     ("lb_recordings", "Top songs on ListenBrainz"),
@@ -22,6 +24,7 @@ ROW_GROUPS: tuple[tuple[str, str], ...] = (
     ("picks", "ListenBrainz picks for you"),
     ("recommended", "Recommended for you"),
     ("because", "Because you listen to…"),
+    ("genre", "Because you listen to [genre]"),
     ("similar", "Similar to your library"),
 )
 
@@ -32,6 +35,8 @@ def group_of(row_key: str) -> str:
     """Return the layout group key for a Discover row key."""
     if row_key.startswith("because:"):
         return "because"
+    if row_key.startswith("genre:"):
+        return "genre"
     if row_key.startswith("spotlight:"):
         return "spotlight"
     return row_key

@@ -1,6 +1,8 @@
 """MusicBrainz (MBID) and BrainzMash metadata enrichment client with in-memory TTL caching."""
 
 import collections
+import contextlib
+import contextvars
 import datetime
 from email.utils import parsedate_to_datetime
 import logging
@@ -211,6 +213,45 @@ def _parse_search_recording(rec: dict[str, Any]) -> Optional[dict[str, Any]]:
     }
 
 
+_FUZZY_MIN_TERM = 4
+SEARCH_CACHE_TTL = 86400.0
+
+
+def fuzzy_field_query(field: Optional[str], text: str) -> str:
+    """Lucene clause matching ``text`` on ``field`` (any field when None): the exact phrase OR every term (terms of 4+
+    letters fuzzy with ``~``).
+
+    Empty string when nothing searchable is left. Only letters and digits survive in the fuzzy terms, so user input
+    can never inject Lucene syntax."""
+    phrase = _sanitize_lucene_query(text)
+    terms = [t for t in re.findall(r"[^\W_]+", phrase) if t]
+    if not terms:
+        return ""
+    fuzzy = " AND ".join(f"{t}~" if len(t) >= _FUZZY_MIN_TERM else t for t in terms)
+    if field is None:
+        return f'("{phrase}"^3 OR ({fuzzy}))'
+    return f'({field}:"{phrase}"^3 OR {field}:({fuzzy}))'
+
+
+def _parse_search_artist(item: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """One ``/ws/2/artist`` search hit (None without an id or a name)."""
+    mbid = str(item.get("id") or "").strip()
+    name = str(item.get("name") or "").strip()
+    if not mbid or not name:
+        return None
+    try:
+        score = int(item.get("score") or 0)
+    except (TypeError, ValueError):
+        score = 0
+    return {
+        "id": mbid,
+        "name": name,
+        "score": score,
+        "type": item.get("type"),
+        "disambiguation": str(item.get("disambiguation") or ""),
+    }
+
+
 def _parse_search_release_group(item: dict[str, Any]) -> Optional[dict[str, Any]]:
     """One ``/ws/2/release-group`` search hit in the shape ``search_release_groups`` returns (None without an id)."""
     rg_id = str(item.get("id") or "").strip()
@@ -277,6 +318,11 @@ def _first_matching_artist_id(artists: list[Any], wanted_key: str) -> Optional[s
         if isinstance(hit, dict) and _artist_hit_matches(hit, wanted_key):
             return hit.get("id")
     return None
+
+
+def _matching_artist_count(artists: list[Any], wanted_key: str) -> int:
+    """How many search hits match ``wanted_key`` exactly (after folding)."""
+    return sum(1 for hit in artists if isinstance(hit, dict) and _artist_hit_matches(hit, wanted_key))
 
 
 def _year_of(value: Any) -> Optional[int]:
@@ -379,33 +425,46 @@ def _is_breaker_failure(resp: Optional[requests.Response]) -> bool:
 def _get_mirror_rps() -> float:
     raw = os.getenv("MUSICBRAINZ_MIRROR_RPS")
     if raw is None or not raw.strip():
-        return 3.0
+        return 10.0
     try:
         val = float(raw)
     except ValueError as exc:
         logger.warning(
-            "Invalid MUSICBRAINZ_MIRROR_RPS '%s', falling back to default 3.0: %s",
+            "Invalid MUSICBRAINZ_MIRROR_RPS '%s', falling back to default 10.0: %s",
             raw,
             exc,
         )
-        return 3.0
+        return 10.0
     return max(0.5, min(20.0, val))
 
 
 def _get_mirror_concurrency() -> int:
     raw = os.getenv("MUSICBRAINZ_MIRROR_CONCURRENCY")
     if raw is None or not raw.strip():
-        return 2
+        return 4
     try:
         val = int(raw)
     except ValueError as exc:
         logger.warning(
-            "Invalid MUSICBRAINZ_MIRROR_CONCURRENCY '%s', falling back to default 2: %s",
+            "Invalid MUSICBRAINZ_MIRROR_CONCURRENCY '%s', falling back to default 4: %s",
             raw,
             exc,
         )
-        return 2
+        return 4
     return max(1, min(8, val))
+
+
+_INTERACTIVE: contextvars.ContextVar[bool] = contextvars.ContextVar("mb_interactive", default=False)
+
+
+@contextlib.contextmanager
+def interactive_mb():
+    """Marks MusicBrainz calls made inside the block as user-facing so they jump ahead of background work."""
+    token = _INTERACTIVE.set(True)
+    try:
+        yield
+    finally:
+        _INTERACTIVE.reset(token)
 
 
 class _HostGovernor:
@@ -431,11 +490,53 @@ class _HostGovernor:
         self._pause_until: float = 0.0
         self._request_timestamps: collections.deque[float] = collections.deque(maxlen=100_000)
         self._lock = threading.Lock()
+        self._interactive_waiting = 0
 
-    def acquire_slot(self) -> None:
-        """Blocks until the next pacing slot is available according to rate_limit_rps."""
+    def begin_wait(self, interactive: bool) -> None:
+        """Registers an interactive caller as waiting so background callers step aside."""
+        if interactive:
+            with self._lock:
+                self._interactive_waiting += 1
+
+    def end_wait(self, interactive: bool) -> None:
+        """Unregisters an interactive caller once it holds its permit (or gave up)."""
+        if interactive:
+            with self._lock:
+                self._interactive_waiting = max(0, self._interactive_waiting - 1)
+
+    def _interactive_pending(self) -> bool:
+        with self._lock:
+            return self._interactive_waiting > 0
+
+    def _yield_to_interactive(self) -> None:
+        while self._interactive_pending():
+            time.sleep(0.01)
+
+    def acquire_permit(self, interactive: bool) -> None:
+        """Takes a concurrency permit; background callers never take one while an interactive caller waits."""
+        if interactive:
+            self.semaphore.acquire()
+            return
+        while True:
+            self._yield_to_interactive()
+            if self.semaphore.acquire(timeout=0.02):
+                if self._interactive_pending():
+                    self.semaphore.release()
+                    continue
+                return
+
+    def acquire_slot(self, interactive: Optional[bool] = None) -> None:
+        """Blocks until the next pacing slot is available according to rate_limit_rps.
+
+        Background callers wait first while any interactive caller is waiting; the pacing
+        interval itself is still shared, so the host rate is never exceeded.
+        """
         if self.min_interval <= 0:
             return
+        if interactive is None:
+            interactive = _INTERACTIVE.get()
+        if not interactive:
+            self._yield_to_interactive()
         with self._lock:
             now = time.monotonic()
             scheduled_time = max(now, self._last_request_time + self.min_interval)
@@ -550,6 +651,51 @@ def _handle_429_503(
     return False
 
 
+def _vote_ordered(rows: Any) -> list[str]:
+    """Names from MusicBrainz ``{name, count}`` rows (or bare strings), by vote count desc then name, no repeats."""
+    scored: list[tuple[int, str]] = []
+    for row in rows or []:
+        if isinstance(row, dict) and row.get("name"):
+            try:
+                count = int(row.get("count") or 0)
+            except (TypeError, ValueError):
+                count = 0
+            scored.append((count, str(row["name"])))
+        elif isinstance(row, str) and row:
+            scored.append((0, row))
+    scored.sort(key=lambda c: (-c[0], c[1]))
+    names: list[str] = []
+    for _count, name in scored:
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def split_artist_genres(genres: Any, tags: Any) -> tuple[list[str], list[str], list[str]]:
+    """``(official_genres, tag_genres, genres)`` for an artist: official genres by votes, free-text tags by votes
+    (without the official ones), and the clean list callers read: the official genres, else the tags that are
+    known genres."""
+    from trackseerr.artist_genres import known_genres  # deferred: artist_genres imports this module's store
+
+    official = _vote_ordered(genres)
+    tag_names = [n for n in _vote_ordered(tags) if n not in official]
+    return official, tag_names, (official or known_genres(tag_names))
+
+
+ARTIST_DETAILS_KEY = "artist_details:v5:"
+ARTIST_RG_GENRES_KEY = "artist_rg_genres:v1:"
+
+
+def unpack_artist_entry(data: Any) -> tuple[Optional[str], Optional[int]]:
+    """Splits a cached ``artist:v2:`` payload into ``(mbid, exact_hit_count)``.
+
+    Current rows are ``{"mbid", "hits"}``; older rows are a bare MBID string with no count (None = unknown)."""
+    if isinstance(data, dict):
+        mbid, hits = data.get("mbid"), data.get("hits")
+        return (mbid if isinstance(mbid, str) and mbid else None), (hits if isinstance(hits, int) else None)
+    return (data if isinstance(data, str) and data else None), None
+
+
 class MbidEnricherClient:
     """High-speed cached MBID resolver querying MusicBrainz REST mirrors and Cover Art Archive."""
 
@@ -648,13 +794,21 @@ class MbidEnricherClient:
         host = _extract_host(url)
         gov = _governor(host)
         for attempt in range(max_retries + 1):
-            if self._min_interval > 0:
-                gov.acquire_slot()
+            interactive = _INTERACTIVE.get()
+            gov.begin_wait(interactive)
             try:
-                with gov.semaphore:
+                if self._min_interval > 0:
+                    gov.acquire_slot(interactive)
+                gov.acquire_permit(interactive)
+            finally:
+                gov.end_wait(interactive)
+            try:
+                try:
                     with self._lock:
                         self._network_requests += 1
                     resp = self._session.get(url, params=params, timeout=self.timeout)
+                finally:
+                    gov.semaphore.release()
             except requests.RequestException as exc:
                 gov.record_request()
                 logger.warning(
@@ -804,7 +958,9 @@ class MbidEnricherClient:
             TTL_ARTIST_DETAILS,
             TTL_DISCOGRAPHY,
             TTL_LOOKUP,
+            TTL_REC_RGS,
             TTL_RG_LOOKUP,
+            TTL_RG_RELEASES,
             TTL_RG_TRACKS,
             ttl_with_jitter,
         )
@@ -822,6 +978,8 @@ class MbidEnricherClient:
                     "discography": TTL_DISCOGRAPHY,
                     "rg_tracks": TTL_RG_TRACKS,
                     "rg_lookup": TTL_RG_LOOKUP,
+                    "rec_rgs": TTL_REC_RGS,
+                    "rg_releases": TTL_RG_RELEASES,
                 }
                 base_ttl = default_ttls.get(kind, TTL_LOOKUP)
                 store_ttl = ttl_with_jitter(base_ttl)
@@ -1042,6 +1200,82 @@ class MbidEnricherClient:
             self._set_cached(cache_key, None)
             return None
 
+    def _text_search(
+        self, endpoint: str, list_key: str, query: str, limit: int, cache_key: str, parse: Any
+    ) -> Optional[list[dict[str, Any]]]:
+        """Shared body of the fuzzy search helpers: cached one day, None on a transient failure (never cached)."""
+        hit, cached_data = self._lookup(cache_key)
+        if hit:
+            return cached_data
+        try:
+            resp = self._request(
+                f"{self.base_url}/ws/2/{endpoint}", params={"query": query, "fmt": "json", "limit": limit}
+            )
+            if resp is None or (resp.status_code != 200 and resp.status_code != 404):
+                logger.info(
+                    "MusicBrainz %s search returned status %s", endpoint, resp.status_code if resp is not None else "None"
+                )
+                return None
+            result: list[dict[str, Any]] = []
+            if resp.status_code == 200:
+                data = resp.json()
+                rows = data.get(list_key) if isinstance(data, dict) else None
+                for item in rows if isinstance(rows, list) else []:
+                    parsed = parse(item) if isinstance(item, dict) else None
+                    if parsed is not None:
+                        result.append(parsed)
+            self._remember(cache_key, f"{endpoint}_text_search", result, ttl=SEARCH_CACHE_TTL)
+            return result
+        except (requests.RequestException, ValueError, AttributeError, TypeError) as exc:
+            logger.info("MbidEnricherClient: %s text search failed: %s", endpoint, exc)
+            return None
+
+    def search_artists(self, query: str, limit: int = 10) -> Optional[list[dict[str, Any]]]:
+        """Fuzzy MusicBrainz artist search, best first, each hit carrying MusicBrainz's ``score`` (0-100).
+
+        None on a transient failure; an empty list when nothing matched. Results are cached one day."""
+        clause = fuzzy_field_query("artist", query)
+        if not clause:
+            return []
+        key = f"artist_text:v1:{artist_name_key(query)}:{limit}"
+        return self._text_search("artist", "artists", clause, limit, key, _parse_search_artist)
+
+    def search_release_groups_text(
+        self, title: str, artist: Optional[str] = None, limit: int = 10, any_field: bool = False
+    ) -> Optional[list[dict[str, Any]]]:
+        """Fuzzy release-group search by title (and exact artist phrase when given), best first with ``score``.
+
+        ``any_field`` searches the text across every field, so a free-text "artist title" query matches.
+
+        None on a transient failure; an empty list when nothing matched. Results are cached one day."""
+        clause = fuzzy_field_query(None if any_field else "releasegroup", title)
+        if not clause:
+            return []
+        clean_artist = _sanitize_lucene_query(artist or "")
+        if clean_artist:
+            clause += f' AND artist:"{clean_artist}"'
+        key = f"rg_text:v1:{int(any_field)}:{artist_name_key(artist or '')}:{artist_name_key(title)}:{limit}"
+        return self._text_search("release-group", "release-groups", clause, limit, key, _parse_search_release_group)
+
+    def search_recordings_text(
+        self, query: str, artist: Optional[str] = None, limit: int = 10
+    ) -> Optional[list[dict[str, Any]]]:
+        """Fuzzy free-text recording (song) search, best first, each hit carrying MusicBrainz's ``score`` (0-100).
+
+        With ``artist`` the text is matched on the recording title and the artist as an exact phrase; without it the
+        text is searched across every field, so a free-text "artist title" query matches. Each hit has the credit
+        text, artist ids, length and its release groups (the first is the song's earliest album).
+
+        None on a transient failure; an empty list when nothing matched. Results are cached one day."""
+        clause = fuzzy_field_query("recording" if artist else None, query)
+        if not clause:
+            return []
+        clean_artist = _sanitize_lucene_query(artist or "")
+        if clean_artist:
+            clause += f' AND artist:"{clean_artist}"'
+        key = f"rec_text:v1:{artist_name_key(artist or '')}:{artist_name_key(query)}:{limit}"
+        return self._text_search("recording", "recordings", clause, limit, key, _parse_search_recording)
+
     def lookup_artist_mbid_by_url(self, resource_url: str) -> Optional[str]:
         """Resolves the artist MBID that has a MusicBrainz URL relation to ``resource_url`` (e.g. a Deezer artist page).
 
@@ -1117,7 +1351,7 @@ class MbidEnricherClient:
         cache_key = f"artist:v2:{clean_name.lower()}"
         hit, cached_data = self._lookup(cache_key)
         if hit:
-            return True, cached_data
+            return True, unpack_artist_entry(cached_data)[0]
 
         try:
             url = f"{self.base_url}/ws/2/artist"
@@ -1151,12 +1385,27 @@ class MbidEnricherClient:
             if mbid is None:
                 top = artists[0].get("name") if isinstance(artists[0], dict) else None
                 logger.info("no exact MusicBrainz artist match for %r (top hit %r)", artist_name, top)
-            self._remember(cache_key, "artist_lookup", mbid)
+            # The exact-name hit count rides inside the same entry (one row, one kind); old rows are bare strings.
+            entry = (
+                {"mbid": mbid, "hits": _matching_artist_count(artists, artist_name_key(artist_name))} if mbid else None
+            )
+            self._remember(cache_key, "artist_lookup", entry)
             return True, mbid
 
         except Exception as exc:
             logger.warning("MbidEnricherClient: lookup_artist_mbid failed for '%s': %s", artist_name, exc)
             return False, None
+
+    def artist_exact_hit_count(self, artist_name: str) -> Optional[int]:
+        """How many MusicBrainz artists share this exact name, from the last ``resolve_artist_mbid`` answer.
+
+        None when no count is cached (callers must then treat the name as possibly shared)."""
+        clean_name = _sanitize_lucene_query(artist_name)
+        if not clean_name:
+            return None
+        hit, data = self._lookup(f"artist:v2:{clean_name.lower()}")
+        count = unpack_artist_entry(data)[1] if hit else None
+        return count if isinstance(count, int) else None
 
     def lookup_album_mbids(  # noqa: C901
         self, artist_name: str, album_title: str
@@ -1268,7 +1517,7 @@ class MbidEnricherClient:
         if self._store is not None:
             clean_mbid = self._store.resolve_redirect(clean_mbid)
 
-        cache_key = f"artist_details:v2:{clean_mbid.lower()}"
+        cache_key = f"{ARTIST_DETAILS_KEY}{clean_mbid.lower()}"
         hit, cached_data = self._lookup(cache_key, force=force)
         if hit:
             return cached_data
@@ -1303,20 +1552,7 @@ class MbidEnricherClient:
             if resp_id and str(resp_id).lower() != clean_mbid.lower() and self._store is not None:
                 self._store.record_redirect(clean_mbid, str(resp_id), "artist")
 
-            genre_names: list[str] = []
-            for g in (data.get("genres") or []):
-                if isinstance(g, dict) and g.get("name"):
-                    genre_names.append(str(g["name"]))
-                elif isinstance(g, str):
-                    genre_names.append(g)
-
-            for t in (data.get("tags") or []):
-                if isinstance(t, dict) and t.get("name"):
-                    tname = str(t["name"])
-                    if tname not in genre_names:
-                        genre_names.append(tname)
-                elif isinstance(t, str) and t not in genre_names:
-                    genre_names.append(t)
+            official_genres, tag_genres, genre_names = split_artist_genres(data.get("genres"), data.get("tags"))
 
             urls: dict[str, str] = {}
             current_members: set[str] = set()
@@ -1339,6 +1575,8 @@ class MbidEnricherClient:
                                 if member_id and str(member_id).strip():
                                     current_members.add(str(member_id).strip())
 
+            related_artists = self._collect_related_artists(relations)
+
             raw_type = data.get("type")
             artist_type = str(raw_type).strip().lower() if raw_type and str(raw_type).strip() else None
 
@@ -1360,14 +1598,17 @@ class MbidEnricherClient:
                 "disambiguation": data.get("disambiguation"),
                 "bio": data.get("disambiguation"),
                 "genres": genre_names,
+                "official_genres": official_genres,
+                "tag_genres": tag_genres,
                 "urls": urls,
                 "artist_type": artist_type,
                 "member_count": member_count,
                 "begin_year": begin_year,
                 "end_year": end_year,
+                "related_artists": related_artists,
             }
             if resp_id and str(resp_id).lower() != clean_mbid.lower():
-                self._remember(f"artist_details:v2:{str(resp_id).lower()}", "artist_details", result)
+                self._remember(f"{ARTIST_DETAILS_KEY}{str(resp_id).lower()}", "artist_details", result)
             self._remember(cache_key, "artist_details", result)
             return result
 
@@ -1377,6 +1618,37 @@ class MbidEnricherClient:
                 clean_mbid,
                 exc,
             )
+
+    @staticmethod
+    def _collect_related_artists(relations: Any) -> list[dict[str, str]]:
+        """Artist-to-artist MusicBrainz relations as ``[{mbid, name, relation}]``, deduped by mbid."""
+        out: list[dict[str, str]] = []
+        if not isinstance(relations, list):
+            return out
+        seen: set[str] = set()
+        for rel in relations:
+            if not isinstance(rel, dict):
+                continue
+            rel_type = str(rel.get("type") or "").strip().lower()
+            if rel_type == "member of band":
+                direction = str(rel.get("direction") or "").strip().lower()
+                label = "member" if direction == "backward" else "band"
+            elif rel_type in ("subgroup", "collaboration"):
+                label = rel_type
+            elif rel_type == "is person":
+                label = "alias"
+            else:
+                continue
+            artist = rel.get("artist")
+            if not isinstance(artist, dict):
+                continue
+            mbid = str(artist.get("id") or "").strip()
+            name = str(artist.get("name") or "").strip()
+            if not mbid or not name or mbid in seen:
+                continue
+            seen.add(mbid)
+            out.append({"mbid": mbid, "name": name, "relation": label})
+        return out
 
     _RELEASE_STORE_REL_TYPES: frozenset[str] = frozenset(
         {"purchase for download", "download for free", "purchase for mail-order"}
@@ -1470,6 +1742,39 @@ class MbidEnricherClient:
             self._set_cached(cache_key, None)
             return None
         return data
+
+    def get_artist_release_group_genres(self, mbid: str, force: bool = False) -> Optional[list[dict[str, Any]]]:
+        """Genres MusicBrainz holds on an artist's release groups (one browse request, up to 100 groups), as
+        ``[{"name", "count"}]`` with each genre's votes summed across the groups, most votes first (ties by name).
+        Cached under ``artist_rg_genres:v1:<mbid>``; ``[]`` when the groups carry no genres, None when the request
+        failed (nothing is cached then)."""
+        clean = str(mbid or "").strip()
+        if not clean:
+            return None
+        if self._store is not None:
+            clean = self._store.resolve_redirect(clean)
+        cache_key = f"{ARTIST_RG_GENRES_KEY}{clean.lower()}"
+        hit, cached = self._lookup(cache_key, force=force)
+        if hit:
+            return cached if isinstance(cached, list) else None
+        params = {"artist": clean, "inc": "genres", "limit": 100, "fmt": "json"}
+        try:
+            resp = self._request(f"{self.base_url}/ws/2/release-group", params=params)
+            data = resp.json() if resp is not None and resp.status_code == 200 else None
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("MbidEnricherClient: release group genres failed for '%s': %s", clean, exc)
+            return None
+        if not isinstance(data, dict):
+            return None
+        totals: dict[str, int] = {}
+        for group in data.get("release-groups") or []:
+            for genre in (group.get("genres") or []) if isinstance(group, dict) else []:
+                name = str(genre.get("name") or "").strip() if isinstance(genre, dict) else ""
+                if name:
+                    totals[name] = totals.get(name, 0) + max(0, int(genre.get("count") or 0))
+        result = [{"name": n, "count": c} for n, c in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))]
+        self._remember(cache_key, "artist_rg_genres", result)
+        return result
 
     def get_release_group_store_urls(self, rg_mbid: str, force: bool = False) -> list[str]:
         """Return deduplicated purchase/free-download URLs across releases of a release group."""
@@ -1728,6 +2033,50 @@ class MbidEnricherClient:
             logger.info("MbidEnricherClient: get_release_group_identity failed for '%s': %s", clean_id, exc)
             self._set_cached(cache_key, None)
             return {"series": [], "labels": [], "secondary_types": [], "complete": False}
+
+    def get_release_group_summary(self, rg_id: str) -> Optional[dict[str, Any]]:
+        """Title, credited artist, first release date and primary type of a release group; None when unknown."""
+        clean_id = str(rg_id or "").strip()
+        if not clean_id:
+            return None
+        if self._store is not None:
+            clean_id = self._store.resolve_redirect(clean_id)
+        cache_key = f"rg_summary:v1:{clean_id.lower()}"
+        hit, cached = self._lookup(cache_key)
+        if hit:
+            return cached if isinstance(cached, dict) else None
+        try:
+            resp = self._request(
+                f"{self.base_url}/ws/2/release-group/{clean_id}",
+                params={"inc": "artist-credits", "fmt": "json"},
+            )
+            if resp is None or resp.status_code != 200:
+                if resp is not None and resp.status_code == 404:
+                    self._remember(cache_key, "rg_lookup", None)
+                else:
+                    self._set_cached(cache_key, None)
+                return None
+            data = resp.json()
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("MbidEnricherClient: get_release_group_summary failed for '%s': %s", clean_id, exc)
+            self._set_cached(cache_key, None)
+            return None
+        if not isinstance(data, dict) or not data.get("id") or not data.get("title"):
+            self._set_cached(cache_key, None)
+            return None
+        credit = data.get("artist-credit")
+        artist_text, _names = _credit_text(credit)
+        artist_ids = _credit_artist_ids(credit)
+        result = {
+            "id": str(data["id"]).strip(),
+            "title": str(data["title"]).strip(),
+            "artist": artist_text,
+            "artist_mbid": artist_ids[0] if artist_ids else None,
+            "first_release_date": data.get("first-release-date") or None,
+            "primary_type": str(data.get("primary-type") or "").strip().lower() or None,
+        }
+        self._remember(cache_key, "rg_lookup", result)
+        return result
 
     def resolve_release_group(self, rg_id: str) -> Optional[str]:
         """Resolves canonical release group MBID, recording redirects if updated."""

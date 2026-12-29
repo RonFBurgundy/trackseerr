@@ -11,6 +11,7 @@ import { LIST_MONITOR_MODE_LABELS, type ImportList } from '@/types/importLists';
 import { ImportListEditorModal } from './ImportListEditorModal';
 import { ImportListHistoryModal } from './ImportListHistoryModal';
 import { ItunesImportCard } from './ItunesImportCard';
+import { formatTimestamp } from '@/lib';
 
 export interface ImportListsPanelProps {
   libraryMode: LibraryManagerMode;
@@ -93,7 +94,7 @@ export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({
             subtitle={
               <>
                 Mode: {LIST_MONITOR_MODE_LABELS[l.monitor_mode]} ·{' '}
-                {l.last_synced_at ? `Last sync: ${new Date(l.last_synced_at).toLocaleString()}` : 'Never synced'}
+                {l.last_synced_at ? `Last sync: ${formatTimestamp(l.last_synced_at)}` : 'Never synced'}
               </>
             }
             tone={l.enabled ? 'default' : 'dim'}

@@ -1,7 +1,7 @@
 """Tests for the daily concert refresh: areas, matching, dedupe, provider failures, pruning."""
 
 from collections.abc import Generator
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -374,6 +374,51 @@ def test_mb_breaker_trips_on_total_busy(db: Database) -> None:
     result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
     assert len(calls) == 19
     assert result.errors["musicbrainz"] == cr.MB_BUSY_MESSAGE
+
+
+def test_mb_events_cached_per_artist(db: Database) -> None:
+    _mb_setup(db, 2)
+    calls: list[str] = []
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        calls.append(mbid)
+        return [_ev("musicbrainz", f"e-{mbid}", "Gig", [_perf("Artist0", "mb-0")])] if mbid == "mb-0" else []
+
+    cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    second = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    assert sorted(calls) == ["mb-0", "mb-1"]  # second refresh served both (hit and empty) from the cache
+    assert second.stored == 1
+    ttls = {
+        r["cache_key"]: (datetime.fromisoformat(r["expires_at"]) - datetime.fromisoformat(r["fetched_at"])).days
+        for r in db.conn.execute("SELECT cache_key, fetched_at, expires_at FROM mb_metadata_cache").fetchall()
+    }
+    assert ttls["concert_mb_events:v1:mb-0"] == 7 and ttls["concert_mb_events:v1:mb-1"] == 1
+
+
+def test_mb_busy_failure_not_cached(db: Database) -> None:
+    _mb_setup(db, 1)
+    calls: list[str] = []
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        calls.append(mbid)
+        raise ProviderRateLimited("busy")
+
+    cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    assert calls == ["mb-0", "mb-0"]
+
+
+def test_busy_logged_once_per_refresh(db: Database, caplog: pytest.LogCaptureFixture) -> None:
+    _mb_setup(db, 6)
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        raise ProviderRateLimited("busy")
+
+    with caplog.at_level("DEBUG", logger="trackseerr.concert_refresh"):
+        cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    busy = [r for r in caplog.records if "MusicBrainz is busy" in r.getMessage()]
+    assert len(busy) == 1 and busy[0].levelname == "INFO"
+    assert not [r for r in caplog.records if r.levelname == "WARNING" and "musicbrainz" in r.getMessage()]
 
 
 def test_already_running_run_is_discarded(db: Database) -> None:

@@ -4,7 +4,6 @@ import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, Playlist, 
 import type { ListMonitorMode } from '@/types/importLists';
 import {
   useAuth,
-  useAudioPlayer,
   useDiscovery,
   useRequests,
   toRequestForeignId,
@@ -30,6 +29,9 @@ import {
   usePullToRefresh,
   useUpdateCheck,
   useMbReturn,
+  useMediaQuery,
+  useNavDeckPref,
+  useSystemActivity,
 } from '@/hooks';
 import type { AppRoute, MainTab, NavigateOptions } from '@/hooks';
 import {
@@ -40,7 +42,6 @@ import {
   RefreshBinding,
   gateRoute,
   routesEqual,
-  AudioPlayerBar,
   ObsidianModal,
   TapeDeckButton,
   MachinedCard,
@@ -136,7 +137,6 @@ const MainApp: React.FC = () => {
           accountHook.account.mfa_required &&
           !accountHook.account.mfa_enabled
       ));
-  const audioPlayer = useAudioPlayer();
   const discovery = useDiscovery(auth.isAuthenticated);
   // Optimistic request statuses keyed by discovery item id; cleared when rejected, deleted, or superseded by server data.
   const [requestStatuses, setRequestStatuses] = useState<Map<string, DiscoveryStatus>>(new Map());
@@ -202,6 +202,15 @@ const MainApp: React.FC = () => {
   const [isInboxOpen, setIsInboxOpen] = useState<boolean>(false);
   const [isMenuOpen, setIsMenuOpen] = useState<boolean>(false);
   const closeMenu = useCallback(() => setIsMenuOpen(false), []);
+  const isDesktopXl = useMediaQuery('(min-width: 1280px)');
+  const navDeck = useNavDeckPref();
+  const isDeckPinned = isDesktopXl && auth.isAuthenticated && !auth.isLoading;
+  const activityEnabled = auth.canUseAdminUi && !mfaEnrollmentRequired;
+  const systemActivity = useSystemActivity(activityEnabled && auth.isAuthenticated);
+
+  useEffect(() => {
+    if (isDeckPinned) setIsMenuOpen(false);
+  }, [isDeckPinned]);
   const mainRef = useRef<HTMLElement | null>(null);
   const { highlight } = useSettingHighlight();
   const refreshRegistry = useRefreshRegistry();
@@ -297,7 +306,6 @@ const MainApp: React.FC = () => {
   const handleRequestItem = async (item: DiscoveryItem, options?: RequestItemOptions): Promise<DiscoveryStatus> => {
     const created = await requestsHook.submitRequest({
       id: item.id,
-      preview_url: item.preview_url ?? undefined,
       release_date: item.release_date ?? undefined,
       title: item.title,
       artist: item.artist ?? '',
@@ -403,36 +411,14 @@ const MainApp: React.FC = () => {
   return (
     <RefreshContext.Provider value={refreshRegistry}>
     <div
-      className="h-screen w-screen flex flex-col overflow-hidden bg-[#0a0a0a] text-white selection:bg-[#e5a00d] selection:text-black"
+      className={`h-screen w-screen flex ${isDeckPinned ? 'flex-row' : 'flex-col'} overflow-hidden bg-[#0a0a0a] text-white selection:bg-[#e5a00d] selection:text-black`}
       style={{ height: '100dvh' }}
     >
-      {/* Sticky Header with integrated navigation */}
-      <Header
-        user={auth.user}
-        quota={requestsHook.quota}
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        isAdmin={auth.canUseAdminUi}
-        reviewCount={reviewHealth.count}
-        issuesOpenCount={issueCounts.open}
-        issuesUnreadCount={issueCounts.unread}
-        unreadNotificationsCount={userNotifications.unreadCount}
-        onOpenInbox={() => setIsInboxOpen(true)}
-        tier={identity.tier}
-        activityEnabled={auth.canUseAdminUi && !mfaEnrollmentRequired}
-        onOpenTasks={() => handleNavigate(settingsRouteFor('system', 'tasks'))}
-        onLogin={() => {
-          if (mediaServer.isPlex) setIsAuthModalOpen(true);
-          else setShowLocalLogin(true);
-        }}
-        onLogout={auth.logout}
-        isMenuOpen={isMenuOpen}
-        onToggleMenu={() => setIsMenuOpen((prev) => !prev)}
-        updateAvailable={updateCheck.updateAvailable}
-      />
-
-      {/* Hub navigator: full-screen drawer on phones, side panel on desktop */}
+      {/* Hub navigator: pinned left column at xl+ when signed in, modal drawer below xl */}
       <NavHub
+        pinned={isDeckPinned}
+        collapsed={navDeck.collapsed}
+        onToggleCollapsed={navDeck.toggleCollapsed}
         isOpen={isMenuOpen}
         onClose={closeMenu}
         route={activeRoute}
@@ -450,25 +436,57 @@ const MainApp: React.FC = () => {
         onLogout={auth.logout}
         onHighlight={highlight}
         updateAvailable={updateCheck.updateAvailable}
+        activity={systemActivity}
+        activityEnabled={activityEnabled}
+        onOpenTasks={() => handleNavigate(settingsRouteFor('system', 'tasks'))}
+      />
+
+      <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
+      {/* Sticky Header with integrated navigation */}
+      <Header
+        user={auth.user}
+        quota={requestsHook.quota}
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        isAdmin={auth.canUseAdminUi}
+        reviewCount={reviewHealth.count}
+        issuesOpenCount={issueCounts.open}
+        issuesUnreadCount={issueCounts.unread}
+        unreadNotificationsCount={userNotifications.unreadCount}
+        onOpenInbox={() => setIsInboxOpen(true)}
+        tier={identity.tier}
+        activityEnabled={activityEnabled}
+        activity={systemActivity}
+        onOpenTasks={() => handleNavigate(settingsRouteFor('system', 'tasks'))}
+        onLogin={() => {
+          if (mediaServer.isPlex) setIsAuthModalOpen(true);
+          else setShowLocalLogin(true);
+        }}
+        onLogout={auth.logout}
+        isMenuOpen={isMenuOpen}
+        onToggleMenu={() => {
+          if (!isDeckPinned) setIsMenuOpen((prev) => !prev);
+        }}
+        updateAvailable={updateCheck.updateAvailable}
       />
 
       {/* Main Content Area - Locked scrolling inside container */}
       <main
         ref={mainRef}
-        className="relative flex flex-col flex-1 min-h-0 overflow-hidden px-4 sm:px-6 pt-4"
-        // Bottom room: the safe-area inset, plus the audio bar while a preview is loaded. Lists size to this edge.
-        style={{ paddingBottom: `calc(${audioPlayer.currentTrack ? '6.5rem' : '1rem'} + env(safe-area-inset-bottom, 0px))` }}
+        className="relative flex flex-col flex-1 min-h-0 overflow-hidden pt-4"
+        // Bottom room: the safe-area inset. Lists size to this edge.
+        style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
       >
         <PullRefreshIndicator {...pull} />
         {auth.isLoading ? (
-          <PageFrame bodyClassName="flex">
+          <PageFrame className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 xl:pl-4" bodyClassName="flex">
             <div className="m-auto py-8">
               <CassetteLoader size="lg" />
             </div>
           </PageFrame>
         ) : !auth.isAuthenticated ? (
           /* Landing Hero for Unauthenticated Visitors */
-          <PageFrame bodyClassName="flex">
+          <PageFrame className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 xl:pl-4" bodyClassName="flex">
           <div className="m-auto p-4 relative flex items-center justify-center w-full">
             <div className="absolute w-72 h-72 bg-[#e5a00d]/10 rounded-full blur-3xl pointer-events-none" />
             <MachinedCard className="max-w-md w-full p-8 text-center space-y-6 border-[#262626] bg-[#121212] relative z-10 shadow-2xl">
@@ -577,7 +595,7 @@ const MainApp: React.FC = () => {
           </PageFrame>
         ) : (
           /* Authenticated Dashboard Views: each view is a PageFrame filling this column. */
-          <div className="max-w-7xl mx-auto w-full flex flex-col flex-1 min-h-0">
+          <div className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 xl:pl-4 flex flex-col flex-1 min-h-0">
             {activeRoute.tab === 'discover' && <RefreshBinding onRefresh={discovery.refresh} />}
             {activeRoute.tab === 'requests' && (
               <RefreshBinding
@@ -591,14 +609,13 @@ const MainApp: React.FC = () => {
             <Suspense fallback={<PageLoader />}>
               {activeRoute.tab === 'discover' && (
                 <DiscoverView
+                  key={auth.user?.id ?? 'anon'}
                   discovery={discovery}
                   route={activeRoute}
                   onNavigate={handleNavigate}
                   onNavigateUp={navigateUp}
                   isAdmin={auth.canUseAdminUi}
-                  onPlayTrack={audioPlayer.play}
-                  currentPreviewTrackId={audioPlayer.currentTrack?.id}
-                  isPreviewPlaying={audioPlayer.isPlaying}
+                  currentUserId={auth.user?.id}
                   onRequest={async (item, options) => {
                     await handleRequestItem(item, options);
                   }}
@@ -617,6 +634,8 @@ const MainApp: React.FC = () => {
                   isAdmin={auth.canUseAdminUi}
                   canManageRequests={auth.canManageRequests}
                   issuesHook={issuesHook}
+                  onToggleTrackMonitored={libraryHook.toggleTrackMonitored}
+                  onNavigate={handleNavigate}
                   issuesOpenCount={issueCounts.open}
                   issuesUnreadCount={issueCounts.unread}
                   issueId={activeRoute.issueId}
@@ -639,9 +658,6 @@ const MainApp: React.FC = () => {
                   libraryHook={libraryHook}
                   issuesHook={issuesHook}
                   isAdmin={auth.canUseAdminUi}
-                  onPlayTrack={audioPlayer.play}
-                  currentPreviewTrackId={audioPlayer.currentTrack?.id}
-                  isPreviewPlaying={audioPlayer.isPlaying}
                   requestedIds={requestStatuses}
                   onDropOptimistic={dropRequestStatuses}
                   users={users}
@@ -686,6 +702,9 @@ const MainApp: React.FC = () => {
                   onSubChange={(sub, o) => handleNavigate({ tab: 'activity', sub }, o)}
                   reviewCount={reviewHealth.count}
                   onReviewChanged={() => void reviewHealth.refresh()}
+                  issuesHook={issuesHook}
+                  onToggleTrackMonitored={libraryHook.toggleTrackMonitored}
+                  onNavigate={handleNavigate}
                 />
               )}
 
@@ -694,6 +713,8 @@ const MainApp: React.FC = () => {
                   sub={activeRoute.sub}
                   onSubChange={(sub, o) => handleNavigate({ tab: 'wanted', sub }, o)}
                   onNavigate={handleNavigate}
+                  issuesHook={issuesHook}
+                  onToggleTrackMonitored={libraryHook.toggleTrackMonitored}
                 />
               )}
 
@@ -721,18 +742,8 @@ const MainApp: React.FC = () => {
           </div>
         )}
       </main>
+      </div>
 
-      {/* Persistent Audio Player Bar */}
-      <AudioPlayerBar
-        currentTrack={audioPlayer.currentTrack}
-        isPlaying={audioPlayer.isPlaying}
-        progress={audioPlayer.progress}
-        duration={audioPlayer.duration}
-        currentTime={audioPlayer.currentTime}
-        onToggle={audioPlayer.toggle}
-        onStop={audioPlayer.stop}
-        onSeek={audioPlayer.seek}
-      />
 
       {/* Plex Sign-In Modal */}
       <ObsidianModal

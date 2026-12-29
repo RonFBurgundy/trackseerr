@@ -259,8 +259,8 @@ class SlskdDriver(AcquisitionDriver):
         own = self.get_own_username()
         return bool(own) and own.lower() == clean
 
-    def server_logged_in(self) -> Optional[bool]:
-        """Checks whether slskd is connected and logged in to the Soulseek network."""
+    def server_state(self) -> Optional[dict[str, Any]]:
+        """Returns the parsed ``GET /api/v0/server`` payload, or None on failure."""
         if not is_safe_service_url(self.host_url):
             return None
         try:
@@ -270,20 +270,48 @@ class SlskdDriver(AcquisitionDriver):
                     logger.warning("slskd server_logged_in check failed: HTTP %d: %s", resp.status_code, resp.text[:120])
                     return None
                 data = resp.json() if resp.text else {}
-                if isinstance(data, dict) and "isLoggedIn" in data:
-                    return bool(data["isLoggedIn"])
+                if isinstance(data, dict):
+                    return data
                 logger.warning("slskd server_logged_in returned unexpected format: %s", data)
                 return None
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("slskd server_logged_in error: %s: %s", type(e).__name__, e)
             return None
 
-    def reconnect(self) -> bool:
-        """Connects slskd to the Soulseek server."""
+    def server_logged_in(self) -> Optional[bool]:
+        """Checks whether slskd is connected and logged in to the Soulseek network."""
+        data = self.server_state()
+        if data is None:
+            return None
+        if "isLoggedIn" not in data:
+            logger.warning("slskd server_logged_in returned unexpected format: %s", data)
+            return None
+        is_connected = data["isConnected"] if "isConnected" in data else True
+        return bool(data["isLoggedIn"]) and bool(is_connected)
+
+    def reconnect(self, force: bool = False) -> bool:
+        """Connects slskd to the Soulseek server (disconnecting first when ``force`` is True)."""
         if not is_safe_service_url(self.host_url):
+            return False
+        if is_read_only():
+            log_blocked("slskd reconnect")
             return False
         try:
             with httpx.Client(timeout=10.0) as client:
+                if force:
+                    del_resp = client.request(
+                        "DELETE",
+                        f"{self.host_url}/api/v0/server",
+                        headers=self._headers(),
+                        json="TrackSeerr reconnect",
+                    )
+                    if not (200 <= del_resp.status_code < 300):
+                        logger.info(
+                            "slskd disconnect before reconnect returned HTTP %d: %s",
+                            del_resp.status_code,
+                            del_resp.text[:120],
+                        )
+                    time.sleep(2.0)
                 resp = client.put(f"{self.host_url}/api/v0/server", headers=self._headers())
                 if 200 <= resp.status_code < 300:
                     return True
@@ -297,9 +325,6 @@ class SlskdDriver(AcquisitionDriver):
                 return False
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("slskd reconnect error: %s: %s", type(e).__name__, e)
-            return False
-        except Exception as e:
-            logger.warning("slskd reconnect unexpected error: %s: %s", type(e).__name__, e)
             return False
 
     def rescan_shares(self) -> bool:

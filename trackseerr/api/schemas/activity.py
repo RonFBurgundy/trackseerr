@@ -19,6 +19,7 @@ class Seeding(ApiModel):
     time_target_minutes: Optional[int] = None
     removes_in_minutes: Optional[int] = None
     action: str
+    shared_with_pack: bool = False
 
 
 class QueueRecord(ApiModel):
@@ -47,6 +48,8 @@ class QueueRecord(ApiModel):
     needs_manual_import: bool
     unmatched_count: int
     seeding: Optional[Seeding] = None
+    pack_title: Optional[str] = None
+    pack_file: Optional[str] = None
     peer: Optional[str] = None
     remote_state: Optional[str] = None
     is_folder: bool = False

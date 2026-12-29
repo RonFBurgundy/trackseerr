@@ -814,10 +814,20 @@ def test_migration_v86_va_naming_settings(tmp_path: Path) -> None:
         assert "remix_credit" in cols
         assert "featured_artists" in cols
         assert "compilation_artist_folder" in cols
+        assert "tag_date_source" in cols
+        assert "id3_version" in cols
+        assert "tag_genre" in cols
+        assert "tag_sort_names" in cols
+        assert "tag_featured_artists" in cols
         s = db.get_media_management_settings()
         assert s["remix_credit"] == "original"
         assert s["featured_artists"] == "in_title"
         assert s["compilation_artist_folder"] == "Various Artists"
+        assert s["tag_date_source"] == "original"
+        assert s["id3_version"] == "2.4"
+        assert s["tag_genre"] == "off"
+        assert s["tag_sort_names"] is False
+        assert s["tag_featured_artists"] == "same_as_files"
         assert s["compilation_track_format"] == "{track:00} - {Track ArtistName} - {Track Title}"
     finally:
         db.close()

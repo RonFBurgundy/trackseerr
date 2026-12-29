@@ -50,6 +50,13 @@ def _reset_prune_throttle(monkeypatch):
     monkeypatch.setattr(task_manager, "_last_prune_monotonic", None)
 
 
+@pytest.fixture(autouse=True)
+def _reset_shutting_down():
+    task_manager._shutting_down.clear()
+    yield
+    task_manager._shutting_down.clear()
+
+
 # ----------------------------------------------------------------------------- migration
 
 
@@ -276,6 +283,7 @@ def test_pausable_tasks_are_interval_tasks():
         "indexer_rss_sync",
         "artist_metadata_refresh",
         "art_thumbnail_backfill",
+        "unowned_art_cleanup",
         "mix_generation",
         "seed_cleanup",
         "pack_index",
@@ -728,7 +736,12 @@ def test_process_stats_returns_nulls_without_proc(monkeypatch):
 def test_process_stats_cpu_is_a_delta_since_previous_sample(monkeypatch):
     clock = iter([100.0, 102.0])
     cpu = iter([10.0, 11.0])
-    monkeypatch.setattr(process_stats.time, "monotonic", lambda: next(clock))
+    real_monotonic = time.monotonic
+    owner = threading.get_ident()
+    # Patches the global time.monotonic: leaked background threads must see the real clock.
+    monkeypatch.setattr(
+        process_stats.time, "monotonic", lambda: next(clock) if threading.get_ident() == owner else real_monotonic()
+    )
     monkeypatch.setattr(process_stats, "_cpu_seconds", lambda: next(cpu))
     monkeypatch.setattr(process_stats, "_last_sample", (96.0, 9.0))
     assert process_stats.sample()["cpu_percent"] == 25.0  # 1 cpu-second over 4 wall-seconds
@@ -1069,7 +1082,7 @@ def test_event_backfill_runs_once_with_event_trigger_and_is_debounced(db, real_b
     assert bf.call_count == 1
     rows = db.list_task_runs("art_thumbnail_backfill", _iso(timedelta(days=-1)))
     assert len(rows) == 1 and rows[0]["trigger"] == "event" and rows[0]["status"] == "success"
-    assert rows[0]["message"] == "scanned 5, generated 2, versioned 1"
+    assert rows[0]["message"] == "scanned 5, generated 2, versioned 1, removed 0 unused thumbnails"
 
 
 @pytest.mark.real_art_pipeline
@@ -1535,5 +1548,186 @@ def test_activity_shows_playlist_sync_progress(app_and_client, seeded_users, sec
         "total": 3,
         "message": "Syncing 'Road Trip' to Plex",
     }
+
+
+def test_interrupted_run_does_not_delay_schedule(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
+    db.finish_task_run(run_id, "success", two_days_ago)
+
+    db.start_task_run("unowned_art_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
+    db.fail_interrupted_task_runs(now.isoformat())
+
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400)
+    assert 5 * 86400 - 60 <= due <= 5 * 86400 + 60
+
+
+def test_only_interrupted_run_means_due_now(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    db.start_task_run("unowned_art_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
+    db.fail_interrupted_task_runs(now.isoformat())
+
+    assert task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400) == 0.0
+
+
+def test_real_failure_still_counts(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    one_hour_ago = (now - timedelta(hours=1)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", one_hour_ago)
+    db.finish_task_run(run_id, "failed", one_hour_ago, message="disk full")
+
+    interval = 7 * 86400
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", interval)
+    expected = interval - 3600
+    assert expected - 60 <= due <= expected + 60
+
+
+def test_cancelled_shutdown_run_does_not_delay_schedule(db):
+    from datetime import datetime, timedelta, timezone
+    from trackseerr.settings_store import INTERRUPTED_RUN_MESSAGE
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
+    db.finish_task_run(run_id, "success", two_days_ago)
+
+    five_min_ago = (now - timedelta(minutes=5)).isoformat()
+    cancel_id = db.start_task_run("unowned_art_cleanup", "scheduled", five_min_ago)
+    db.finish_task_run(cancel_id, "cancelled", now.isoformat(), message=INTERRUPTED_RUN_MESSAGE)
+
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400)
+    assert 5 * 86400 - 60 <= due <= 5 * 86400 + 60
+
+
+def test_user_cancel_still_counts(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    one_hour_ago = (now - timedelta(hours=1)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", one_hour_ago)
+    db.finish_task_run(run_id, "cancelled", one_hour_ago, message="interrupted; will resume")
+
+    interval = 7 * 86400
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", interval)
+    expected = interval - 3600
+    assert expected - 60 <= due <= expected + 60
+
+
+def test_tasks_next_run_matches_scheduler(app_and_client, test_db, test_config, seeded_users):
+    from datetime import datetime, timedelta, timezone
+    from trackseerr.settings_store import INTERRUPTED_RUN_MESSAGE
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = test_db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
+    test_db.finish_task_run(run_id, "success", two_days_ago)
+
+    five_min_ago = (now - timedelta(minutes=5)).isoformat()
+    cancel_id = test_db.start_task_run("unowned_art_cleanup", "scheduled", five_min_ago)
+    test_db.finish_task_run(cancel_id, "cancelled", now.isoformat(), message=INTERRUPTED_RUN_MESSAGE)
+
+    tasks = client.get("/api/system/tasks", headers=h).json()
+    cleanup_task = next(t for t in tasks if t["id"] == "unowned_art_cleanup")
+    assert cleanup_task["last_run_status"] == "cancelled"
+    next_run = datetime.fromisoformat(cleanup_task["next_run_at"])
+    delta_seconds = (next_run - now).total_seconds()
+    assert 5 * 86400 - 120 <= delta_seconds <= 5 * 86400 + 120
+
+
+def test_manual_run_does_not_steal_running_handle(app_and_client, test_db, test_config, seeded_users):
+    import time
+    from unittest.mock import patch
+    from trackseerr import art_pipeline
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+    original_handle = task_manager.RunHandle()
+    original_handle.set_progress(3, 10)
+    original_handle.message = "original running"
+    task_manager.register_manual_run("art_thumbnail_backfill", original_handle)
+    try:
+        with patch.object(art_pipeline, "run_backfill_task", return_value=None) as mock_run:
+            r = client.post("/api/system/tasks/art_thumbnail_backfill/run", headers=h)
+            assert r.status_code == 200
+            for _ in range(100):
+                if mock_run.called:
+                    break
+                time.sleep(0.02)
+            assert mock_run.called
+            # Give the thread's finally block a moment to finish
+            time.sleep(0.05)
+
+        prog = task_manager.manual_run_progress("art_thumbnail_backfill")
+        assert prog == (3, 10, None)
+        assert task_manager.is_cancellable("art_thumbnail_backfill") is True
+    finally:
+        task_manager.unregister_manual_run("art_thumbnail_backfill", original_handle)
+
+
+def test_begin_shutdown_flag():
+    assert task_manager.is_shutting_down() is False
+    task_manager.begin_shutdown()
+    assert task_manager.is_shutting_down() is True
+
+
+def test_manual_art_run_409_when_lock_held(app_and_client, test_db, test_config, seeded_users):
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+    assert art_pipeline.ART_MAINTENANCE_LOCK.acquire(blocking=False)
+    try:
+        for task_id in ("art_thumbnail_backfill", "unowned_art_cleanup"):
+            r = client.post(f"/api/system/tasks/{task_id}/run", headers=h)
+            assert r.status_code == 409
+            assert "running" in r.json()["detail"].lower()
+    finally:
+        art_pipeline.ART_MAINTENANCE_LOCK.release()
+
+
+def test_cleanup_run_409_in_lidarr_mode(app_and_client, test_db, test_config, seeded_users, monkeypatch):
+    from trackseerr.api.routes.system import tasks as tasks_route
+    from trackseerr.library_manager import MODE_LIDARR
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    monkeypatch.setattr(tasks_route, "get_library_mode", lambda _db: MODE_LIDARR)
+
+    r = client.post("/api/system/tasks/unowned_art_cleanup/run", headers=h)
+    assert r.status_code == 409
+    assert "lidarr" in r.json()["detail"].lower()
+
+
+def test_paused_run_does_not_delay_schedule(db):
+    from trackseerr.settings_store import PAUSED_RUN_MESSAGE
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
+    db.finish_task_run(run_id, "success", two_days_ago)
+
+    five_min_ago = (now - timedelta(minutes=5)).isoformat()
+    pause_id = db.start_task_run("unowned_art_cleanup", "scheduled", five_min_ago)
+    db.finish_task_run(pause_id, "cancelled", now.isoformat(), message=PAUSED_RUN_MESSAGE)
+
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400)
+    assert 5 * 86400 - 60 <= due <= 5 * 86400 + 60
+
+
 
 

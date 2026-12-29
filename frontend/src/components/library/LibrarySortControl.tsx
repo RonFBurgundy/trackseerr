@@ -17,7 +17,7 @@ export const LibrarySortControl: React.FC<LibrarySortControlProps> = ({ options,
   const id = useId();
   const DirIcon = sortDir === 'asc' ? ArrowUp : ArrowDown;
   return (
-    <div className="flex shrink-0 items-stretch gap-1" role="group" aria-label="Sort">
+    <div className="hidden md:flex shrink-0 items-stretch gap-1" role="group" aria-label="Sort">
       <select
         id={`${id}-sort`}
         name="library-sort"

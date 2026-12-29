@@ -1,5 +1,6 @@
 import type { AlbumItem, ArtistItem, ServerLink, StoreLinkItem, TrackItem } from '@/types/models';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
+import type { LibrarySortAction } from '../LibraryToolbarPortal';
 
 /** What a tool acts on. */
 export type ToolEntity = 'album' | 'artist' | 'track' | 'library';
@@ -32,7 +33,7 @@ export interface ToolboxHostBase extends ToolEnv {
 export interface AlbumToolboxHost extends ToolboxHostBase {
   /** `updated` is the fresh album when the server returned one. */
   onChanged: (updated?: AlbumItem) => void;
-  /** Opens the album window (Where to buy). */
+  /** Opens the album window (Listen & buy). */
   onOpenAlbum?: (album: AlbumItem) => void;
   /** Opens Manual Import for the album. */
   onImport?: (album: AlbumItem) => void;
@@ -114,6 +115,8 @@ export interface LibraryToolboxHost extends ToolboxHostBase {
   onToggleOwnedOnly: () => void;
   /** Present when the open tab can select items. */
   selectAction?: { active: boolean; toggle: () => void };
+  /** Present on phones when the open tab supports sorting. */
+  sortAction?: LibrarySortAction;
   /** Opens Manual Import for a folder. */
   onImport: () => void;
   /** Opens Batch Rename for the whole library. */
@@ -143,4 +146,7 @@ export type ToolboxDialogKind =
   | 'exclude'
   | 'remove-exclusion'
   | 'report'
-  | 'view-report';
+  | 'view-report'
+  | 'rename-file'
+  | 'retag-file'
+  | 'delete-file';

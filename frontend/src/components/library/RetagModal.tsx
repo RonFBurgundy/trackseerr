@@ -11,6 +11,9 @@ export interface RetagScope {
   artistName?: string;
   albumId?: string;
   albumTitle?: string;
+  /** One song's file only. */
+  trackId?: string;
+  trackTitle?: string;
 }
 
 export interface RetagModalProps {
@@ -21,6 +24,7 @@ export interface RetagModalProps {
 
 function modalSubtitle(scope: RetagScope | null): string {
   if (!scope) return 'Preview proposed tag changes';
+  if (scope.trackTitle) return `Song: ${scope.trackTitle}`;
   if (scope.albumTitle) return `Album: ${scope.albumTitle}`;
   if (scope.artistName) return `Artist: ${scope.artistName}`;
   return 'Entire library';
@@ -28,6 +32,7 @@ function modalSubtitle(scope: RetagScope | null): string {
 
 function modalTitle(scope: RetagScope | null): string {
   if (!scope) return 'Retag Files';
+  if (scope.trackId) return 'Retag Song File';
   if (scope.albumTitle) return 'Retag Album Files';
   if (scope.artistName) return 'Retag Artist Files';
   return 'Retag Files';
@@ -149,7 +154,7 @@ RetagRow.displayName = 'RetagRow';
 export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagged }) => {
   const embedArtId = useId();
   const isOpen = scope !== null;
-  const isLibraryWide = isOpen && !scope.artistId && !scope.albumId;
+  const isLibraryWide = isOpen && !scope.artistId && !scope.albumId && !scope.trackId;
 
   const [libraryRetagStarting, setLibraryRetagStarting] = useState<boolean>(false);
   const [libraryRetagStarted, setLibraryRetagStarted] = useState<boolean>(false);
@@ -174,6 +179,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
   } = useRetagPreview({
     artistId: scope?.artistId,
     albumId: scope?.albumId,
+    trackId: scope?.trackId,
     enabled: isOpen,
   });
 

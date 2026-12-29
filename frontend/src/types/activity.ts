@@ -73,4 +73,7 @@ export interface IndexQuery {
   filters?: Readonly<Record<string, string | readonly string[]>>;
 }
 
+/** Query params for a `/lite` list endpoint (same as `ListQuery` without paging). */
+export type LiteQuery = Omit<ListQuery, 'page' | 'pageSize'>;
+
 export type IndexFetcher = (q: IndexQuery, signal?: AbortSignal) => Promise<GroupIndexResponse>;

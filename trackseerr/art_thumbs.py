@@ -1,4 +1,4 @@
-"""Cached JPEG thumbnails (250/500px) for native library artwork.
+"""Cached JPEG thumbnails (64/250/500px) for native library artwork.
 
 A derivative is generated once from the local original, written atomically into the mediacover cache, and keyed by
 the original's path, mtime and size, so a replaced original produces a new key (and a new strong ETag) while an
@@ -12,16 +12,19 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import re
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import threading
+import time
 from typing import Callable, Optional
 
 from PIL import Image, ImageOps
 
 logger = logging.getLogger(__name__)
 
-THUMB_SIZES = (250, 500)
+THUMB_SIZES = (64, 250, 500)
+_THUMB_NAME = re.compile(r"^([0-9a-f]{20}-[0-9a-f]+-[0-9a-f]+)-(\d+)\.jpg$")
 _JPEG_QUALITY = 85
 # Resizing is CPU bound; a fast scroll must not fan out into dozens of simultaneous decodes.
 _RESIZE_SLOTS = threading.BoundedSemaphore(4)
@@ -34,13 +37,21 @@ def normalize_size(size: Optional[int]) -> Optional[int]:
 
 def thumb_key(src: Path, size: int) -> Optional[tuple[str, str]]:
     """Returns ``(file_stem, etag)`` for the derivative of ``src``, or None if ``src`` cannot be stat'ed."""
+    source_key = thumb_source_key(src)
+    if source_key is None:
+        return None
+    stem = f"{source_key}-{size}"
+    return stem, f'"{stem}"'
+
+
+def thumb_source_key(src: Path) -> Optional[str]:
+    """Returns the stem prefix ``<path_hash>-<mtime_ns>-<size>`` for ``src``, from one ``stat``; None if unreadable."""
     try:
         st = src.stat()
     except OSError:
         return None
     path_hash = hashlib.sha1(str(src).encode("utf-8", "surrogateescape")).hexdigest()[:20]
-    stem = f"{path_hash}-{st.st_mtime_ns:x}-{st.st_size:x}-{size}"
-    return stem, f'"{stem}"'
+    return f"{path_hash}-{st.st_mtime_ns:x}-{st.st_size:x}"
 
 
 def original_etag(src: Path) -> Optional[str]:
@@ -77,8 +88,8 @@ def _resize(src: Path, dest: Path, size: int) -> None:
             raise
 
 
-def ensure_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path, str]]:
-    """Returns ``(derivative_path, etag)``, generating the derivative on first use; None means serve the original."""
+def existing_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path, str]]:
+    """Returns ``(derivative_path, etag)`` if a non-empty cached derivative exists on disk (stat only), else None."""
     key = thumb_key(src, size)
     if key is None:
         return None
@@ -89,21 +100,42 @@ def ensure_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path, 
             return dest, etag
     except OSError:
         pass
+    return None
+
+
+def ensure_thumb(
+    src: Path,
+    size: int,
+    cache_dir: Path,
+    prune: bool = False,
+    from_path: Optional[Path] = None,
+) -> Optional[tuple[Path, str]]:
+    """Returns ``(derivative_path, etag)``, generating the derivative on first use; None means serve the original."""
+    existing = existing_thumb(src, size, cache_dir)
+    if existing is not None:
+        return existing
+    key = thumb_key(src, size)
+    if key is None:
+        return None
+    stem, etag = key
+    dest = cache_dir / f"{stem}.jpg"
+    decode_src = from_path if from_path is not None else src
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         with _RESIZE_SLOTS:
-            _resize(src, dest, size)
+            _resize(decode_src, dest, size)
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         logger.warning("Thumbnail generation failed for %s (%dpx): %s", src, size, exc)
         return None
-    # Drop derivatives of earlier versions of this original (same path hash and size, different mtime/size).
-    prefix, suffix = stem.split("-", 1)[0] + "-", f"-{size}.jpg"
-    try:
-        for old in cache_dir.glob(f"{prefix}*{suffix}"):
-            if old != dest:
-                old.unlink(missing_ok=True)
-    except OSError as exc:
-        logger.debug("Could not prune stale thumbnails for %s: %s", src, exc)
+    if prune:
+        # Drop derivatives of earlier versions of this original (same path hash and size, different mtime/size).
+        prefix, suffix = stem.split("-", 1)[0] + "-", f"-{size}.jpg"
+        try:
+            for old in cache_dir.glob(f"{prefix}*{suffix}"):
+                if old != dest:
+                    old.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug("Could not prune stale thumbnails for %s: %s", src, exc)
     return dest, etag
 
 
@@ -125,31 +157,68 @@ def art_version(src: Path) -> Optional[str]:
 def pregenerate(src: Path, cache_dir: Path, stop: Optional[threading.Event] = None) -> int:
     """Generates every missing derivative of ``src`` now (idempotent: existing ones are untouched).
 
-    Returns how many sizes are present afterwards. Resizes go through the shared ``_RESIZE_SLOTS`` semaphore. A set
-    ``stop`` event ends the work between sizes (shutdown).
+    Walks sizes largest-first so smaller derivatives can downscale from the largest existing derivative instead of
+    re-reading ``src``. Returns how many sizes are present afterwards. Resizes go through the shared
+    ``_RESIZE_SLOTS`` semaphore. A set ``stop`` event ends the work between sizes (shutdown).
     """
     done = 0
-    for size in THUMB_SIZES:
+    larger_path: Optional[Path] = None
+    for size in sorted(THUMB_SIZES, reverse=True):
         if stop is not None and stop.is_set():
             break
-        if ensure_thumb(src, size, cache_dir) is not None:
+        result = ensure_thumb(src, size, cache_dir, from_path=larger_path)
+        if result is None and larger_path is not None:
+            larger_path = None
+            result = ensure_thumb(src, size, cache_dir, from_path=None)
+        if result is not None:
             done += 1
+            if larger_path is None:
+                larger_path = result[0]
     return done
 
 
 def has_all_thumbs(src: Path, cache_dir: Path) -> bool:
     """True when every derivative of ``src`` already exists (stat only, no decode)."""
-    for size in THUMB_SIZES:
-        key = thumb_key(src, size)
-        if key is None:
-            return False
-        try:
-            dest = cache_dir / f"{key[0]}.jpg"
-            if not (dest.is_file() and dest.stat().st_size > 0):
-                return False
-        except OSError:
-            return False
-    return True
+    return all(existing_thumb(src, size, cache_dir) is not None for size in THUMB_SIZES)
+
+
+def prune_orphans(
+    cache_dir: Path,
+    keep: set[str],
+    min_age_seconds: float,
+    now: Optional[float] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
+) -> tuple[int, int]:
+    """Removes thumbnail files in ``cache_dir`` whose source key is not in ``keep`` and whose mtime is older than
+    ``min_age_seconds``. Returns ``(files_removed, bytes_freed)``.
+    """
+    if not cache_dir.is_dir():
+        return 0, 0
+    cutoff = (time.time() if now is None else now) - min_age_seconds
+    files_removed = 0
+    bytes_freed = 0
+    try:
+        with os.scandir(cache_dir) as entries:
+            for idx, entry in enumerate(entries):
+                if should_stop is not None and idx % 256 == 0 and should_stop():
+                    return files_removed, bytes_freed
+                match = _THUMB_NAME.match(entry.name)
+                if match is None or match.group(1) in keep:
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                    if st.st_mtime > cutoff:
+                        continue
+                    Path(entry.path).unlink(missing_ok=True)
+                    files_removed += 1
+                    bytes_freed += st.st_size
+                except OSError as exc:
+                    logger.warning("Failed to prune orphan thumbnail %s: %s", entry.path, exc)
+    except OSError as exc:
+        logger.warning("Failed to scan thumbnail cache %s: %s", cache_dir, exc)
+    return files_removed, bytes_freed
 
 
 # Background pre-generation: two workers and a bounded backlog; anything dropped is generated lazily on first request

@@ -6,6 +6,7 @@ BASELINE_VERSION (v71 in storage_common) is the baseline version; SCHEMA_VERSION
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 import secrets
@@ -122,6 +123,19 @@ class MigrationsMixin:
                 (131, self._migration_v131),
                 (132, self._migration_v132),
                 (133, self._migration_v133),
+                (134, self._migration_v134),
+                (135, self._migration_v135),
+                (136, self._migration_v136),
+                (137, self._migration_v137),
+                (138, self._migration_v138),
+                (139, self._migration_v139),
+                (140, self._migration_v140),
+                (141, self._migration_v141),
+                (142, self._migration_v142),
+                (143, self._migration_v143),
+                (144, self._migration_v144),
+                (145, self._migration_v145),
+                (146, self._migration_v146),
             ]
 
             applied = 0
@@ -980,6 +994,180 @@ class MigrationsMixin:
             "updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
             "PRIMARY KEY (user_id, server_id, clean_name))"
         )
+
+    def _migration_v134(self, cur: sqlite3.Cursor) -> None:
+        """v134: tag-writing options (date source, ID3 version, genre, sort names, featured artists in tags)."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        cols = {row[1] for row in cur.fetchall()}
+        additions = (
+            ("tag_date_source", "TEXT NOT NULL DEFAULT 'original'"),
+            ("id3_version", "TEXT NOT NULL DEFAULT '2.4'"),
+            ("tag_genre", "TEXT NOT NULL DEFAULT 'off'"),
+            ("tag_sort_names", "INTEGER NOT NULL DEFAULT 0"),
+            ("tag_featured_artists", "TEXT NOT NULL DEFAULT 'same_as_files'"),
+        )
+        for col_name, col_def in additions:
+            if col_name not in cols:
+                cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
+
+    def _migration_v141(self, cur: sqlite3.Cursor) -> None:
+        """v141: Deezer and iTunes fallback switches in the Metadata Sources settings (both on); safe to run twice."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        cols = {r[1] for r in cur.fetchall()}
+        for col in ("deezer_fallback_enabled", "itunes_fallback_enabled"):
+            if col not in cols:
+                cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col} INTEGER NOT NULL DEFAULT 1")
+
+    def _migration_v143(self, cur: sqlite3.Cursor) -> None:
+        """v143: stored artist fame score (0-100, NULL = unknown) with an index for sorting; safe to run twice."""
+        cur.execute("PRAGMA table_info(library_artists)")
+        if "fame" not in {r[1] for r in cur.fetchall()}:
+            cur.execute("ALTER TABLE library_artists ADD COLUMN fame INTEGER")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_artists_fame ON library_artists(fame)")
+        self._convert_smart_collection_popularity(cur)
+
+    def _migration_v144(self, cur: sqlite3.Cursor) -> None:
+        """v144: Add general_settings.display_timezone (IANA time zone override for UI timestamps)."""
+        cur.execute("PRAGMA table_info(general_settings)")
+        if "display_timezone" not in {row[1] for row in cur.fetchall()}:
+            cur.execute("ALTER TABLE general_settings ADD COLUMN display_timezone TEXT NOT NULL DEFAULT ''")
+
+    def _migration_v145(self, cur: sqlite3.Cursor) -> None:
+        """v145: library_albums/library_artists.art_last_served_at (ISO UTC, NULL = never recorded) for the unowned-art cache cleanup."""
+        for table in ("library_albums", "library_artists"):
+            cur.execute(f"PRAGMA table_info({table})")
+            if "art_last_served_at" not in {row[1] for row in cur.fetchall()}:
+                cur.execute(f"ALTER TABLE {table} ADD COLUMN art_last_served_at TEXT")
+
+    def _migration_v146(self, cur: sqlite3.Cursor) -> None:
+        """v146: Partial/composite indexes for unowned-art cleanup and precache queries."""
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_tracks_owned_album ON library_tracks(album_id) WHERE has_file = 1")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_albums_monitored_id ON library_albums(monitored, id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_artists_monitored_id ON library_artists(monitored, id)")
+
+    # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
+    _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {
+        (None, 10000): (None, 30),
+        (10000, None): (40, None),
+        (100000, None): (60, None),
+        (1000000, None): (80, None),
+    }
+
+    def _convert_smart_collection_popularity(self, cur: sqlite3.Cursor) -> None:
+        """Rewrites saved smart collections' popularity bounds from Deezer fans to fame; other bounds are cleared."""
+        from trackseerr.playlist_policy import SMART_KIND
+
+        rows = cur.execute("SELECT id, source_ref FROM playlists WHERE source_kind = ?", (SMART_KIND,)).fetchall()
+        for pid, raw in rows:
+            try:
+                rules = json.loads(raw or "")
+            except (TypeError, ValueError):
+                logger.warning("Smart collection %s has unreadable rules; popularity bounds left alone", pid)
+                continue
+            flt = rules.get("filter") if isinstance(rules, dict) else None
+            if not isinstance(flt, dict):
+                continue
+            pmin, pmax = flt.get("popularity_min"), flt.get("popularity_max")
+            if (pmin is None or 0 <= pmin <= 100) and (pmax is None or 0 <= pmax <= 100):
+                continue
+            flt["popularity_min"], flt["popularity_max"] = self._POPULARITY_PRESETS.get((pmin, pmax), (None, None))
+            cur.execute("UPDATE playlists SET source_ref = ? WHERE id = ?", (json.dumps(rules), pid))
+
+    def _migration_v142(self, cur: sqlite3.Cursor) -> None:
+        """v142: rebuild track sort indexes with album/disc/track tiebreakers and add duration index; safe to run twice."""
+        cur.execute("DROP INDEX IF EXISTS idx_lib_tracks_hf_artist")
+        cur.execute("DROP INDEX IF EXISTS idx_lib_tracks_hf_album")
+        cur.execute("DROP INDEX IF EXISTS idx_lib_tracks_hf_date")
+        library_track_index.create_track_indexes(cur)
+
+    def _migration_v140(self, cur: sqlite3.Cursor) -> None:
+        """v140: per-user Discover event log for every artist row (shown/opened/requested/more/hidden); safe to run twice."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_discover_events (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                row_key TEXT NOT NULL,
+                artist_key TEXT NOT NULL,
+                event TEXT NOT NULL CHECK (event IN ('shown','opened','requested','more','hidden')),
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_user_discover_events_user_artist ON user_discover_events(user_id, artist_key)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_user_discover_events_created ON user_discover_events(created_at)")
+
+    def _migration_v139(self, cur: sqlite3.Cursor) -> None:
+        """v139: index on user_gem_events(created_at) for retention pruning; safe to run twice."""
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_user_gem_events_created ON user_gem_events(created_at)")
+
+    def _migration_v138(self, cur: sqlite3.Cursor) -> None:
+        """v138: Hidden gems event log (shown/opened/requested/more/hidden/played per user and artist); safe to run twice."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_gem_events (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                artist_key TEXT NOT NULL,
+                event TEXT NOT NULL CHECK (event IN ('shown','opened','requested','more','hidden','played')),
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_user_gem_events_user_artist ON user_gem_events(user_id, artist_key)")
+
+    def _migration_v137(self, cur: sqlite3.Cursor) -> None:
+        """v137: tailored mixes can focus on chosen genres (included_genres_json); safe to run twice."""
+        cols = {row[1] for row in cur.execute("PRAGMA table_info(tailored_mix_configs)").fetchall()}
+        if "included_genres_json" not in cols:
+            cur.execute("ALTER TABLE tailored_mix_configs ADD COLUMN included_genres_json TEXT NOT NULL DEFAULT '[]'")
+
+    def _migration_v136(self, cur: sqlite3.Cursor) -> None:
+        """v136: per-user discovery feedback (liked/hidden genres, more-like/not-for-me artists); safe to run twice."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_discovery_feedback (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK (kind IN ('like_genre','hide_genre','more_artist','hide_artist')),
+                target_key TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                PRIMARY KEY (user_id, kind, target_key)
+            )
+            """
+        )
+
+    def _migration_v135(self, cur: sqlite3.Cursor) -> None:
+        """v135: findings accept kind 'edition_mismatch' (table rebuild) and Self-Heal retag setting (safe to run twice)."""
+        cur.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='library_health_findings'")
+        row = cur.fetchone()
+        if row and row[0] and "'edition_mismatch'" not in row[0]:
+            cur.execute("""
+                CREATE TABLE library_health_findings_v135 (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL CHECK (kind IN ('server_unindexed', 'server_stale', 'weak_match', 'orphan_torrent', 'cleanup_failed', 'long_name', 'edition_mismatch')),
+                    server_kind TEXT,
+                    cause TEXT NOT NULL,
+                    group_key TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    detail_json TEXT,
+                    first_seen TEXT NOT NULL,
+                    last_seen TEXT NOT NULL,
+                    dismissed INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (kind, path)
+                )
+            """)
+            cur.execute("""
+                INSERT INTO library_health_findings_v135 (
+                    id, kind, server_kind, cause, group_key, path, detail_json, first_seen, last_seen, dismissed
+                )
+                SELECT id, kind, server_kind, cause, group_key, path, detail_json, first_seen, last_seen, dismissed
+                FROM library_health_findings
+            """)
+            cur.execute("DROP TABLE library_health_findings")
+            cur.execute("ALTER TABLE library_health_findings_v135 RENAME TO library_health_findings")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_health_findings_group ON library_health_findings(group_key)")
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        if "self_heal_retag" not in {r[1] for r in cur.fetchall()}:
+            cur.execute("ALTER TABLE media_management_settings ADD COLUMN self_heal_retag INTEGER NOT NULL DEFAULT 1")
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

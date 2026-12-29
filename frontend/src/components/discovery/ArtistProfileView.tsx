@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Disc, Library, Loader2, Plus, User } from 'lucide-react';
-import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader } from '@/components/ui';
+import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader, MonitorLed } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
 import { useArtistShows } from '@/hooks/useConcerts';
@@ -15,7 +15,6 @@ import type {
   ArtistProfileAlbum,
   ArtistProfileLibraryOnly,
   ArtistProfileTrack,
-  AudioPreviewTrack,
   DiscoveryItem,
   DiscoveryStatus,
 } from '@/types/models';
@@ -44,14 +43,13 @@ export interface ArtistProfileViewProps {
   onOpenAlbum: (item: DiscoveryItem) => void;
   /** Opens the track detail modal for a top track. */
   onOpenTrack: (item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   onRequest: (item: DiscoveryItem) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   refreshNonce?: number;
   onDropOptimistic?: (ids: readonly string[]) => void;
+  /** Called when the server's canonical artist id differs from the one that opened the page (so the URL can follow). */
+  onCanonicalId?: (canonicalId: string) => void;
 }
 
 type GroupKey = 'albums' | 'singles_eps' | 'compilations';
@@ -138,7 +136,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
       <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 p-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4 sm:p-4">
         <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-[4px] border-2 border-[#e5a00d]/70 bg-[#1a1a1a] shadow-xl sm:h-36 sm:w-36">
           {artist.image_url ? (
-            <img src={artist.image_url} alt={artist.name} width={144} height={144} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+            <img src={artist.image_url} alt={artist.name} title={artist.image_url.includes('commons.wikimedia.org') ? 'Photo: Wikimedia Commons' : undefined} width={144} height={144} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <User className="h-10 w-10 text-neutral-600" />
           )}
@@ -151,9 +149,14 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {showLibrary && library && (
-              <span className="inline-flex h-[22px] items-center rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-tiny font-bold text-emerald-300">
-                In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
-                {library.monitored ? ' · monitored' : ''}
+              <span
+                title={`In Library · ${library.album_count} ${library.album_count === 1 ? 'album' : 'albums'}${library.monitored ? ' · monitored' : ''}`}
+                className="inline-flex h-[22px] min-w-0 max-w-full items-center whitespace-nowrap rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-tiny font-bold text-emerald-300"
+              >
+                <span className="truncate">
+                  In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
+                </span>
+                {library.monitored && <MonitorLed state="monitored" className="ml-1.5" />}
               </span>
             )}
           </div>
@@ -197,14 +200,12 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   onToast,
   onOpenAlbum,
   onOpenTrack,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   onRequest,
   onRequestDiscography,
   requestedIds,
   refreshNonce,
   onDropOptimistic,
+  onCanonicalId,
 }) => {
   const target = useMemo(() => ({ discoveryId }), [discoveryId]);
   const { profile, isLoading, error, notFound, refetch } = useArtistProfile(target);
@@ -231,6 +232,11 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
         .filter((id): id is string => typeof id === 'string' && id.length > 0),
     ]);
   }, [profile, onDropOptimistic]);
+
+  const canonicalId = profile?.artist.discovery_id ?? null;
+  useEffect(() => {
+    if (onCanonicalId && canonicalId && canonicalId !== discoveryId) onCanonicalId(canonicalId);
+  }, [canonicalId, discoveryId, onCanonicalId]);
 
   const artistName = profile?.artist.name ?? '';
   const showsTarget = useMemo(() => (artistName ? { name: artistName } : null), [artistName]);
@@ -284,13 +290,6 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
     [requestItem]
   );
 
-  const handlePlay = useCallback(
-    (track: ArtistProfileTrack): void => {
-      if (!track.preview_url) return;
-      onPlayTrack({ id: track.id, title: track.title, artist: artistName, cover_url: artistImage, preview_url: track.preview_url });
-    },
-    [onPlayTrack, artistName, artistImage]
-  );
 
   const handleOpenTrack = useCallback(
     (track: ArtistProfileTrack): void => {
@@ -373,14 +372,12 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
             <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
               {topTracks.map((track, idx) => (
                 <ProfileTrackRow
-                  key={track.id}
+                  key={track.id || `top-${idx}`}
                   index={idx}
                   track={track}
                   status={effectiveStatus(track.status, track.id, requestedIds, track.request_id, track.request_status)}
                   busy={busyIds.has(track.id)}
                   isAdmin={isAdmin}
-                  isPlaying={isPreviewPlaying && currentPreviewTrackId === track.id}
-                  onPlay={handlePlay}
                   onRequest={handleRequestTrack}
                   onOpen={handleOpenTrack}
                 />

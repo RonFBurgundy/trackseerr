@@ -155,6 +155,7 @@ def test_settings_roundtrip(app_and_client, seeded_users, secret_key, test_db):
     body = resp_get.json()
     assert body["indexer_fail_minutes"] == 15
     assert body["client_fail_minutes"] == 5
+    assert body["soulseek_fail_minutes"] == 60
     assert body["media_server_fail_minutes"] == 10
     assert body["disk_free_min_gb"] == 20
     assert body["download_stall_minutes"] == 60
@@ -164,6 +165,7 @@ def test_settings_roundtrip(app_and_client, seeded_users, secret_key, test_db):
     payload = {
         "indexer_fail_minutes": 30,
         "client_fail_minutes": 10,
+        "soulseek_fail_minutes": 90,
         "media_server_fail_minutes": 20,
         "disk_free_min_gb": 50,
         "download_stall_minutes": 120,

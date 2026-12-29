@@ -9,13 +9,18 @@ an ``art_version`` token (file mtime + size) is stored on the artist/album row. 
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
+import sqlite3
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from trackseerr import art_thumbs
+if TYPE_CHECKING:
+    from trackseerr.task_manager import RunHandle
+
+from trackseerr import art_thumbs, library_manager, read_only, settings_store
 from trackseerr.library import find_folder_art
 from trackseerr.mediacover import mediacover_service
 from trackseerr.storage import Database
@@ -173,6 +178,34 @@ def cache_remote_art(db: Database, kind: str, row: dict[str, Any], settings: Opt
     return path
 
 
+_SERVED_STALE_AFTER = timedelta(days=1)
+
+
+def _is_serve_stale(last_served: Any, now: datetime) -> bool:
+    if not last_served:
+        return True
+    try:
+        parsed = datetime.fromisoformat(str(last_served))
+    except ValueError:
+        return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return (now - parsed) >= _SERVED_STALE_AFTER
+
+
+def _note_served(db: Database, kind: str, row: dict[str, Any]) -> None:
+    """Record art_last_served_at at most once per day; never let bookkeeping errors break serving."""
+    if read_only.is_read_only():
+        return
+    now = datetime.now(timezone.utc)
+    if not _is_serve_stale(row.get("art_last_served_at"), now):
+        return
+    try:
+        db.mark_library_art_served(kind, str(row["id"]), now.isoformat())
+    except sqlite3.Error as exc:
+        logger.warning("Could not record art serve for %s %s: %s", kind, row["id"], exc)
+
+
 def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[dict[str, Any]]) -> Optional[Path]:
     """What the artwork route serves for ``row`` (see ``resolve_served_art``), kicking off a remote download when the
     file that would be preferred is not cached yet, and keeping the stored version in step with the served file."""
@@ -180,22 +213,28 @@ def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[d
     served = resolve_served_art(kind, row, settings, db)
     cache_missing = art_thumbs.art_version(cached_art_path(kind, str(row["id"]))) is None
     prefers_cache = kind == "album" and not bool(settings.get("prefer_local_artwork", True))
+    triggered_cache = False
     if cache_missing and _is_remote(_row_url(kind, row)) and (served is None or prefers_cache):
         cache_remote_art(db, kind, row, settings)
+        triggered_cache = True
         served = resolve_served_art(kind, row, settings, db)
     if served is not None:
         register_served_art(db, kind, row, settings)
-    elif kind in ("album", "artist"):
-        url = _row_url(kind, row)
-        if not _is_remote(url) or mediacover_service.is_known_bad(url):
-            from trackseerr.art_fallback import request_album_cover_fallback, request_artist_image_fallback
+        _note_served(db, kind, row)
+    else:
+        if triggered_cache:
+            _note_served(db, kind, row)
+        if kind in ("album", "artist"):
+            url = _row_url(kind, row)
+            if not _is_remote(url) or mediacover_service.is_known_bad(url):
+                from trackseerr.art_fallback import request_album_cover_fallback, request_artist_image_fallback
 
-            (request_album_cover_fallback if kind == "album" else request_artist_image_fallback)(db, row)
+                (request_album_cover_fallback if kind == "album" else request_artist_image_fallback)(db, row)
     return served
 
 
 def _precache_artist(db: Database, artist_id: str, delay: float, stop: Optional[threading.Event] = None) -> int:
-    """Downloads the artist image and every album cover that is remote and not yet local; returns how many fetched."""
+    """Downloads the artist image plus covers of albums that are monitored or have files; other covers download when first viewed."""
     fetched = 0
     jobs: list[tuple[str, str, str]] = []
     artist = db.get_library_artist(artist_id)
@@ -203,7 +242,7 @@ def _precache_artist(db: Database, artist_id: str, delay: float, stop: Optional[
         return 0
     if _is_remote(artist.get("image_url")):
         jobs.append(("artist", artist_id, artist["image_url"]))
-    for alb in db.list_library_albums(artist_id=artist_id, limit=1000):
+    for alb in db.list_precache_album_covers(artist_id):
         if _is_remote(alb.get("cover_url")):
             jobs.append(("album", str(alb["id"]), alb["cover_url"]))
     for kind, item_id, url in jobs:
@@ -280,52 +319,165 @@ def shutdown() -> None:
     art_thumbs.shutdown()
 
 
+def _backfill_row(
+    kind: str,
+    row: dict[str, Any],
+    settings: Any,
+    db: Database,
+    stats: dict[str, int],
+    delay: float,
+    keep: Optional[set[str]] = None,
+    pending_versions: Optional[list[tuple[str, Optional[str]]]] = None,
+) -> None:
+    wanted = bool(row.get("wanted", 1))
+    if not wanted:
+        stats["skipped_unwanted"] = stats.get("skipped_unwanted", 0) + 1
+    src = resolve_served_art(kind, row, settings, db)
+    if src is None:
+        return
+    did_work = False
+    tdir = thumb_dir()
+    thumbs_ready = art_thumbs.has_all_thumbs(src, tdir)
+    if wanted and not thumbs_ready:
+        t0 = time.monotonic()
+        art_thumbs.pregenerate(src, tdir)
+        stats["generate_ms"] = stats.get("generate_ms", 0) + int((time.monotonic() - t0) * 1000)
+        thumbs_ready = art_thumbs.has_all_thumbs(src, tdir)
+        if thumbs_ready:
+            stats["generated"] += 1
+        did_work = True
+    if keep is not None:
+        source_key = art_thumbs.thumb_source_key(src)
+        if source_key is not None:
+            keep.add(source_key)
+    if thumbs_ready:
+        version = art_thumbs.art_version(src)
+        if version and version != (row.get("art_version") or None):
+            if pending_versions is not None:
+                pending_versions.append((str(row["id"]), version))
+            else:
+                db.set_library_art_version(kind, str(row["id"]), version)
+            stats["versioned"] += 1
+            did_work = True
+    if did_work and delay:
+        time.sleep(delay)
+
+
+def _flush_backfill_versions(db: Database, kind: str, pending_versions: list[tuple[str, Optional[str]]]) -> None:
+    if pending_versions:
+        db.set_library_art_versions(kind, pending_versions)
+        pending_versions.clear()
+
+
+def _prune_after_pass(
+    handle: Optional[RunHandle],
+    keep: set[str],
+    stats: dict[str, int],
+    should_stop: Optional[Callable[[], bool]] = None,
+) -> None:
+    if handle is not None:
+        handle.stage = "Removing unused thumbnails"
+    pruned, pruned_bytes = art_thumbs.prune_orphans(
+        thumb_dir(), keep, ORPHAN_THUMB_MIN_AGE_SECONDS, should_stop=should_stop
+    )
+    stats["pruned"] = pruned
+    stats["pruned_bytes"] = pruned_bytes
+    if pruned > 0:
+        logger.info("Art backfill removed %d unused thumbnails (%.1f MB)", pruned, pruned_bytes / (1024 * 1024))
+
+
+def _backfill_kind(
+    kind: str,
+    db: Database,
+    settings: Any,
+    stats: dict[str, int],
+    keep: set[str],
+    total: int,
+    delay: float,
+    batch: int,
+    should_stop: Optional[Callable[[], bool]],
+    handle: Optional[RunHandle],
+    on_progress: Optional[Callable[[dict[str, int], int, str], None]],
+    paused: Optional[Callable[[], bool]],
+) -> bool:
+    """Walk one art kind (artist or album) in keyset pages. Returns False if stopped or paused early."""
+    stage = "Artists" if kind == "artist" else "Albums"
+    if handle is not None:
+        handle.stage = stage
+    after = ""
+    while True:
+        if paused is not None and paused():
+            stats["paused"] = 1
+            return False
+        rows = db.list_library_art_rows(kind, after, batch)
+        if not rows:
+            break
+        pending_versions: list[tuple[str, Optional[str]]] = []
+        for row in rows:
+            if should_stop is not None and should_stop():
+                _flush_backfill_versions(db, kind, pending_versions)
+                return False
+            after = str(row["id"])
+            stats["scanned"] += 1
+            _backfill_row(kind, row, settings, db, stats, delay, keep=keep, pending_versions=pending_versions)
+            if handle is not None:
+                handle.set_progress(stats["scanned"], total)
+            if on_progress is not None and stats["scanned"] % 500 == 0:
+                on_progress(stats, total, stage)
+        _flush_backfill_versions(db, kind, pending_versions)
+    if on_progress is not None:
+        on_progress(stats, total, stage)
+    return True
+
+
 def backfill(
     db: Database,
     delay: float = 0.02,
     batch: int = 200,
     should_stop: Optional[Callable[[], bool]] = None,
+    handle: Optional[RunHandle] = None,
+    on_progress: Optional[Callable[[dict[str, int], int, str], None]] = None,
+    prune_orphans: bool = True,
+    paused: Optional[Callable[[], bool]] = None,
 ) -> dict[str, int]:
-    """One-off pass over art that already exists locally (folder art and the mediacover cache): generates missing
-    derivatives and records missing/changed version tokens.
+    """Pass over art that already exists locally (folder art and the mediacover cache): generates missing derivatives
+    for artists and for owned/monitored albums, records missing/changed version tokens, and prunes unused thumbnails.
+    Unowned, unmonitored albums are skipped for thumbnail generation (their existing on-demand thumbnails are kept from
+    pruning, and their version is published only if all thumbnails already exist).
 
     Idempotent and resumable: finished items cost two ``stat`` calls and no sleep, so re-running (or restarting after
-    an interruption) just skips ahead. Rows are walked by id keyset, so memory stays flat on huge libraries. ``delay``
-    throttles only items that needed work.
+    an interruption or pause) just skips ahead. Rows are walked by id keyset, so memory stays flat on huge libraries.
+    ``paused`` is checked between pages; stopping early skips orphan pruning. ``delay`` throttles only items that
+    needed work.
     """
-    stats = {"scanned": 0, "generated": 0, "versioned": 0}
+    stats = {
+        "scanned": 0,
+        "generated": 0,
+        "versioned": 0,
+        "skipped_unwanted": 0,
+        "pruned": 0,
+        "pruned_bytes": 0,
+        "generate_ms": 0,
+    }
+    keep: set[str] = set()
     settings = db.get_media_management_settings()
+    total = 0
+    if handle is not None or on_progress is not None:
+        total = db.count_library_art_rows("artist") + db.count_library_art_rows("album")
+    if handle is not None:
+        handle.set_progress(0, total)
     for kind in ("artist", "album"):
-        after = ""
-        while True:
-            rows = db.list_library_art_rows(kind, after, batch)
-            if not rows:
-                break
-            for row in rows:
-                if should_stop is not None and should_stop():
-                    return stats
-                after = str(row["id"])
-                stats["scanned"] += 1
-                src = resolve_served_art(kind, row, settings, db)
-                if src is None:
-                    continue
-                did_work = False
-                if not art_thumbs.has_all_thumbs(src, thumb_dir()):
-                    art_thumbs.pregenerate(src, thumb_dir())
-                    stats["generated"] += 1
-                    did_work = True
-                version = art_thumbs.art_version(src)
-                if version and version != (row.get("art_version") or None):
-                    db.set_library_art_version(kind, after, version)
-                    stats["versioned"] += 1
-                    did_work = True
-                if did_work and delay:
-                    time.sleep(delay)
+        if not _backfill_kind(
+            kind, db, settings, stats, keep, total, delay, batch, should_stop, handle, on_progress, paused
+        ):
+            return stats
+    if prune_orphans:
+        _prune_after_pass(handle, keep, stats, should_stop=should_stop)
     return stats
 
 
 # Bump when derivatives or version tokens change shape so existing libraries are backfilled once more.
-ART_PIPELINE_VERSION = 1
+ART_PIPELINE_VERSION = 2
 BACKFILL_MARKER_KEY = "art_backfill_done_version"
 _startup_stop = threading.Event()
 _startup_thread: Optional[threading.Thread] = None
@@ -337,10 +489,37 @@ def backfill_needed(db: Database) -> bool:
 
 _BACKFILL_TASK = "art_thumbnail_backfill"
 EVENT_DEBOUNCE_SECONDS = 300.0
-_backfill_lock = threading.Lock()  # held for the duration of a backfill: never two at once, whatever started them
+ORPHAN_THUMB_MIN_AGE_SECONDS = 7 * 24 * 3600
+ART_MAINTENANCE_LOCK = threading.Lock()  # shared by art backfill and cleanup: never two maintenance passes at once
 _event_lock = threading.Lock()
 _event_last_started: Optional[float] = None
-_event_rerun = False  # an event arrived while a backfill was running: go once more afterwards (new art may exist)
+_event_rerun = False  # an event arrived while a maintenance pass was running: go once more afterwards (new art may exist)
+_backfill_running = False
+
+
+def _format_backfill_message(
+    stats: dict[str, int],
+    user_cancelled: bool,
+    shutdown_stopped: bool,
+    paused_stopped: bool = False,
+) -> str:
+    if shutdown_stopped and not user_cancelled:
+        return settings_store.INTERRUPTED_RUN_MESSAGE
+    if user_cancelled:
+        return "interrupted; will resume"
+    if paused_stopped:
+        return "paused; will resume"
+    message = (
+        f"scanned {stats['scanned']}, generated {stats['generated']}, "
+        f"versioned {stats['versioned']}, removed {stats.get('pruned', 0)} unused thumbnails"
+    )
+    skipped_unwanted = stats.get("skipped_unwanted", 0)
+    if skipped_unwanted > 0:
+        message += f", skipped {skipped_unwanted} albums you don't have"
+    if stats["generated"] > 0 and stats.get("generate_ms"):
+        avg = stats["generate_ms"] // max(stats["generated"], 1)
+        message += f", {avg} ms per generated item"
+    return message
 
 
 def run_backfill_task(
@@ -348,60 +527,78 @@ def run_backfill_task(
 ) -> Optional[dict[str, int]]:
     """Runs one recorded backfill pass (task history + job queue). Missing-only: finished items cost two stats.
 
-    Returns the stats, or None when another backfill is already running (the caller is not counted as a run). A
-    request that arrived through ``request_backfill_after_event`` while this one ran triggers one more pass.
+    Returns the stats, or None when read-only or another maintenance pass is already running (not counted as a run).
+    A request that arrived through ``request_backfill_after_event`` while this one ran triggers one more pass.
     Exceptions propagate after being recorded as a failed run.
     """
+    from trackseerr import task_manager
     from trackseerr.job_tracker import track_job
-    from trackseerr.task_manager import record_task_run
+    from trackseerr.task_manager import record_task_run, register_manual_run, unregister_manual_run
 
-    global _event_rerun
+    global _event_rerun, _backfill_running
+    if read_only.is_read_only() or library_manager.get_library_mode(db) == library_manager.MODE_LIDARR:
+        return None
     stats: Optional[dict[str, int]] = None
     while True:
-        if not _backfill_lock.acquire(blocking=False):
+        if not ART_MAINTENANCE_LOCK.acquire(blocking=False):
             return stats
+        with _event_lock:
+            _backfill_running = True
+        cancelled = False
         try:
             with record_task_run(db, _BACKFILL_TASK, trigger) as run, track_job(
                 _BACKFILL_TASK, "Artwork Thumbnail Backfill"
             ) as job:
-                stats = backfill(db, should_stop=should_stop)
-                interrupted = bool(should_stop is not None and should_stop())
-                message = (
-                    "interrupted; will resume"
-                    if interrupted
-                    else f"scanned {stats['scanned']}, generated {stats['generated']}, versioned {stats['versioned']}"
+
+                def _update_job(s: dict[str, int], total: int, stage: str) -> None:
+                    job.update_message(f"{stage}: {s['scanned']:,} of {total:,} checked, {s['generated']:,} made")
+
+                register_manual_run(_BACKFILL_TASK, run)
+
+                def _shutdown_requested() -> bool:
+                    return bool(should_stop is not None and should_stop())
+
+                def _stop() -> bool:
+                    return run.stop_event.is_set() or _shutdown_requested() or task_manager.is_shutting_down()
+
+                def _paused() -> bool:
+                    return task_manager.is_paused(db, _BACKFILL_TASK)
+
+                try:
+                    stats = backfill(
+                        db,
+                        should_stop=_stop,
+                        handle=run,
+                        on_progress=_update_job,
+                        paused=None if trigger == "manual" else _paused,
+                    )
+                finally:
+                    unregister_manual_run(_BACKFILL_TASK, run)
+                shutdown_stopped = _shutdown_requested() or task_manager.is_shutting_down()
+                user_cancelled = run.stop_event.is_set() and not task_manager.is_shutting_down()
+                paused_stopped = bool(stats.get("paused")) and not shutdown_stopped and not user_cancelled
+                interrupted = user_cancelled or shutdown_stopped or paused_stopped
+                if interrupted:
+                    stats["interrupted"] = 1
+                cancelled = interrupted
+                run.message = job.message = _format_backfill_message(
+                    stats, user_cancelled, shutdown_stopped, paused_stopped=paused_stopped
                 )
-                run.message = job.message = message
                 run.cancelled = job.cancelled = interrupted
+                if not interrupted:
+                    db.set_kv(BACKFILL_MARKER_KEY, str(ART_PIPELINE_VERSION))
         finally:
             with _event_lock:
-                _backfill_lock.release()
+                _backfill_running = False
+                ART_MAINTENANCE_LOCK.release()
                 again = _event_rerun
                 _event_rerun = False
-        if not again or (should_stop is not None and should_stop()):
+        if not again or cancelled:
             return stats
         trigger = "event"
 
 
-def request_backfill_after_event(db: Database, source: str) -> Optional[threading.Thread]:
-    """Starts a backfill (trigger ``event``) after a library scan or Lidarr import finished, so a new install gets
-    artwork without the user doing anything.
-
-    Debounced (one start per ``EVENT_DEBOUNCE_SECONDS``) and never concurrent with itself: when a backfill is already
-    running the request is folded into one extra pass after it. Returns the thread, or None when nothing was started.
-    """
-    global _event_last_started, _event_rerun
-    with _event_lock:
-        if _backfill_lock.locked():
-            _event_rerun = True
-            logger.debug("Art backfill already running; one more pass queued after %s", source)
-            return None
-        now = time.monotonic()
-        if _event_last_started is not None and now - _event_last_started < EVENT_DEBOUNCE_SECONDS:
-            logger.debug("Art backfill after %s debounced", source)
-            return None
-        _event_last_started = now
-
+def _start_event_backfill_thread(db: Database, source: str) -> threading.Thread:
     def _run() -> None:
         try:
             run_backfill_task(db, "event")
@@ -416,15 +613,67 @@ def request_backfill_after_event(db: Database, source: str) -> Optional[threadin
     return thread
 
 
+def request_backfill_after_event(db: Database, source: str) -> Optional[threading.Thread]:
+    """Starts a backfill (trigger ``event``) after a library scan or Lidarr import finished, so a new install gets
+    artwork without the user doing anything.
+
+    Debounced (one start per ``EVENT_DEBOUNCE_SECONDS``) and never concurrent with itself: when a backfill or cleanup
+    is already running the request is folded into one extra pass after it. Returns the thread, or None when nothing
+    was started.
+    """
+    from trackseerr import task_manager
+
+    global _event_last_started, _event_rerun
+    if task_manager.is_paused(db, _BACKFILL_TASK):
+        return None
+    with _event_lock:
+        if _backfill_running:
+            _event_rerun = True
+            logger.debug("Art backfill already running; one more pass queued after %s", source)
+            return None
+        if ART_MAINTENANCE_LOCK.locked():
+            _event_rerun = True
+            logger.debug("Art maintenance lock held; backfill queued after %s", source)
+            return None
+        now = time.monotonic()
+        if _event_last_started is not None and now - _event_last_started < EVENT_DEBOUNCE_SECONDS:
+            logger.debug("Art backfill after %s debounced", source)
+            return None
+        _event_last_started = now
+    return _start_event_backfill_thread(db, source)
+
+
+def drain_event_rerun(db: Database) -> Optional[threading.Thread]:
+    """Starts a queued event-triggered backfill if one arrived while another maintenance pass held the lock."""
+    from trackseerr import task_manager
+
+    global _event_last_started, _event_rerun
+    with _event_lock:
+        if task_manager.is_paused(db, _BACKFILL_TASK):
+            _event_rerun = False
+            return None
+        if not _event_rerun or ART_MAINTENANCE_LOCK.locked():
+            return None
+        _event_rerun = False
+        _event_last_started = time.monotonic()
+    return _start_event_backfill_thread(db, "maintenance")
+
+
 def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
     """Runs the art backfill once in the background after an upgrade; never blocks the caller.
 
-    The marker is written only when a pass finishes uncancelled, so an interrupted run (crash, shutdown) is simply
-    started again on the next boot; ``backfill`` is idempotent and skips finished items cheaply. Returns the thread,
-    or None when the marker says it is already done or a run is in flight.
+    The marker is written only when a pass finishes uncancelled (and unpaused), so an interrupted or paused run is
+    retried later; ``backfill`` is idempotent and skips finished items cheaply. Returns the thread, or None when the
+    marker says it is already done, the backfill task is paused, or a run is in flight.
     """
+    from trackseerr import task_manager
+
     global _startup_thread
+    if library_manager.get_library_mode(db) == library_manager.MODE_LIDARR:
+        return None
     if not backfill_needed(db):
+        return None
+    if task_manager.is_paused(db, _BACKFILL_TASK):
         return None
     if _startup_thread is not None and _startup_thread.is_alive():
         return None
@@ -432,9 +681,10 @@ def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
 
     def _run() -> None:
         try:
-            if run_backfill_task(db, "startup", should_stop=_startup_stop.is_set) is None:
+            result = run_backfill_task(db, "startup", should_stop=_startup_stop.is_set)
+            if result is None:
                 return  # another backfill is running; the marker stays unset so the next boot retries
-            if not _startup_stop.is_set():
+            if not _startup_stop.is_set() and not result.get("interrupted"):
                 db.set_kv(BACKFILL_MARKER_KEY, str(ART_PIPELINE_VERSION))
         except Exception as exc:
             from trackseerr.redaction import safe_exc
@@ -449,6 +699,9 @@ def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
 
 def stop_startup_backfill() -> None:
     _startup_stop.set()
+    thread = _startup_thread
+    if thread is not None and thread is not threading.current_thread() and thread.is_alive():
+        thread.join(timeout=5.0)
 
 
 class ArtBackfillScheduler:

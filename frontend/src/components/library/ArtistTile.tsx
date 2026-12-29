@@ -63,7 +63,7 @@ export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monit
     <div className="relative aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
       <CoverImage
         src={artist.image_url ? tileArtSources(artist.image_url).src : null}
-        srcSet={artist.image_url ? tileArtSources(artist.image_url).srcSet : undefined}
+        srcSet={artist.image_url ? tileArtSources(artist.image_url).srcSet || undefined : undefined}
         alt=""
         width={160}
         height={160}

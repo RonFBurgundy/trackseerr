@@ -13,7 +13,11 @@ export interface NamingFormats {
 }
 
 export type RemixCredit = 'original' | 'remixer' | 'as_credited';
-export type FeaturedArtists = 'in_title' | 'in_artist' | 'drop';
+export type FeaturedArtists = 'in_title' | 'in_artist' | 'drop' | 'add_to_title';
+export type TagDateSource = 'original' | 'edition';
+export type Id3Version = '2.4' | '2.3';
+export type TagGenreMode = 'off' | 'primary' | 'top3';
+export type TagFeaturedArtists = 'same_as_files' | 'in_artist' | 'in_title' | 'primary_only';
 
 /** Fields applied together when a preset is chosen (never the library root path). */
 export interface NamingPreset extends NamingFormats {

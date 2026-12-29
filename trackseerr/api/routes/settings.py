@@ -6,10 +6,9 @@ from typing import Any, Literal
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import JSONResponse
 from plexapi.exceptions import PlexApiException
 from pydantic import BaseModel, Field, field_validator, model_validator
-from trackseerr.api.response_models import ApiModel
+from trackseerr.api.response_models import ApiModel, UtcJSONResponse
 
 from trackseerr import library_manager, lidarr_library, recycle_bin
 from trackseerr.download_roots import allowed_roots_for_all_clients
@@ -19,6 +18,7 @@ from trackseerr.api.schemas.auth import PlexPinResponse
 from trackseerr.auth import PlexAuthError, check_plex_pin, create_plex_pin
 from trackseerr.clients.plex import PlexAccountNotOwner, PlexClient
 from trackseerr.config import Config, set_plex_account_token
+from trackseerr.display_timezone import is_valid_timezone, server_timezone
 from trackseerr.library_monitoring import accept_deprecated_profile_keys, validate_monitor_option
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, invalidate_add_defaults
@@ -161,11 +161,24 @@ def _declared(model: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
 
 class GeneralSettingsModel(ApiModel):
     application_url: str = Field("", description="External application URL for redirects and notifications")
+    display_timezone: str = Field(
+        "",
+        description="IANA time zone used to show times, e.g. America/Regina; empty = the server's TZ",
+    )
+    server_timezone: str = Field(
+        "",
+        description="The container's TZ (used when display_timezone is empty)",
+    )
     updated_at: str | None = None
 
 
 class GeneralSettingsUpdateModel(BaseModel):
     application_url: str | None = Field(None, description="External application URL (e.g. https://trackseerr.mydomain.com)")
+    display_timezone: str | None = Field(
+        None,
+        max_length=64,
+        description="IANA time zone used to show times, e.g. America/Regina; empty = automatic (server TZ)",
+    )
 
 
 class MediaManagementSettingsModel(ApiModel):
@@ -247,6 +260,10 @@ class MediaManagementSettingsModel(ApiModel):
     mb_mirror_url_from_env: bool = Field(
         False, description="True when MUSICBRAINZ_URL or MUSICBRAINZ_MIRROR_URL sets the server; the saved value is then ignored"
     )
+    deezer_fallback_enabled: bool = Field(True, description="Allow Deezer lookups when MusicBrainz and ListenBrainz have no answer")
+    deezer_fallback_enabled_from_env: bool = Field(False, description="True when DEEZER_FALLBACK sets the switch; the saved value is then ignored")
+    itunes_fallback_enabled: bool = Field(True, description="Allow iTunes lookups when MusicBrainz and ListenBrainz have no answer")
+    itunes_fallback_enabled_from_env: bool = Field(False, description="True when ITUNES_FALLBACK sets the switch; the saved value is then ignored")
     prefer_local_artwork: bool = Field(True, description="Whether to prefer local filesystem artwork over remote metadata art")
     scan_monitor_option: str = Field("existing", description="Monitor option given to artists created by a library scan")
     add_monitor_option: str = Field("existing", description="Default monitor option for artists added manually")
@@ -261,6 +278,21 @@ class MediaManagementSettingsModel(ApiModel):
     )
     quarantine_folder_path: str = Field(
         "", description="Folder for downloads rejected by import security; empty = <library root>/.trackseerr-quarantine"
+    )
+    tag_date_source: str = Field(
+        "original",
+        description="Which date goes in the year tag: original (first release) or edition (the release you have)",
+    )
+    id3_version: str = Field("2.4", description="ID3 tag version written to MP3 files: 2.4 or 2.3")
+    tag_genre: str = Field("off", description="How many genres to write into audio tags: off, primary, or top3")
+    tag_sort_names: bool = Field(False, description="Write sort-name tags (ARTISTSORT, ALBUMARTISTSORT, ALBUMSORT)")
+    self_heal_retag: bool = Field(
+        True,
+        description="Library Self-Heal fixes tags it is sure about (new tags, featured-artist style, casing) on its weekly run",
+    )
+    tag_featured_artists: str = Field(
+        "same_as_files",
+        description="Featured artist placement in audio tags: same_as_files, in_artist, in_title, or primary_only",
     )
     effective_recycle_bin_path: str | None = Field(None, description="Resolved recycle bin folder (read-only)")
     effective_quarantine_folder_path: str | None = Field(None, description="Resolved quarantine folder (read-only)")
@@ -308,6 +340,8 @@ class MediaManagementUpdateModel(BaseModel):
     keep_compilations_together: bool | None = None
     compilation_album_artist: Literal["various", "series_label"] | None = None
     mb_mirror_url: str | None = None
+    deezer_fallback_enabled: bool | None = None
+    itunes_fallback_enabled: bool | None = None
     prefer_local_artwork: bool | None = None
     scan_monitor_option: str | None = None
     add_monitor_option: str | None = None
@@ -317,6 +351,12 @@ class MediaManagementUpdateModel(BaseModel):
     recycle_bin_cleanup_days: int | None = Field(None, ge=0)
     recycle_bin_permanent_delete: bool | None = None
     quarantine_folder_path: str | None = None
+    tag_date_source: str | None = None
+    id3_version: str | None = None
+    tag_genre: str | None = None
+    tag_sort_names: bool | None = None
+    tag_featured_artists: str | None = None
+    self_heal_retag: bool | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -982,7 +1022,7 @@ def get_general_settings(
 ) -> GeneralSettingsModel:
     """Retrieves general system settings including application URL."""
     settings = db.get_general_settings()
-    return GeneralSettingsModel(**_declared(GeneralSettingsModel, settings))
+    return GeneralSettingsModel(**_declared(GeneralSettingsModel, settings), server_timezone=server_timezone())
 
 
 @router.post(
@@ -1006,10 +1046,18 @@ def update_general_settings(
                     detail="Application URL must start with http:// or https://",
                 )
         updates["application_url"] = url
+    if "display_timezone" in updates and updates["display_timezone"] is not None:
+        tz = updates["display_timezone"].strip()
+        if tz and not is_valid_timezone(tz):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unknown time zone: {tz}. Use a name like America/Regina.",
+            )
+        updates["display_timezone"] = tz
 
     try:
         updated = db.update_general_settings(updates)
-        return GeneralSettingsModel(**_declared(GeneralSettingsModel, updated))
+        return GeneralSettingsModel(**_declared(GeneralSettingsModel, updated), server_timezone=server_timezone())
     except Exception as e:
         logger.error("Failed to update general settings: %s", redact_text(str(e)))
         raise HTTPException(
@@ -1124,7 +1172,7 @@ def set_library_manager(
         library_manager.switch_mode(db, payload.mode, source="Settings", user=admin_user.get("username"))
     except library_manager.SwitchRefused as refused:
         body = library_manager.get_status(db, config)
-        return JSONResponse(
+        return UtcJSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content={**body, "can_switch": False, "blocking_reason": refused.reason, "detail": refused.reason},
         )

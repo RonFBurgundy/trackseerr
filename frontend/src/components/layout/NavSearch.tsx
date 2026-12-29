@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useRef } from 'react';
 import { ChevronRight, CornerDownLeft, Search, X } from 'lucide-react';
 import { useNavSearch } from '@/hooks/useNavSearch';
 import type { NavSearchEntry } from './navSearchIndex';
@@ -9,13 +9,24 @@ export interface NavSearchProps {
   onSelect: (entry: NavSearchEntry) => void;
   /** Reports whether a query is active so the hub can swap its tree for the results. */
   onActiveChange?: (active: boolean) => void;
+  /** Clear the query after a result is chosen (used in the pinned deck so the tree returns). */
+  clearOnSelect?: boolean;
 }
 
 /** Combobox: type to find any page or individual setting; arrows + Enter, or tap, to go. */
-export const NavSearch: React.FC<NavSearchProps> = ({ access, onSelect, onActiveChange }) => {
+export const NavSearch: React.FC<NavSearchProps> = ({ access, onSelect, onActiveChange, clearOnSelect = false }) => {
   const inputId = useId();
   const listId = useId();
-  const { query, setQuery, results, activeIndex, setActiveIndex, onKeyDown } = useNavSearch(access, onSelect);
+  const clearQueryRef = useRef<(() => void) | null>(null);
+  const handleSelect = (entry: NavSearchEntry): void => {
+    onSelect(entry);
+    if (clearOnSelect) {
+      clearQueryRef.current?.();
+      onActiveChange?.(false);
+    }
+  };
+  const { query, setQuery, results, activeIndex, setActiveIndex, onKeyDown } = useNavSearch(access, handleSelect);
+  clearQueryRef.current = () => setQuery('');
   const active = query.trim().length > 0;
 
   const change = (value: string): void => {
@@ -74,7 +85,7 @@ export const NavSearch: React.FC<NavSearchProps> = ({ access, onSelect, onActive
               role="option"
               aria-selected={i === activeIndex}
               onMouseEnter={() => setActiveIndex(i)}
-              onClick={() => onSelect(entry)}
+              onClick={() => handleSelect(entry)}
               className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[3px] border px-2.5 py-1 ${
                 i === activeIndex ? 'border-amber/50 bg-[#151515]' : 'border-[#1e1e1e] bg-[#121212]'
               }`}

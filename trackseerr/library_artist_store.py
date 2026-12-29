@@ -9,7 +9,7 @@ import json
 import logging
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Union
 
 from trackseerr.exclusions import find_exclusion
@@ -45,7 +45,7 @@ class LibraryArtistStoreMixin:
         res.pop("search_clean", None)
         res["monitored"] = bool(res.get("monitored", 1))
         res["monitor_option"] = str(res.get("monitor_option") or "all")
-        for int_field in ("member_count", "begin_year", "end_year", "popularity"):
+        for int_field in ("member_count", "begin_year", "end_year", "popularity", "fame"):
             if res.get(int_field) is not None:
                 res[int_field] = int(res[int_field])
         return res
@@ -321,17 +321,182 @@ class LibraryArtistStoreMixin:
             self.conn.commit()
             return cur.rowcount > 0
 
+    def set_library_art_versions(self, kind: str, items: list[tuple[str, Optional[str]]]) -> int:
+        """Batch-record art version tokens in one transaction without touching ``updated_at``."""
+        table = self._ART_TABLES[kind]
+        if not items:
+            return 0
+        params = [(version, str(item_id), version) for item_id, version in items]
+        with self._lock:
+            cur = self.conn.executemany(
+                f"UPDATE {table} SET art_version = ? WHERE id = ? AND COALESCE(art_version, '') != COALESCE(?, '')",
+                params,
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
+
+    @staticmethod
+    def _parse_served_utc(raw: Optional[str]) -> Optional[datetime]:
+        if not raw:
+            return None
+        try:
+            dt = datetime.fromisoformat(str(raw))
+        except ValueError:
+            return None
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+    def mark_library_art_served(self, kind: str, item_id: str, now_iso: str) -> bool:
+        """Record when an artist or album's art was last served, at most once per day. True if a row changed."""
+        table = self._ART_TABLES[kind]
+        now_dt = self._parse_served_utc(now_iso)
+        if now_dt is None:
+            raise ValueError(f"Invalid now_iso timestamp: {now_iso!r}")
+        cutoff_dt = now_dt - timedelta(days=1)
+        item_key = str(item_id)
+        with self._lock:
+            row = self.conn.execute(
+                f"SELECT art_last_served_at FROM {table} WHERE id = ?",
+                (item_key,),
+            ).fetchone()
+            if row is None:
+                return False
+            raw_val = row[0]
+            served_dt = self._parse_served_utc(raw_val)
+            if served_dt is not None and served_dt >= cutoff_dt:
+                return False
+            cur = self.conn.execute(
+                f"UPDATE {table} SET art_last_served_at = ? WHERE id = ? AND art_last_served_at IS ?",
+                (now_iso, item_key, raw_val),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def list_library_art_ids(self, kind: str) -> set[str]:
+        """Return all row IDs in the artist or album library table."""
+        table = self._ART_TABLES[kind]
+        with self.reader() as conn:
+            cur = conn.execute(f"SELECT id FROM {table}")
+            return {str(r[0]) for r in cur.fetchall()}
+
     def list_library_art_rows(self, kind: str, after_id: str = "", limit: int = 200) -> list[dict[str, Any]]:
-        """Keyset page (by id) of ``id``, ``path``, ``art_version`` and ``url`` (the row's ``image_url`` for artists,
-        ``cover_url`` for albums, aliased to ``url``) for the art backfill and art resolver."""
+        """Keyset page (by id) of ``id``, ``path``, ``art_version``, ``art_last_served_at``, ``url`` (the row's
+        ``image_url`` for artists, ``cover_url`` for albums, aliased to ``url``), and ``wanted`` (1 for artists and
+        for monitored or owned albums, 0 for unmonitored fileless albums) for the art backfill and art resolver."""
         table = self._ART_TABLES[kind]
         url_col = "image_url" if kind == "artist" else "cover_url"
+        if kind == "artist":
+            wanted_expr = "1 AS wanted"
+        else:
+            wanted_expr = (
+                "(monitored = 1 OR EXISTS ("
+                "SELECT 1 FROM library_tracks t "
+                "WHERE t.album_id = library_albums.id AND t.has_file = 1)) AS wanted"
+            )
         with self.reader() as conn:
             cur = conn.execute(
-                f"SELECT id, path, {url_col} AS url, art_version FROM {table} WHERE id > ? ORDER BY id LIMIT ?",
+                f"SELECT id, path, {url_col} AS url, art_version, art_last_served_at, {wanted_expr} "
+                f"FROM {table} WHERE id > ? ORDER BY id LIMIT ?",
                 (str(after_id), int(limit)),
             )
             return [dict(r) for r in cur.fetchall()]
+
+    def count_library_art_rows(self, kind: str) -> int:
+        """Return total number of rows in the artist or album library table."""
+        table = self._ART_TABLES[kind]
+        with self.reader() as conn:
+            row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+            return int(row[0]) if row else 0
+
+    @staticmethod
+    def _unowned_art_where(kind: str) -> str:
+        if kind == "artist":
+            return (
+                "monitored = 0 AND NOT EXISTS ("
+                "SELECT 1 FROM library_albums a "
+                "WHERE a.artist_id = library_artists.id "
+                "AND EXISTS (SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1)) "
+                "AND NOT EXISTS ("
+                "SELECT 1 FROM library_albums m WHERE m.artist_id = library_artists.id AND m.monitored = 1)"
+            )
+        if kind == "album":
+            return (
+                "monitored = 0 AND NOT EXISTS ("
+                "SELECT 1 FROM library_tracks t "
+                "WHERE t.album_id = library_albums.id AND t.has_file = 1)"
+            )
+        raise KeyError(kind)
+
+    def list_unowned_art_rows(self, kind: str, after_id: str = "", limit: int = 500) -> list[dict[str, Any]]:
+        """Keyset page (by id) of unmonitored, fileless artist or album rows for cached art cleanup."""
+        table = self._ART_TABLES[kind]
+        url_col = "image_url" if kind == "artist" else "cover_url"
+        where = self._unowned_art_where(kind)
+        with self.reader() as conn:
+            cur = conn.execute(
+                f"SELECT id, path, {url_col} AS url, art_version, art_last_served_at "
+                f"FROM {table} WHERE {where} AND id > ? ORDER BY id LIMIT ?",
+                (str(after_id), int(limit)),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def count_unowned_art_rows(self, kind: str) -> int:
+        """Return total number of unmonitored, fileless artist or album rows."""
+        table = self._ART_TABLES[kind]
+        where = self._unowned_art_where(kind)
+        with self.reader() as conn:
+            row = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()
+            return int(row[0]) if row else 0
+
+    def album_has_files(self, album_id: str) -> bool:
+        """Return True if at least one track on the album has a file on disk."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM library_tracks WHERE album_id = ? AND has_file = 1 LIMIT 1",
+                (str(album_id),),
+            ).fetchone()
+            return row is not None
+
+    def artist_has_owned_or_monitored_album(self, artist_id: str) -> bool:
+        """Return True if the artist has any monitored album or any album with a track file on disk."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM library_albums a "
+                "WHERE a.artist_id = ? "
+                "AND (a.monitored = 1 OR EXISTS ("
+                "SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1)) "
+                "LIMIT 1",
+                (str(artist_id),),
+            ).fetchone()
+            return row is not None
+
+    def list_precache_album_covers(self, artist_id: str, limit: int = 1000) -> list[dict[str, Any]]:
+        """Return id and cover_url for an artist's monitored or owned albums, ordered by id."""
+        with self.reader() as conn:
+            cur = conn.execute(
+                "SELECT a.id, a.cover_url FROM library_albums a "
+                "WHERE a.artist_id = ? "
+                "AND (a.monitored = 1 OR EXISTS ("
+                "SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1)) "
+                "ORDER BY a.id LIMIT ?",
+                (str(artist_id), int(limit)),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def stamp_art_served_if_null(
+        self, kind: str, items: list[tuple[str, Optional[str]]], stamp_iso: str
+    ) -> int:
+        """Stamp art_last_served_at for items whose column still matches the raw value seen, in one transaction."""
+        table = self._ART_TABLES[kind]
+        if not items:
+            return 0
+        params = [(stamp_iso, str(item_id), raw_seen) for item_id, raw_seen in items]
+        with self._lock:
+            cur = self.conn.executemany(
+                f"UPDATE {table} SET art_last_served_at = ? WHERE id = ? AND art_last_served_at IS ?",
+                params,
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
 
     _artist_key_cache: dict[str, str] | None = None
 

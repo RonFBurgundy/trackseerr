@@ -12,6 +12,7 @@ from typing import Any
 DEFAULT_HEALTH_SETTINGS: dict[str, int] = {
     "indexer_fail_minutes": 15,
     "client_fail_minutes": 5,
+    "soulseek_fail_minutes": 60,
     "media_server_fail_minutes": 10,
     "disk_free_min_gb": 20,
     "download_stall_minutes": 60,

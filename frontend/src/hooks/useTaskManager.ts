@@ -25,7 +25,8 @@ export interface UseTaskManagerReturn {
   pausingIds: ReadonlySet<string>;
   savingScheduleIds: ReadonlySet<string>;
   refresh: () => Promise<void>;
-  run: (taskId: string) => Promise<void>;
+  /** `dryRun` previews the run and changes nothing (only tasks with `supports_dry_run`). */
+  run: (taskId: string, dryRun?: boolean) => Promise<void>;
   cancel: (taskId: string) => Promise<void>;
   setPaused: (taskId: string, paused: boolean) => Promise<void>;
   /** `null` resets to the task's default interval. */
@@ -101,11 +102,11 @@ export function useTaskManager(onToast: ToastFn): UseTaskManagerReturn {
   }, [load]);
 
   const run = useCallback(
-    async (taskId: string): Promise<void> => {
+    async (taskId: string, dryRun = false): Promise<void> => {
       setRunningIds((p) => withId(p, taskId));
       try {
-        const res = await triggerScheduledTask(taskId);
-        onToast(res.message || `Task '${taskId}' dispatched`, 'ok');
+        const res = await triggerScheduledTask(taskId, dryRun);
+        onToast(res.message || (dryRun ? `Dry run of '${taskId}' started` : `Task '${taskId}' dispatched`), 'ok');
         await load();
       } catch (err: unknown) {
         onToast(errorMessage(err, 'Failed to trigger task'), 'error');

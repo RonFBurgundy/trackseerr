@@ -22,6 +22,7 @@ import { DetailHeaderBar, PageFrame } from '@/components/layout';
 import { SmartCollectionModal } from '@/components/playlists/SmartCollectionModal';
 import { rulesToLibraryFilters, libraryFilterChips } from '@/lib/libraryFilters';
 import { useTags } from '@/hooks/useTags';
+import { formatTimestamp } from '@/lib';
 
 export interface SmartCollectionDetailProps {
   collectionId: string;
@@ -244,7 +245,7 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
                   </span>
                   {record.last_synced_at ? (
                     <span className="text-neutral-400">
-                      Last sync: {new Date(record.last_synced_at).toLocaleString()}
+                      Last sync: {formatTimestamp(record.last_synced_at)}
                     </span>
                   ) : (
                     <span className="text-neutral-500">Never synced</span>

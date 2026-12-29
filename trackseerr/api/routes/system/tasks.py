@@ -25,7 +25,7 @@ from trackseerr.api.schemas.system import (
     TaskProgress,
     TaskRunItem,
 )
-from trackseerr import art_pipeline, concert_refresh, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
+from trackseerr import art_cache_cleanup, art_pipeline, artist_genre_rebuild, concert_refresh, discover_warm, discovery_relink, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
 from trackseerr.acquisition_worker import acquisition_worker
 from trackseerr.update_check import (
     run_update_check,
@@ -94,6 +94,31 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+class TaskResultExample(ApiModel):
+    name: str
+    before: str = ""
+    after: str = ""
+
+
+class TaskLastResult(ApiModel):
+    """What the last run of a dry-run-capable task did (dry or real), for the Tasks page Results view."""
+
+    dry_run: bool
+    finished_at: Optional[str] = None
+    message: str = ""
+    changed: int = 0
+    unchanged: int = 0
+    unresolved: int = 0
+    unresolved_label: str = ""
+    not_looked_up: int = 0
+    from_albums: int = 0  # genre rebuild: artists filled from their album genres
+    from_files: int = 0  # genre rebuild: artists filled from genre tags in their files
+    from_lastfm: int = 0  # genre rebuild: artists filled from Last.fm top tags
+    examples: list[TaskResultExample] = []
+    collections: list[str] = []  # smart collections left with a genre nobody has (genre rebuild only)
+    has_collections: bool = False
+
+
 class ScheduledTaskItem(ApiModel):
     id: str
     name: str
@@ -117,9 +142,17 @@ class ScheduledTaskItem(ApiModel):
     last_duration_ms: Optional[int] = None
     current_run_started_at: Optional[str] = None
     progress: Optional[TaskProgress] = None
+    supports_dry_run: bool = False
+    last_result: Optional[TaskLastResult] = None
 
 
 VALID_TASK_IDS = set(TASKS)
+
+# Last-run result readers for the tasks that can be previewed (TaskSpec.supports_dry_run).
+_DRY_RUN_RESULTS: dict[str, Callable[[], Optional[dict[str, Any]]]] = {
+    "discovery_relink": discovery_relink.last_result,
+    "artist_genre_rebuild": artist_genre_rebuild.last_result,
+}
 
 
 # Tasks an admin can start by hand (the POST /run branches below).
@@ -135,12 +168,16 @@ _MANUAL_RUNNABLE = {
     "download_queue_monitor",
     "artist_metadata_refresh",
     "art_thumbnail_backfill",
+    "unowned_art_cleanup",
     "seed_cleanup",
     "pack_index",
     "library_health",
     "recycle_bin_cleanup",
     "inbox_import",
     "concert_refresh",
+    "discover_warm",
+    "discovery_relink",
+    "artist_genre_rebuild",
     "lidarr_request_retry",
     "scrobble_sync",
     "mix_generation",
@@ -249,9 +286,10 @@ def get_all_scheduled_tasks(
     try:
         latest = db.latest_task_runs()
         finished = db.latest_finished_task_runs()
+        schedulable = db.latest_schedulable_task_runs()
     except sqlite3.Error as exc:
         logger.warning("Could not read the task run history: %s", safe_exc(exc))
-        latest, finished = {}, {}
+        latest, finished, schedulable = {}, {}, {}
 
     # Worker-owned state, each read once. These are in-memory except the three that read the database.
     scan_stat = library_scanner.get_status()
@@ -264,6 +302,9 @@ def get_all_scheduled_tasks(
     rb_stat = recycle_bin.get_status()
     inbox_stat = inbox.get_status()
     concert_stat = concert_refresh.get_status()
+    warm_stat = discover_warm.get_status()
+    relink_stat = discovery_relink.get_status()
+    genre_rebuild_stat = artist_genre_rebuild.get_status()
     mig_stat = lidarr_migration_job.get_status()
     try:
         lh_run = db.get_last_library_health_run() or {}
@@ -324,6 +365,7 @@ def get_all_scheduled_tasks(
             False,
         ),
         "art_thumbnail_backfill": ("running" if "art_thumbnail_backfill" in _running_tasks else "idle", None, False),
+        "unowned_art_cleanup": ("running" if "unowned_art_cleanup" in _running_tasks else "idle", None, False),
         "track_credits_backfill": ("running" if "track_credits_backfill" in _running_tasks else "idle", None, False),
         "acoustid_contribute": ("running" if "acoustid_contribute" in _running_tasks else "idle", None, False),
         "mb_release_match": ("running" if "mb_release_match" in _running_tasks else "idle", None, False),
@@ -378,6 +420,21 @@ def get_all_scheduled_tasks(
             (concert_stat.get("last_run") or {}).get("finished_at"),
             False,
         ),
+        "discover_warm": (
+            "running" if (warm_stat.get("running") or "discover_warm" in _running_tasks) else "idle",
+            (warm_stat.get("last_run") or {}).get("finished_at"),
+            False,
+        ),
+        "discovery_relink": (
+            "running" if (relink_stat.get("running") or "discovery_relink" in _running_tasks) else "idle",
+            (relink_stat.get("last_run") or {}).get("finished_at"),
+            False,
+        ),
+        "artist_genre_rebuild": (
+            "running" if (genre_rebuild_stat.get("running") or "artist_genre_rebuild" in _running_tasks) else "idle",
+            (genre_rebuild_stat.get("last_run") or {}).get("finished_at"),
+            False,
+        ),
         "lidarr_request_retry": (
             "running" if "lidarr_request_retry" in _running_tasks else "idle",
             library_manager.last_retry_sweep_at,
@@ -415,7 +472,8 @@ def get_all_scheduled_tasks(
             if latest_row
             else worker_last
         )
-        last_finished = (finished_row or {}).get("finished_at") if latest_row else worker_last
+        schedulable_row = schedulable.get(spec.id)
+        last_schedulable = (schedulable_row or {}).get("finished_at") if latest_row else worker_last
         effective = effective_interval_seconds(db, config, spec.id)
         unscheduled = schedule_disabled(config, spec.id)
         if unscheduled:
@@ -463,11 +521,13 @@ def get_all_scheduled_tasks(
                 editable=spec.editable and not unscheduled,
                 next_run_at=None
                 if (status_val in ("running", "paused") or unscheduled)
-                else next_run_at(spec, effective, last_finished),
+                else next_run_at(spec, effective, last_schedulable),
                 last_run_status=(finished_row or {}).get("status"),
                 last_duration_ms=(finished_row or {}).get("duration_ms"),
                 current_run_started_at=(latest_row or {}).get("started_at") if db_running else None,
                 progress=_task_progress(spec.id, status_val == "running"),
+                supports_dry_run=spec.supports_dry_run,
+                last_result=_DRY_RUN_RESULTS[spec.id]() if spec.supports_dry_run else None,
             )
         )
 
@@ -724,6 +784,7 @@ def trigger_library_retag(
 @router.post("/tasks/{task_id}/run", response_model=TaskActionResult, response_model_exclude_unset=True, summary="Trigger a scheduled task manually")
 def run_scheduled_task(  # noqa: C901, PLR0915
     task_id: str,
+    dry_run: bool = False,
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
     plex_client: Optional[Any] = Depends(get_media_client),
@@ -770,6 +831,15 @@ def run_scheduled_task(  # noqa: C901, PLR0915
     elif task_id == "inbox_import":
         if not inbox.start_inbox_import_async(db, config):
             return {"success": True, "message": "Task 'inbox_import' is already running"}
+    elif task_id == "discover_warm":
+        if not discover_warm.start_discover_warm_async(db, config):
+            return {"success": True, "message": "Task 'discover_warm' is already running"}
+    elif task_id == "discovery_relink":
+        if not discovery_relink.start_discovery_relink_async(db, config, dry_run=dry_run):
+            return {"success": True, "message": "Task 'discovery_relink' is already running"}
+    elif task_id == "artist_genre_rebuild":
+        if not artist_genre_rebuild.start_artist_genre_rebuild_async(db, dry_run=dry_run):
+            return {"success": True, "message": "Task 'artist_genre_rebuild' is already running"}
     elif task_id == "concert_refresh":
         if not concert_refresh.start_concert_refresh_async(db, config):
             return {"success": True, "message": "Task 'concert_refresh' is already running"}
@@ -878,22 +948,51 @@ def run_scheduled_task(  # noqa: C901, PLR0915
         with _tasks_lock:
             if "art_thumbnail_backfill" in _running_tasks:
                 return {"success": True, "message": "Task 'art_thumbnail_backfill' is already running"}
+            if art_pipeline.ART_MAINTENANCE_LOCK.locked():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Another artwork task (thumbnail backfill or cleanup) is running; try again when it finishes.",
+                )
             _running_tasks.add("art_thumbnail_backfill")
 
         def _art_backfill_thread():
-            handle = RunHandle()
-            task_manager.register_manual_run("art_thumbnail_backfill", handle)
             try:
                 # Records its own run (trigger manual) and refuses to overlap another backfill.
-                art_pipeline.run_backfill_task(db, TRIGGER_MANUAL, should_stop=handle.should_stop)
+                art_pipeline.run_backfill_task(db, TRIGGER_MANUAL)
             except Exception as exc:  # the run is recorded as failed; keep the thread from dying silently
                 logger.error("Artwork thumbnail backfill failed: %s", safe_exc(exc))
             finally:
-                task_manager.unregister_manual_run("art_thumbnail_backfill", handle)
                 with _tasks_lock:
                     _running_tasks.discard("art_thumbnail_backfill")
 
         threading.Thread(target=_art_backfill_thread, daemon=True, name="ArtBackfillTask").start()
+
+    elif task_id == "unowned_art_cleanup":
+        if get_library_mode(db) == MODE_LIDARR:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Not used in Lidarr mode.",
+            )
+        with _tasks_lock:
+            if "unowned_art_cleanup" in _running_tasks:
+                return {"success": True, "message": "Task 'unowned_art_cleanup' is already running"}
+            if art_pipeline.ART_MAINTENANCE_LOCK.locked():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Another artwork task (thumbnail backfill or cleanup) is running; try again when it finishes.",
+                )
+            _running_tasks.add("unowned_art_cleanup")
+
+        def _art_cleanup_thread():
+            try:
+                art_cache_cleanup.run_cleanup_task(db, TRIGGER_MANUAL)
+            except Exception as exc:  # the run is recorded as failed; keep the thread from dying silently
+                logger.error("Unowned artwork cleanup failed: %s", safe_exc(exc))
+            finally:
+                with _tasks_lock:
+                    _running_tasks.discard("unowned_art_cleanup")
+
+        threading.Thread(target=_art_cleanup_thread, daemon=True, name="ManualArtCacheCleanupTask").start()
 
     elif task_id == "scrobble_sync":
         def _scrobble(run: RunHandle) -> None:

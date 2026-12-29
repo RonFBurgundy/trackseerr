@@ -232,7 +232,7 @@ def list_wrong_files(db: Any) -> dict[str, Any]:
         track = db.get_library_track(row["track_id"])
         if not track:
             continue
-        verdict = verdict_for(db, row, track, row["current_path"])
+        verdict = verdict_for(db, row, track, row["current_path"], current_size=row.get("current_size"))
         if verdict is None:
             continue
         checked += 1

@@ -97,19 +97,20 @@ def _get_json(
     ``backoff`` replaces the default 1 s / 2 s waits; ``busy_is_rate_limit`` makes a final 503 raise
     ``ProviderRateLimited`` like a 429 (MusicBrainz answers 503 when over its rate limit).
     """
-    safe = _redact(params)
     if backoff is not None:
         retries = len(backoff)
     for attempt in range(retries + 1):
         try:
             resp = session.get(url, params=params, headers=headers, timeout=timeout)
         except requests.RequestException as exc:
-            logger.warning("Concert provider request failed url=%s params=%s: %s", url, safe, _scrub(str(exc)))
+            logger.warning("Concert provider request failed url=%s: %s", _scrub(url), _scrub(str(exc)))
             raise ConcertProviderError(_scrub(f"request to {url} failed: {exc}")) from exc
         status = resp.status_code
         if status in _RETRY_STATUSES:
             retry_after = _retry_after_seconds(resp)
-            logger.warning("Concert provider %s returned %s (attempt %d)", url, status, attempt + 1)
+            # MusicBrainz "busy" answers are reported once per refresh by the caller, not per attempt.
+            attempt_log = logger.debug if busy_is_rate_limit else logger.warning
+            attempt_log("Concert provider %s returned %s (attempt %d)", url, status, attempt + 1)
             if attempt < retries:
                 default_wait = backoff[attempt] if backoff is not None else float(2**attempt)
                 sleep(retry_after if retry_after is not None else default_wait)
@@ -121,7 +122,7 @@ def _get_json(
             logger.warning("Concert provider %s rejected credentials (HTTP %s)", url, status)
             raise ProviderAuthError(f"{url} rejected the key (HTTP {status})")
         if not 200 <= status < 300:
-            logger.warning("Concert provider %s returned HTTP %s params=%s", url, status, safe)
+            logger.warning("Concert provider %s returned HTTP %s", _scrub(url), status)
             raise ConcertProviderError(f"{url} returned HTTP {status}")
         try:
             data = resp.json()
@@ -583,7 +584,10 @@ def _mb_place(
     try:
         data = _mb_get(session, MUSICBRAINZ_PLACE_URL + place_id, {"fmt": "json"}, min_interval, sleep)
     except ConcertProviderError as exc:
-        logger.warning("MusicBrainz place lookup failed for %s: %s", place_id, _scrub(str(exc)))
+        busy = isinstance(exc, ProviderRateLimited)
+        (logger.debug if busy else logger.warning)(
+            "MusicBrainz place lookup failed for %s: %s", place_id, _scrub(str(exc))
+        )
         _mb_place_misses.add(place_id)  # not cached across runs, but not repeated within this one
         if isinstance(exc, ProviderRateLimited):
             raise  # MusicBrainz is busy: let the caller's circuit breaker see it

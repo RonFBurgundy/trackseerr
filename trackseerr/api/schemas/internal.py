@@ -42,3 +42,9 @@ class HeartbeatResponse(ApiModel):
     ok: bool
     protocol: int
     version: str
+
+
+class SharedSettingsResponse(ApiModel):
+    display_timezone: str
+    deezer_fallback_enabled: bool
+    itunes_fallback_enabled: bool

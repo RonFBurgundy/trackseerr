@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
@@ -21,10 +21,12 @@ from trackseerr.api.dependencies import (
     require_user,
     tier_of,
 )
+from trackseerr.api.routes.account import account_user_or_acting_key
 from trackseerr.concert_store import safe_http_url
 from trackseerr.api.routes.calendar import escape_ical_text, fold_ical_line
 from trackseerr.api.schemas.concerts import ConcertShow, ConcertShowList, SavedShowResponse
 from trackseerr.config import Config
+from trackseerr.show_taste import annotate_shows
 from trackseerr.local_login import DETAIL_THROTTLED, check_rate, throttle_key
 from trackseerr.storage import Database
 from trackseerr.storage_common import clean_library_name
@@ -81,6 +83,8 @@ def _shape(event: dict[str, Any], user: dict[str, Any], saved_ids: set[str]) -> 
         "provider": event["provider"],
         "artists": artists,
         "saved": event["id"] in saved_ids,
+        "reason": event.get("reason"),
+        "support_acts": list(event.get("support_acts") or []),
     }
 
 
@@ -100,10 +104,11 @@ def _last_refresh_finished(db: Database) -> Optional[str]:
 def shows_near_me(
     days: int = Query(90, ge=1, le=365),
     limit: int = Query(60, ge=1, le=200),
+    sort: Literal["date", "for_you"] = Query("date"),
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> ConcertShowList:
-    """Upcoming shows by library artists within the caller's saved radius."""
+    """Upcoming shows by library artists within the caller's saved radius; ``sort=for_you`` ranks by taste."""
     loc = db.get_concert_location(str(user["id"]))
     if not loc:
         return ConcertShowList(items=[], location_set=False, location_label=None)
@@ -117,6 +122,9 @@ def shows_near_me(
         limit=limit,
     )
     saved = _saved_ids(db, user)
+    events = annotate_shows(db, str(user["id"]), events)
+    if sort == "for_you":
+        events = sorted(events, key=lambda e: (-float(e.get("taste_score") or 0.0), e.get("local_date") or "", e.get("starts_at") or ""))
     return ConcertShowList(
         items=[_shape(e, user, saved) for e in events],
         location_set=True,
@@ -141,7 +149,7 @@ def shows_for_artist(
     name: Optional[str] = Query(None, max_length=200),
     artist_id: Optional[str] = Query(None),
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> ConcertShowList:
     """Upcoming shows for one library artist, with distance from the caller when they have a location."""
     if not name and not artist_id:
@@ -168,7 +176,7 @@ def shows_for_artist(
 
 
 @router.get("/saved", response_model=ConcertShowList)
-def saved_shows(db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)) -> ConcertShowList:
+def saved_shows(db: Database = Depends(get_db), user: dict[str, Any] = Depends(account_user_or_acting_key)) -> ConcertShowList:
     """The caller's saved upcoming shows."""
     events = db.list_saved_concert_shows(str(user["id"]), from_date=_today())
     loc = db.get_concert_location(str(user["id"]))
@@ -181,7 +189,7 @@ def saved_shows(db: Database = Depends(get_db), user: dict[str, Any] = Depends(r
 
 @router.put("/saved/{event_id}", response_model=SavedShowResponse)
 def save_show(
-    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)
+    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(account_user_or_acting_key)
 ) -> SavedShowResponse:
     """Save a show to the caller's list."""
     uid = _require_account_id(user)
@@ -192,7 +200,7 @@ def save_show(
 
 @router.delete("/saved/{event_id}", response_model=SavedShowResponse)
 def unsave_show(
-    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)
+    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(account_user_or_acting_key)
 ) -> SavedShowResponse:
     """Remove a show from the caller's list (idempotent)."""
     uid = _require_account_id(user)

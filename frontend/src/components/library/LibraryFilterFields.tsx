@@ -560,28 +560,28 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                 isMatch: filters.popularityMin === null && filters.popularityMax === null,
               },
               {
-                label: '10k+',
-                min: 10000,
-                max: null,
-                isMatch: filters.popularityMin === 10000 && filters.popularityMax === null,
-              },
-              {
-                label: '100k+',
-                min: 100000,
-                max: null,
-                isMatch: filters.popularityMin === 100000 && filters.popularityMax === null,
-              },
-              {
-                label: '1M+',
-                min: 1000000,
-                max: null,
-                isMatch: filters.popularityMin === 1000000 && filters.popularityMax === null,
-              },
-              {
                 label: 'Hidden gems',
                 min: null,
-                max: 10000,
-                isMatch: filters.popularityMin === null && filters.popularityMax === 10000,
+                max: 30,
+                isMatch: filters.popularityMin === null && filters.popularityMax === 30,
+              },
+              {
+                label: 'Known',
+                min: 40,
+                max: null,
+                isMatch: filters.popularityMin === 40 && filters.popularityMax === null,
+              },
+              {
+                label: 'Popular',
+                min: 60,
+                max: null,
+                isMatch: filters.popularityMin === 60 && filters.popularityMax === null,
+              },
+              {
+                label: 'Famous',
+                min: 80,
+                max: null,
+                isMatch: filters.popularityMin === 80 && filters.popularityMax === null,
               },
             ].map((preset) => (
               <button

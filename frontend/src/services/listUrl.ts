@@ -1,4 +1,5 @@
-import type { IndexQuery, ListQuery } from '@/types/activity';
+import { displayUtcOffsetMinutes } from '@/lib/time';
+import type { IndexQuery, ListQuery, LiteQuery } from '@/types/activity';
 
 function appendFilters(
   params: URLSearchParams,
@@ -27,10 +28,20 @@ export function buildListUrl(path: string, q: ListQuery): string {
   return `${path}?${params.toString()}`;
 }
 
+/** `path?sort_key=&sort_dir=&<filters>`; empty filter values are omitted (same params as `buildListUrl` without paging). */
+export function buildLiteUrl(path: string, q: LiteQuery): string {
+  const params = new URLSearchParams({
+    sort_key: q.sortKey,
+    sort_dir: q.sortDir,
+  });
+  appendFilters(params, q.filters);
+  return `${path}?${params.toString()}`;
+}
+
 /** `path/index?sort_key=&sort_dir=&<filters>` for a list's group index. */
 export function buildIndexUrl(path: string, q: IndexQuery): string {
   const params = new URLSearchParams({ sort_key: q.sortKey, sort_dir: q.sortDir });
   appendFilters(params, q.filters);
-  params.set('tz_offset', String(-new Date().getTimezoneOffset()));
+  params.set('tz_offset', String(displayUtcOffsetMinutes()));
   return `${path}/index?${params.toString()}`;
 }

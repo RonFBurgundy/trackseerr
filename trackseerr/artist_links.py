@@ -163,6 +163,8 @@ def _deezer_url(discovery_id: Optional[str]) -> Optional[str]:
 
 
 def _lookup_mbid_for_discovery(db: Database, discovery_id: str, enricher: Optional[MbidEnricherClient]) -> Optional[str]:
+    if discovery_id.startswith("musicbrainz:artist:"):
+        return discovery_id.removeprefix("musicbrainz:artist:").strip() or None
     url = _deezer_url(discovery_id)
     if url is None:
         return None

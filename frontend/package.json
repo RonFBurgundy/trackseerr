@@ -1,7 +1,7 @@
 {
   "name": "trackseerr-frontend",
   "private": true,
-  "version": "0.12.0",
+  "version": "0.13.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,10 +10,12 @@
     "gen:api": "node scripts/gen-api.mjs",
     "check:api": "node scripts/gen-api.mjs --check",
     "check:ui": "node scripts/check-ui-guard.mjs",
+    "test:spotify-parse": "node scripts/test-spotify-parse.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
     "@tanstack/react-virtual": "3.14.13",
+    "fflate": "^0.8.4",
     "lucide-react": "^0.475.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

@@ -7,7 +7,9 @@ from typing import Any, Optional
 
 import requests
 
-from trackseerr import for_me
+from trackseerr import for_me, listenbrainz_auth
+from trackseerr.artist_photos import artist_photo
+from trackseerr.similar_artists import artist_picture
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListError, get_json
 from trackseerr.clients.import_lists.listenbrainz import API_URL
@@ -16,7 +18,7 @@ from trackseerr.storage_common import clean_library_name
 logger = logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 6 * 3600
-SITEWIDE_COUNT = 50
+SITEWIDE_COUNT = 100
 _CAA_BASE_URL = "https://coverartarchive.org/release"
 
 ROWS: tuple[tuple[str, str, str, str], ...] = (
@@ -36,16 +38,24 @@ _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _building = False
 
 
-def fetch_sitewide(kind: str) -> list[dict[str, Any]]:
+def _discovery_db(discovery: Any) -> Any:
+    return getattr(getattr(discovery, "_store", None), "db", None)
+
+
+def fetch_sitewide(kind: str, db: Any = None) -> list[dict[str, Any]]:
     """Fetch ListenBrainz sitewide weekly stats for ``recordings``, ``release_groups``, or ``artists``."""
     endpoint = _KIND_ENDPOINTS.get(kind)
     if endpoint is None:
         raise ValueError(f"Unsupported ListenBrainz sitewide kind: {kind!r}")
+    if listenbrainz_auth.cooling_down():
+        return []
     path_segment, payload_key = endpoint
     url = f"{API_URL}/stats/sitewide/{path_segment}"
+    headers = listenbrainz_auth.service_headers(db) if db is not None else {}
     try:
-        data = get_json(url, params={"range": "week", "count": SITEWIDE_COUNT})
+        data = get_json(url, params={"range": "week", "count": SITEWIDE_COUNT}, headers=headers)
     except ImportListError as exc:
+        listenbrainz_auth.note_failure(exc.status)
         logger.warning("ListenBrainz sitewide %s fetch failed: %s", kind, exc)
         return []
     if not isinstance(data, dict):
@@ -108,6 +118,15 @@ def _resolve_artist(discovery: Any, entry: dict[str, Any]) -> Optional[dict[str,
     name = str(entry.get("artist_name") or "").strip()
     if not name:
         return None
+    mbid = str(entry.get("artist_mbid") or "").strip()
+    if mbid:
+        db = _discovery_db(discovery)
+        picture = (
+            artist_photo(db, mbid, allow_network=False) or artist_picture(db, discovery, name, mbid)
+            if db is not None
+            else None
+        )
+        return for_me._artist_card(f"musicbrainz:artist:{mbid}", name, picture)
     try:
         found = discovery.search_artist(name)
     except (requests.RequestException, ValueError, DiscoveryUpstreamError) as exc:
@@ -116,17 +135,11 @@ def _resolve_artist(discovery: Any, entry: dict[str, Any]) -> Optional[dict[str,
     if not isinstance(found, dict) or not found.get("id"):
         return None
     picture = found.get("picture") or found.get("cover_url") or found.get("image_url") or found.get("image")
-    return for_me._artist_card(
-        {
-            "id": found["id"],
-            "name": found.get("name") or name,
-            "picture": picture,
-        }
-    )
+    return for_me._artist_card(str(found["id"]), found.get("name") or name, picture)
 
 
 def _build_row_items(discovery: Any, row_key: str, lb_kind: str) -> list[dict[str, Any]]:
-    raw = fetch_sitewide(lb_kind)
+    raw = fetch_sitewide(lb_kind, db=_discovery_db(discovery))
     items: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     artist_counts: dict[str, int] = {}

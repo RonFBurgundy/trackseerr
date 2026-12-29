@@ -8,6 +8,8 @@ import { useLibraryHealth } from '@/hooks/useLibraryHealth';
 import { useSeedCleanup } from '@/hooks/useSeedCleanup';
 import { useSlskdChallenges } from '@/hooks/useSlskdChallenges';
 import { useHasDownloadClients } from '@/hooks/useHasDownloadClients';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
+import type { Navigate } from '@/hooks/useAppRoute';
 import type { ManualImportScope } from '@/types/manualImport';
 import type { LibraryHealthFinding, LibraryHealthRun } from '@/types/libraryHealth';
 import type { ActivityPanelProps } from './ActivityQueuePanel';
@@ -18,6 +20,7 @@ import { ReviewOrphans } from './ReviewOrphans';
 import { ReviewSeeding } from './ReviewSeeding';
 import { ReviewSlskdChallenges } from './ReviewSlskdChallenges';
 import { ReviewCleanupFailed } from './ReviewCleanupFailed';
+import { AlbumOverlay } from '@/components/library';
 import { SeedCleanupStrip } from './SeedCleanupStrip';
 import { fileName, weakMatchInfo } from './reviewCauses';
 import { isSeedCleanupKind } from './seedCleanupInfo';
@@ -25,6 +28,11 @@ import { isSeedCleanupKind } from './seedCleanupInfo';
 export interface NeedsReviewPanelProps extends ActivityPanelProps {
   /** Called whenever findings may have changed so the nav badge can refresh. */
   onChanged: () => void;
+  /** Report keys inside the album modal submit through this. */
+  issuesHook: UseIssuesReturn;
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  /** Deliberate jumps out of Needs review (artist page, another album). */
+  onNavigate: Navigate;
 }
 
 const num = (n: number | null): string => (n === null ? '-' : n.toLocaleString());
@@ -37,9 +45,10 @@ function statsLine(run: LibraryHealthRun, serverName: string): string {
   return `${num(run.disk_files)} files on disk · ${num(run.server_files)} in ${serverName} · ${num(run.unindexed)} not indexed · ${num(run.stale)} stale`;
 }
 
-export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onChanged }) => {
+export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onChanged, issuesHook, onToggleTrackMonitored, onNavigate }) => {
   const hl = useLibraryHealth({ onChanged, onToast });
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
+  const [openAlbumId, setOpenAlbumId] = useState<string | null>(null);
   const { data, loading, error, running, busy } = hl;
   const { refresh: refreshHealth } = hl;
   const handleCleanupFinished = useCallback((): void => {
@@ -62,6 +71,17 @@ export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onC
     void hl.refresh();
     onChanged();
   }, [hl, onChanged]);
+
+  const closeAlbum = useCallback((): void => {
+    setOpenAlbumId(null);
+    void refreshHealth();
+    onChanged();
+  }, [refreshHealth, onChanged]);
+
+  const albumToolChanged = useCallback((): void => {
+    void refreshHealth();
+    onChanged();
+  }, [refreshHealth, onChanged]);
 
   const { regularGroups, weak, orphans, failed } = useMemo(
     () => ({
@@ -189,7 +209,7 @@ export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onC
         ) : (
           <div className="space-y-4">
             {supported && regularGroups.length > 0 && (
-              <ReviewGroupList groups={regularGroups} findings={data.findings} busy={busy} onDismiss={hl.dismiss} onShorten={hl.shorten} />
+              <ReviewGroupList groups={regularGroups} findings={data.findings} busy={busy} onDismiss={hl.dismiss} onShorten={hl.shorten} onOpenAlbum={setOpenAlbumId} />
             )}
             {weak.length > 0 && <ReviewWeakMatches findings={weak} busy={busy} onRematch={rematch} onDismiss={hl.dismiss} />}
             {orphans.length > 0 && <ReviewOrphans findings={orphans} busy={busy} onRemove={hl.removeOrphan} />}
@@ -202,6 +222,16 @@ export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onC
         )}
       </div>
 
+      <AlbumOverlay
+        albumId={openAlbumId}
+        isAdmin
+        issuesHook={issuesHook}
+        onToggleTrackMonitored={onToggleTrackMonitored}
+        onToast={onToast}
+        onNavigate={onNavigate}
+        onClose={closeAlbum}
+        onChanged={albumToolChanged}
+      />
       <ManualImportModal scope={importScope} onClose={() => setImportScope(null)} onImported={afterImport} />
     </section>
   );

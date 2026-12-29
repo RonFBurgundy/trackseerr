@@ -36,6 +36,7 @@ from trackseerr.storage_common import (
     _titles_near_equal,
     clean_library_name,
 )
+from trackseerr.track_credits import strip_trailing_feat
 
 logger = logging.getLogger(__name__)
 
@@ -187,15 +188,39 @@ class LibraryCatalogStoreMixin:
             return self._map_library_album(row) if row else None
 
     @staticmethod
+    def _fetch_album_track_counts(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> dict[str, int]:
+        ids = [str(row["id"]) for row in rows]
+        placeholders = ",".join("?" for _ in ids)
+        cur = conn.execute(
+            f"SELECT album_id, COUNT(*) FROM library_tracks WHERE album_id IN ({placeholders}) GROUP BY album_id",
+            ids,
+        )
+        return {str(row[0]): int(row[1]) for row in cur.fetchall()}
+
+    @staticmethod
     def _pick_album_for_release_group(
-        rows: list[sqlite3.Row], release_group_id: str | None, require_unique: bool = False
+        rows: list[sqlite3.Row],
+        release_group_id: str | None,
+        require_unique: bool = False,
+        counts: dict[str, int] | None = None,
     ) -> sqlite3.Row | None:
         if not rows:
             return None
         if release_group_id is None:
             if require_unique and len(rows) > 1:
                 return None
-            return rows[0]
+            track_counts = counts or {}
+
+            def _rank(row: sqlite3.Row) -> tuple[int, int, int, int]:
+                n = track_counts.get(str(row["id"]), 0)
+                return (
+                    0 if n > 0 else 1,
+                    0 if row["album_type"] == "album" else 1,
+                    0 if row["mb_release_id"] else (1 if row["mb_release_group_id"] else 2),
+                    -n,
+                )
+
+            return min(rows, key=_rank)
         rg = str(release_group_id)
         same_rg = [row for row in rows if row["mb_release_group_id"] and str(row["mb_release_group_id"]) == rg]
         if same_rg:
@@ -221,7 +246,8 @@ class LibraryCatalogStoreMixin:
                 "SELECT * FROM library_albums WHERE artist_id = ? AND clean_title = ?",
                 (str(artist_id), clean),
             ).fetchall()
-            picked = self._pick_album_for_release_group(rows, release_group_id, require_unique=False)
+            counts = self._fetch_album_track_counts(conn, rows) if (release_group_id is None and len(rows) > 1) else None
+            picked = self._pick_album_for_release_group(rows, release_group_id, require_unique=False, counts=counts)
             if picked is not None:
                 return self._map_library_album(picked)
             all_rows = conn.execute(
@@ -1170,6 +1196,18 @@ class LibraryCatalogStoreMixin:
                         f"SELECT t.*, {has_file} FROM library_tracks t "
                         "WHERE t.album_id = ? AND REPLACE(t.clean_title, ' ', '') = ?",
                         (str(album_id), squashed),
+                    ).fetchall(),
+                    track_number,
+                    disc_number,
+                )
+                if row:
+                    return self._map_library_track(row)
+            bare_title = strip_trailing_feat(title or "")
+            if bare_title and bare_title != (title or "").strip():
+                row = self._pick_title_match(
+                    self.conn.execute(
+                        f"SELECT t.*, {has_file} FROM library_tracks t WHERE t.album_id = ? AND t.clean_title = ?",
+                        (str(album_id), clean_library_name(bare_title)),
                     ).fetchall(),
                     track_number,
                     disc_number,
@@ -2289,6 +2327,10 @@ class LibraryCatalogStoreMixin:
             self.conn.executemany(
                 "UPDATE library_files SET file_path = ?, relative_path = ? WHERE id = ?",
                 updates,
+            )
+            self.conn.executemany(
+                "UPDATE file_fingerprints SET file_path = ? WHERE file_id = ?",
+                [(new_path, fid) for new_path, _rel, fid in updates],
             )
             self.conn.commit()
             return len(updates)

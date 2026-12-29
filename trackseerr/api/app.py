@@ -16,6 +16,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 
 from trackseerr import __version__
+from trackseerr.api.response_models import UtcJSONResponse
 from trackseerr.boot import boot_state
 from trackseerr.media_server import MediaServerUnavailable, media_server_unavailable_response
 from trackseerr.api.routes import (
@@ -29,6 +30,7 @@ from trackseerr.api.routes import (
     backups,
     deployment,
     discovery,
+    taste_map,
     download_clients,
     import_lists,
     inbox,
@@ -271,6 +273,7 @@ def _build_api_router(app: FastAPI) -> APIRouter:
     api_router.include_router(sync.router, prefix="/sync", tags=["sync"])
     api_router.include_router(missing.router, prefix="/missing", tags=["missing"])
     api_router.include_router(discovery.router, prefix="/discovery", tags=["discovery"])
+    api_router.include_router(taste_map.router, prefix="/discovery/map", tags=["discovery"])
     api_router.include_router(requests.router, prefix="/requests", tags=["requests"])
     api_router.include_router(issues.router, prefix="/issues", tags=["issues"])
     api_router.include_router(library.router, prefix="/library", tags=["library"])
@@ -449,6 +452,7 @@ def create_app(
     app = FastAPI(
         title="TrackSeerr API",
         version=__version__,
+        default_response_class=UtcJSONResponse,
         docs_url="/api/docs" if docs_enabled else None,
         redoc_url="/api/redoc" if docs_enabled else None,
         openapi_url="/api/openapi.json" if docs_enabled else None,

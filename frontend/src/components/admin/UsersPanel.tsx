@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import { ShieldCheck, UserPlus } from 'lucide-react';
+import { RefreshCw, ShieldCheck, UserPlus } from 'lucide-react';
 import {
   ListRow,
   SearchBar,
@@ -15,9 +15,11 @@ import type { UseAdminUsersReturn } from '@/hooks/useAdminUsers';
 import { useListSelection } from '@/hooks/useListSelection';
 import { useServerUserLinks } from '@/hooks/useServerUserLinks';
 import { BulkPermissionsModal } from './BulkPermissionsModal';
+import { PlexCheckModal } from './PlexCheckModal';
 import { CreateUserModal } from './CreateUserModal';
 import { UserEditModal } from './UserEditModal';
 import { AccountDefaultsPanel } from './AccountDefaultsPanel';
+import { formatDate as formatDisplayDate } from '@/lib';
 
 export interface UsersPanelProps {
   adminHook: UseAdminUsersReturn;
@@ -25,12 +27,18 @@ export interface UsersPanelProps {
 }
 
 type TypeFilter = 'all' | AuthType;
-type StatusFilter = 'all' | 'active' | 'disabled';
+type StatusFilter = 'all' | 'active' | 'disabled' | 'not_linked';
+
+const STATUS_LABELS: Record<StatusFilter, string> = {
+  all: 'Any status',
+  active: 'active',
+  disabled: 'disabled',
+  not_linked: 'Not linked',
+};
 
 function formatDate(iso: string | null): string {
   if (!iso) return 'Never';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
+  return formatDisplayDate(iso);
 }
 
 export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId }) => {
@@ -41,6 +49,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [createOpen, setCreateOpen] = useState<boolean>(false);
+  const [plexCheckOpen, setPlexCheckOpen] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const { selected, setSelected, clear: clearSelection } = useListSelection();
   const [bulkUsers, setBulkUsers] = useState<AdminUser[] | null>(null);
@@ -56,6 +65,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
       if (typeFilter !== 'all' && u.auth_type !== typeFilter) return false;
       if (statusFilter === 'active' && u.disabled) return false;
       if (statusFilter === 'disabled' && !u.disabled) return false;
+      if (statusFilter === 'not_linked' && (u.linked || u.disabled)) return false;
       if (!q) return true;
       return u.username.toLowerCase().includes(q) || (u.email ?? '').toLowerCase().includes(q);
     });
@@ -84,7 +94,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
   return (
     <div className="space-y-4">
       <div className="flex items-stretch justify-between gap-2 sm:gap-3">
-        <TabStrip className="min-w-0 flex-1 sm:flex-none" fill>
+        <TabStrip aria-label="User management sections" className="min-w-0 flex-1 sm:flex-none" fill>
           <TapeDeckButton size="sm" active={section === 'users'} onClick={() => setSection('users')}>
             Users
           </TapeDeckButton>
@@ -104,6 +114,16 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
             collapseLabel
           >
             Edit permissions ({selectedUsers.length})
+          </TapeDeckButton>
+        )}
+        {section === 'users' && (
+          <TapeDeckButton
+            size="sm"
+            onClick={() => setPlexCheckOpen(true)}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+            collapseLabel
+          >
+            Check against Plex
           </TapeDeckButton>
         )}
         {section === 'users' && (
@@ -132,7 +152,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
               <SearchBar value={search} onChange={setSearch} placeholder="Search users..." />
             </div>
             <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
-              <TabStrip fill>
+              <TabStrip fill aria-label="Filter users by auth type">
                 {(['all', 'plex', 'local', 'jellyfin'] as const).map((t) => (
                   <TapeDeckButton
                     key={t}
@@ -144,15 +164,15 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
                   </TapeDeckButton>
                 ))}
               </TabStrip>
-              <TabStrip fill>
-                {(['all', 'active', 'disabled'] as const).map((s) => (
+              <TabStrip fill aria-label="Filter users by status">
+                {(['all', 'active', 'disabled', 'not_linked'] as const).map((s) => (
                   <TapeDeckButton
                     key={s}
                     size="sm"
                     active={statusFilter === s}
                     onClick={() => setStatusFilter(s)}
                   >
-                    {s === 'all' ? 'Any status' : s}
+                    {STATUS_LABELS[s]}
                   </TapeDeckButton>
                 ))}
               </TabStrip>
@@ -214,6 +234,14 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
                       <StatusChip tone={u.disabled ? 'off' : 'success'}>
                         {u.disabled ? 'Disabled' : 'Active'}
                       </StatusChip>
+                      {!u.linked && !u.disabled && (
+                        <StatusChip
+                          tone="attention"
+                          title="No linked media server account, so this user's plays are not recorded"
+                        >
+                          Not linked
+                        </StatusChip>
+                      )}
                       {u.auth_type === 'local' && (
                         <StatusChip tone={u.mfa_enabled ? 'success' : 'neutral'}>
                           {u.mfa_enabled ? 'MFA on' : 'MFA off'}
@@ -236,6 +264,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
         onClose={() => setCreateOpen(false)}
         onCreate={adminHook.create}
       />
+      {plexCheckOpen && <PlexCheckModal adminHook={adminHook} onClose={() => setPlexCheckOpen(false)} />}
       {bulkUsers && (
         <BulkPermissionsModal
           users={bulkUsers}

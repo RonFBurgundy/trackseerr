@@ -162,6 +162,7 @@ class RenamePreviewRequest(BaseModel):
     album_id: Optional[str] = None
     limit: int = 200
     file_ids: Optional[list[str]] = Field(default=None, max_length=1000)
+    track_id: Optional[str] = None
 
 class RenameApplyRequest(BaseModel):
     file_ids: list[str] = Field(default_factory=list)
@@ -185,6 +186,7 @@ class RenameRelinkBatchRequest(BaseModel):
 class RetagPreviewRequest(BaseModel):
     artist_id: Optional[str] = None
     album_id: Optional[str] = None
+    track_id: Optional[str] = None
     limit: int = Field(default=200, le=200, ge=1)
     offset: int = Field(default=0, ge=0)
 

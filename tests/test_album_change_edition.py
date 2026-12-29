@@ -470,6 +470,31 @@ def test_routes_list_preview_apply_and_404(db: Database, config: Config, headers
     assert db.get_library_album("alb-1")["edition_pinned"] is True
 
 
+def test_change_edition_starts_background_retag(
+    db: Database, config: Config, headers: dict[str, str], monkeypatch
+) -> None:
+    _seed_album(db, rg_id="rg-1", release_id="rel-std")
+    std = _make_release("rel-std", discs=[_std_tracks(12)])
+    dlx = _make_release("rel-dlx", discs=[_std_tracks(12), _deluxe_bonus_tracks(4)])
+    enricher = FakeEnricher({"rg-1": [std, dlx]})
+    client = _make_client(db, config, enricher)
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_album_files_in_background",
+        lambda _db, aid, **_kw: calls.append(aid),
+    )
+
+    resp = client.post("/api/library/albums/alb-1/edition", json={"release_id": "rel-dlx"}, headers=headers)
+    assert resp.status_code == 200
+    assert calls == ["alb-1"]
+
+    calls.clear()
+    bad = client.post("/api/library/albums/missing/edition", json={"release_id": "rel-dlx"}, headers=headers)
+    assert bad.status_code == 404
+    assert calls == []
+
+
 def test_apply_edition_respects_artist_monitor_option_existing(db: Database) -> None:
     db.upsert_library_artist(
         LibraryArtist(id="art-1", name="Kendrick Lamar", mbid="mbid-kl", monitored=True, monitor_option="existing")
@@ -612,3 +637,139 @@ def test_parse_release_media_preserves_format_for_edition_row() -> None:
     )
     row = album_editions.edition_row({"id": "rel-1", "media": media})
     assert row["formats"] == ["CD", "DVD-Video"]
+
+
+def test_audit_21_relink_adds_unmonitored_tracks(db: Database) -> None:
+    _seed_album(db, release_id="rel-std", monitored=True)
+    for i in range(1, 13):
+        db.upsert_library_track(
+            LibraryTrack(
+                id=f"trk-{i}", album_id="alb-1", artist_id="art-1", title=f"Song {i}",
+                track_number=i, disc_number=1, duration_seconds=180.0, mb_recording_id=f"rec-std-{i}",
+            )
+        )
+    dlx = _make_release("rel-dlx", date="2012-10-22", country="US", discs=[_std_tracks(12), _deluxe_bonus_tracks(4)])
+    album_editions.apply_edition(db, FakeEnricher({"rg-1": [dlx]}), "alb-1", "rel-dlx", monitor_added=False)
+    bonus = [t for t in db.list_library_tracks(album_id="alb-1", limit=100) if t["disc_number"] == 2]
+    assert len(bonus) == 4
+    assert all(t["monitored"] is False for t in bonus)
+
+
+class _InlineThread:
+    def __init__(self, target, daemon: bool = False, name: Optional[str] = None) -> None:
+        self._target = target
+
+    def start(self) -> None:
+        self._target()
+
+
+def test_change_edition_retag_skips_keep_tracks(
+    db: Database, config: Config, headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trackseerr.api.routes.library import tagging
+
+    _seed_album(db, rg_id="rg-1", release_id="rel-std")
+    for i in (1, 2):
+        tid = f"trk-{i}"
+        db.upsert_library_track(
+            LibraryTrack(
+                id=tid, album_id="alb-1", artist_id="art-1", title=f"Song {i}",
+                track_number=i, disc_number=1, duration_seconds=180.0, mb_recording_id=f"rec-std-{i}",
+            )
+        )
+        _attach_file(db, tid, "alb-1", "art-1")
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-keep", album_id="alb-1", artist_id="art-1", title="Unmatched Local Track",
+            track_number=99, disc_number=1, duration_seconds=150.0,
+        )
+    )
+    _attach_file(db, "trk-keep", "alb-1", "art-1")
+
+    dlx = _make_release("rel-dlx", discs=[_std_tracks(2)])
+    client = _make_client(db, config, FakeEnricher({"rg-1": [dlx]}))
+
+    seen: list[list[str]] = []
+    monkeypatch.setattr(tagging.threading, "Thread", _InlineThread)
+    monkeypatch.setattr(
+        tagging,
+        "retag_file_ids",
+        lambda _db, _plex, fids: seen.append(sorted(fids)) or {"retagged": len(fids), "errors": 0, "skipped": 0},
+    )
+
+    resp = client.post("/api/library/albums/alb-1/edition", json={"release_id": "rel-dlx"}, headers=headers)
+    assert resp.status_code == 200
+    assert "matched_track_ids" not in resp.json()
+    assert seen == [["file-trk-1", "file-trk-2"]]
+
+
+def test_change_edition_retag_db_error_returns_ok(
+    db: Database, config: Config, headers: dict[str, str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import sqlite3
+    from trackseerr.api.routes.library import tagging
+
+    _seed_album(db, rg_id="rg-1", release_id="rel-std")
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-1", album_id="alb-1", artist_id="art-1", title="Song 1",
+            track_number=1, disc_number=1, duration_seconds=180.0, mb_recording_id="rec-std-1",
+        )
+    )
+    _attach_file(db, "trk-1", "alb-1", "art-1")
+    dlx = _make_release("rel-dlx", discs=[_std_tracks(2)])
+    client = _make_client(db, config, FakeEnricher({"rg-1": [dlx]}))
+
+    def _boom(_db: Any, _aid: str, _tids: Any = None) -> list[str]:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(tagging.threading, "Thread", _InlineThread)
+    monkeypatch.setattr(tagging, "_collect_album_retag_file_ids", _boom)
+
+    with caplog.at_level("WARNING"):
+        resp = client.post("/api/library/albums/alb-1/edition", json={"release_id": "rel-dlx"}, headers=headers)
+
+    assert resp.status_code == 200
+    assert "Background retag for album alb-1 failed" in caplog.text
+
+
+def test_background_retag_passes_media_client(
+    db: Database, config: Config, headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trackseerr.api.dependencies import get_media_client
+    from trackseerr.api.routes.library import tagging
+
+    _seed_album(db, rg_id="rg-1", release_id="rel-std")
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-1", album_id="alb-1", artist_id="art-1", title="Song 1",
+            track_number=1, disc_number=1, duration_seconds=180.0, mb_recording_id="rec-std-1",
+        )
+    )
+    _attach_file(db, "trk-1", "alb-1", "art-1")
+    dlx = _make_release("rel-dlx", discs=[_std_tracks(2)])
+
+    fake_media_client = object()
+    app = create_app(db=db, config=config)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: config
+    app.dependency_overrides[get_mbid_enricher] = lambda: FakeEnricher({"rg-1": [dlx]})
+    app.dependency_overrides[get_discovery_client] = lambda: FakeDiscoveryClient()
+    app.dependency_overrides[get_media_client] = lambda: fake_media_client
+    client = TestClient(app)
+
+    seen_clients: list[Any] = []
+    monkeypatch.setattr(tagging.threading, "Thread", _InlineThread)
+    monkeypatch.setattr(
+        tagging,
+        "retag_file_ids",
+        lambda _db, plex, fids: seen_clients.append((plex, list(fids))) or {"retagged": len(fids), "errors": 0, "skipped": 0},
+    )
+
+    resp = client.post("/api/library/albums/alb-1/edition", json={"release_id": "rel-dlx"}, headers=headers)
+    assert resp.status_code == 200
+    assert seen_clients == [(fake_media_client, ["file-trk-1"])]
+
+    seen_clients.clear()
+    tagging.retag_files_in_background(db, ["file-trk-1"], plex_client=fake_media_client)
+    assert seen_clients == [(fake_media_client, ["file-trk-1"])]

@@ -12,7 +12,8 @@ import {
 } from '@/components/activity';
 import { useToast } from '@/hooks/useToast';
 import { useRefreshHandler } from '@/hooks/useRefreshHandler';
-import type { ActivitySub, NavigateOptions } from '@/hooks/useAppRoute';
+import type { ActivitySub, Navigate, NavigateOptions } from '@/hooks/useAppRoute';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
 
 const noop = (): void => undefined;
 
@@ -33,6 +34,11 @@ export interface ActivityViewProps {
   reviewCount?: number;
   /** Refreshes the nav badge after findings change. */
   onReviewChanged?: () => void;
+  /** Album modal tools in Needs review (report keys, track monitoring). */
+  issuesHook: UseIssuesReturn;
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  /** Jumps out of Needs review (artist page, another album). */
+  onNavigate: Navigate;
 }
 
 export const ActivityView: React.FC<ActivityViewProps> = ({
@@ -40,6 +46,9 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
   onSubChange,
   reviewCount = 0,
   onReviewChanged,
+  issuesHook,
+  onToggleTrackMonitored,
+  onNavigate,
 }) => {
   const { toast, showToast } = useToast();
   // Panels own their paged data; bumping the key remounts the active one, which reloads it from the server.
@@ -71,7 +80,15 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
       {tab === 'blocklist' && <ActivityBlocklistPanel onToast={showToast} />}
       {tab === 'exclusions' && <ActivityExclusionsPanel onToast={showToast} />}
       {tab === 'searches' && <ActivitySearchesPanel onToast={showToast} />}
-      {tab === 'review' && <NeedsReviewPanel onToast={showToast} onChanged={onReviewChanged ?? noop} />}
+      {tab === 'review' && (
+        <NeedsReviewPanel
+          onToast={showToast}
+          onChanged={onReviewChanged ?? noop}
+          issuesHook={issuesHook}
+          onToggleTrackMonitored={onToggleTrackMonitored}
+          onNavigate={onNavigate}
+        />
+      )}
       </React.Fragment>
     </PageFrame>
   );

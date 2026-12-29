@@ -1,8 +1,8 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
-import { useFocusedRow } from '@/hooks';
+import { useFocusedRow, useGemRowTracking, withoutHiddenArtists, type CardFeedbackHandler } from '@/hooks';
 import { ShowCard, ShowsEmptyLine, SetCityLine } from '@/components/concerts';
 import type { ConcertShow } from '@/types/concerts';
 import { relativeTime } from '@/components/issues/issueFormat';
@@ -10,7 +10,7 @@ import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { FeedRowFrame } from './FeedRowFrame';
 import { PickArtistsBanner } from './PickArtistsBanner';
-import { tasteSetupNeeds } from './TasteSetupLine';
+import { LIBRARY_TASTE_NOTE, LISTENBRAINZ_HISTORY_NUDGE, tasteSetupNeeds } from './TasteSetupLine';
 import { ViewMoreCard } from './ViewMoreCard';
 import { resolveItemStatus } from './itemStatus';
 
@@ -26,12 +26,13 @@ export interface ForMeFeedProps {
   loadingMoreByRow?: Record<string, boolean>;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
   onOpenItem: (item: DiscoveryItem) => void;
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  onFeedback?: CardFeedbackHandler;
+  /** Lowercased names of artists hidden this session; their cards are removed at once. */
+  hiddenArtists?: ReadonlySet<string>;
+  hiddenGenres?: ReadonlySet<string>;
   footer?: React.ReactNode;
   /** "Upcoming shows near you" row content, rendered where the layout places the `shows` row. Omit to hide it. */
   shows?: {
@@ -46,6 +47,8 @@ export interface ForMeFeedProps {
   onOpenAccount?: () => void;
   /** Which taste inputs the user has set up; drives the "Make Discover yours" row. */
   setup?: ForMeSetup | null;
+  /** `library` when the rows stand on the shared library until TrackSeerr learns this user's taste. */
+  profileSource?: 'personal' | 'library';
   onPickArtists?: () => void;
   showPickBanner?: boolean;
   onDismissPickBanner?: () => void;
@@ -54,9 +57,16 @@ export interface ForMeFeedProps {
   /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */
   onOpenTasks?: () => void;
   isAdmin?: boolean;
+  /** Scopes the remembered ListenBrainz nudge dismissal to this user. */
+  currentUserId?: string;
+  /** Called after the user undoes a hide in Customize rows, so the card stops being filtered out. */
+  onUndoHidden?: (kind: 'hide_artist' | 'hide_genre', name: string) => void;
 }
 
 const LB_PROMPT_DISMISSED_KEY = 'trackseerr.discover.lbPromptDismissed';
+
+/** Dismissal is remembered per user, so a second account on the same browser still sees the nudge. */
+const lbPromptKey = (userId: string | undefined): string => `${LB_PROMPT_DISMISSED_KEY}.${userId ?? 'anon'}`;
 
 interface ForMeRowSectionProps {
   row: ForMeRow;
@@ -67,12 +77,10 @@ interface ForMeRowSectionProps {
   isLoadingMore: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   onOpenItem: (item: DiscoveryItem) => void;
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  onFeedback?: CardFeedbackHandler;
   isAdmin?: boolean;
   footer?: React.ReactNode;
 }
@@ -86,15 +94,14 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
   isLoadingMore,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   onOpenItem,
   onRequestClick,
-  onPlayTrack,
   onOpenArtist,
+  onFeedback,
   isAdmin = false,
 }) => {
   const hasMore = row.total > row.items.length;
+  const tracked = useGemRowTracking(row.key, row.items, { onOpenItem, onRequestClick, onOpenArtist, onFeedback });
 
   const handleNearEnd = useCallback(() => {
     if (hasMore && !isLoadingMore) {
@@ -112,18 +119,16 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
     >
       {row.items.map((item) => {
         const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
-        const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
         return (
-          <div key={item.id} className="snap-start min-w-0">
+          <div key={item.id} ref={tracked.trackCard(item)} className="snap-start min-w-0">
             <DiscoveryCard
               item={item}
               status={status}
-              isPlayingThis={isPlayingThis}
-              onOpen={onOpenItem}
-              onRequest={onRequestClick}
-              onPlay={onPlayTrack}
-              onOpenArtist={onOpenArtist}
+              onOpen={tracked.onOpenItem}
+              onRequest={tracked.onRequestClick}
+              onOpenArtist={tracked.onOpenArtist}
+              onFeedback={tracked.onFeedback}
               isAdmin={isAdmin}
               className="h-full"
             />
@@ -152,7 +157,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
 ForMeRowSection.displayName = 'ForMeRowSection';
 
 export const ForMeFeed: React.FC<ForMeFeedProps> = ({
-  rows,
+  rows: allRows,
   isLoading,
   error,
   builtAt,
@@ -163,18 +168,19 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   loadingMoreByRow,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
   onOpenItem,
   onRequestClick,
-  onPlayTrack,
   onOpenArtist,
+  onFeedback,
+  hiddenArtists,
+  hiddenGenres,
   footer,
   shows,
   onToggleShow,
   onToast,
   onOpenAccount,
   setup,
+  profileSource = 'personal',
   onPickArtists,
   showPickBanner,
   onDismissPickBanner,
@@ -182,24 +188,32 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onSetupListenBrainz,
   onOpenTasks,
   isAdmin = false,
+  currentUserId,
+  onUndoHidden,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
-  const [lbPromptDismissed, setLbPromptDismissed] = useState<boolean>(() => {
+  const readLbDismissed = (userId: string | undefined): boolean => {
     try {
-      return window.localStorage.getItem(LB_PROMPT_DISMISSED_KEY) === '1';
+      return window.localStorage.getItem(lbPromptKey(userId)) === '1';
     } catch (err) {
       console.warn('Could not read the ListenBrainz prompt dismissal', err);
       return false;
     }
-  });
+  };
+  const [lbPromptDismissed, setLbPromptDismissed] = useState<boolean>(() => readLbDismissed(currentUserId));
+  const [lbPromptUser, setLbPromptUser] = useState<string | undefined>(currentUserId);
+  if (lbPromptUser !== currentUserId) {
+    setLbPromptUser(currentUserId);
+    setLbPromptDismissed(readLbDismissed(currentUserId));
+  }
   const dismissLbPrompt = useCallback(() => {
     setLbPromptDismissed(true);
     try {
-      window.localStorage.setItem(LB_PROMPT_DISMISSED_KEY, '1');
+      window.localStorage.setItem(lbPromptKey(currentUserId), '1');
     } catch (err) {
       console.warn('Could not remember the ListenBrainz prompt dismissal', err);
     }
-  }, []);
+  }, [currentUserId]);
   const containerRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -215,6 +229,10 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
     }
   }, []);
 
+  const rows = useMemo(
+    () => (hiddenArtists ? withoutHiddenArtists(allRows, hiddenArtists, hiddenGenres) : allRows),
+    [allRows, hiddenArtists, hiddenGenres],
+  );
   const rowKeys = useMemo(() => rows.map((r) => r.key), [rows]);
   const { focusedKey, mode } = useFocusedRow(containerRef, rowRefs, rowKeys);
 
@@ -283,6 +301,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-mono text-neutral-400">
           {builtAt ? `Updated ${relativeTime(builtAt)}` : ''}
+          {profileSource === 'library' ? `${builtAt ? ' · ' : ''}${LIBRARY_TASTE_NOTE}` : ''}
         </span>
         <div className="flex items-center gap-1.5">
           <TapeDeckButton
@@ -306,6 +325,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
         isOpen={isCustomizeOpen}
         onClose={() => setIsCustomizeOpen(false)}
         onSaved={() => onReload?.()}
+        onUndoHidden={onUndoHidden}
       />
 
       {isLoading && (
@@ -341,6 +361,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
             <PickArtistsBanner
               onDismiss={dismissLbPrompt}
               artUrls={bannerArtUrls}
+              message={needs.listenbrainzHasListens ? LISTENBRAINZ_HISTORY_NUDGE : undefined}
               listenBrainz={{ connected: false, onSetup: () => onSetupListenBrainz?.() }}
             />
           )}
@@ -357,12 +378,10 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               isLoadingMore={Boolean(loadingMoreByRow?.[row.key])}
               requestedIds={requestedIds}
               requestingId={requestingId}
-              currentPreviewTrackId={currentPreviewTrackId}
-              isPreviewPlaying={isPreviewPlaying}
               onOpenItem={onOpenItem}
               onRequestClick={onRequestClick}
-              onPlayTrack={onPlayTrack}
               onOpenArtist={onOpenArtist}
+              onFeedback={onFeedback}
               isAdmin={isAdmin}
             />
           ))}

@@ -1,6 +1,8 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { isRowToggleClick } from './rowClick';
+import { OPEN_TEXT_CLASS, OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
 import type { FlatListColumn, MobileCardLayout, RowTone } from './FlatList';
 import { TONE_CLASS } from './FlatList';
 
@@ -49,6 +51,7 @@ function ItemCardInner<T>({
   className = '',
 }: ItemCardProps<T>): React.ReactElement | null {
   const detailsId = useId();
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [textOpen, setTextOpen] = useState(false);
   const [clippable, setClippable] = useState(false);
   const textBlockRef = useRef<HTMLDivElement>(null);
@@ -100,7 +103,14 @@ function ItemCardInner<T>({
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
-      className={`flex items-start gap-2.5 border-b border-[#1c1c1c] border-l-2 hover:bg-[#1a1a1a] px-3 py-2 sm:py-1.5 ${
+      onClick={
+        details != null && isDesktop && onToggleExpand
+          ? (e: React.MouseEvent<HTMLElement>) => {
+              if (isRowToggleClick(e)) onToggleExpand();
+            }
+          : undefined
+      }
+      className={`${details != null && onToggleExpand ? 'lg:cursor-pointer ' : ''}flex items-start gap-2.5 border-b border-[#1c1c1c] border-l-2 hover:bg-[#1a1a1a] px-3 py-2 sm:py-1.5 ${
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
       } ${selected ? 'bg-[#e5a00d]/5' : 'bg-[#141414]'} ${className}`}
     >
@@ -123,7 +133,7 @@ function ItemCardInner<T>({
             role={clippable ? 'button' : undefined}
             tabIndex={clippable ? 0 : undefined}
             aria-expanded={clippable ? textOpen : undefined}
-            className={`min-w-0 flex-1 cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+            className={`min-w-0 flex-1 cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
             onClick={handleTextClick}
             onKeyDown={clippable ? handleTextKeyDown : undefined}
           >
@@ -132,7 +142,7 @@ function ItemCardInner<T>({
             <div className={`hidden sm:flex items-baseline ${textOpen ? 'flex-wrap' : ''} gap-1.5 min-w-0 text-sm leading-5`}>
               <div
                 data-clip
-                className={`font-bold text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+                className={`font-bold text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate shrink-0 max-w-[45%]'}`}
               >
                 {split.title.render(item)}
               </div>
@@ -144,7 +154,7 @@ function ItemCardInner<T>({
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
                       <span
                         data-clip
-                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                        className={textOpen ? 'whitespace-normal break-words' : 'min-w-0 truncate flex-[1_1_0%] max-w-fit'}
                       >
                         {col.render(item)}
                       </span>
@@ -169,7 +179,7 @@ function ItemCardInner<T>({
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
                       <span
                         data-clip
-                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                        className={textOpen ? 'whitespace-normal break-words' : 'min-w-0 truncate flex-[1_1_0%] max-w-fit'}
                       >
                         {col.render(item)}
                       </span>
@@ -203,11 +213,12 @@ function ItemCardInner<T>({
         {(split.end.length > 0 || split.meta.length > 0) && (
           <div className="flex items-center gap-2 text-xs min-w-0">
             {split.meta.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 text-neutral-400">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 overflow-hidden text-neutral-400">
                 {split.meta.map((c) => {
                   const rendered = c.render(item);
                   return rendered != null && rendered !== false ? (
-                    <span key={c.key} className="min-w-0">
+                    <span key={c.key} className="min-w-0 max-w-full truncate">
+                      {c.cardLabel && <span className="text-neutral-500">{c.cardLabel} </span>}
                       {rendered}
                     </span>
                   ) : null;
@@ -230,7 +241,7 @@ function ItemCardInner<T>({
 
         {/* Expanded details */}
         {expanded && details != null && (
-          <div id={detailsId} className="pt-1 text-tiny font-mono text-neutral-400">
+          <div id={detailsId} data-row-control className="pt-1 text-tiny font-mono text-neutral-400">
             {details}
           </div>
         )}

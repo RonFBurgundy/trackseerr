@@ -2,8 +2,10 @@
 
 from collections import deque
 import concurrent.futures
+import contextvars
 import copy
 import logging
+import sqlite3
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Optional
@@ -11,9 +13,12 @@ import urllib.parse
 
 import requests
 
+from trackseerr import fallback_sources
+from trackseerr.clients import discovery_mb_search
 from trackseerr.album_years import normalize_release_date
 from trackseerr.models import DiscoveryItem
 from trackseerr.track_counts import positive_int
+from trackseerr.storage_common import clean_library_name
 from trackseerr.system_paths import is_system_folder_name
 
 if TYPE_CHECKING:
@@ -25,6 +30,44 @@ _DEEZER_PACER_LOCK = threading.Lock()
 _DEEZER_REQUEST_TIMESTAMPS: deque[float] = deque()
 _DEEZER_MAX_REQUESTS_PER_WINDOW = 40
 _DEEZER_WINDOW_SECONDS = 5.0
+
+_LB_FRESH_URL = "https://api.listenbrainz.org/1/explore/fresh-releases/"
+_LB_CACHE_TTL_SECONDS = 3 * 3600.0
+_LB_TRENDING_KEY = "lb:trending:v2"
+_LB_TRENDING_POOL = 200
+_LB_NEW_RELEASES_KEY = "lb:new_releases:v1"
+_CAA_RELEASE_URL = "https://coverartarchive.org/release"
+
+
+def _caa_cover(entry: dict[str, Any]) -> Optional[str]:
+    """Cover Art Archive thumbnail for a ListenBrainz row's ``caa_release_mbid`` (and ``caa_id`` when present)."""
+    release_mbid = str(entry.get("caa_release_mbid") or "").strip()
+    if not release_mbid:
+        return None
+    caa_id = entry.get("caa_id")
+    if isinstance(caa_id, int) and not isinstance(caa_id, bool):
+        return f"{_CAA_RELEASE_URL}/{release_mbid}/{caa_id}-250.jpg"
+    return f"{_CAA_RELEASE_URL}/{release_mbid}/front-250"
+
+
+def _lb_nocover(entry: dict[str, Any]) -> bool:
+    """True when the row has no usable ``caa_id`` (a ``front-250`` URL may 404, so a cover fallback may fill it)."""
+    caa_id = entry.get("caa_id")
+    return not isinstance(caa_id, int) or isinstance(caa_id, bool)
+
+
+def _lb_artist_ref(entry: dict[str, Any]) -> Optional[str]:
+    mbids = entry.get("artist_mbids")
+    if isinstance(mbids, list) and mbids and str(mbids[0]).strip():
+        return f"musicbrainz:artist:{str(mbids[0]).strip()}"
+    return None
+
+
+def _lb_listens(entry: dict[str, Any]) -> int:
+    try:
+        return int(entry.get("listen_count") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _reset_deezer_pacer() -> None:
@@ -95,13 +138,17 @@ class DiscoveryClient:
         ttl_seconds: float = 900.0,
         timeout: float = 5.0,
         store: Optional["MbMetadataStore"] = None,
+        db: Optional[Any] = None,
     ) -> None:
+        self._db = db  # read by the Deezer/iTunes fallback switches; None means "always allowed"
         self.ttl_seconds = float(ttl_seconds)
         self.timeout = float(timeout)
         self._store = store
         self._cache: dict[str, tuple[float, Any]] = {}
         self._lock = threading.Lock()
         self._network_requests: int = 0
+        self._mb_inflight: dict[tuple[str, str, int], concurrent.futures.Future] = {}
+        self._mb_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
         self._cache_hits: int = 0
         self.session = requests.Session()
         self.session.headers.update(
@@ -159,6 +206,9 @@ class DiscoveryClient:
 
     def _deezer_get(self, url: str, **kwargs: Any) -> Optional[requests.Response]:
         """Paced, quota-aware GET request to Deezer API with one retry on rate limit."""
+        if not fallback_sources.deezer_enabled(self._db):
+            logger.debug("Deezer fallback is off; skipping %s", url)
+            return None
         kwargs.setdefault("timeout", self.timeout)
 
         for attempt in range(2):
@@ -194,12 +244,23 @@ class DiscoveryClient:
     # -------------------------------------------------------------------------
 
     def get_trending(self, limit: int = 25) -> list[dict[str, Any]]:
-        """Retrieves top trending tracks and albums from Deezer charts with iTunes fallback."""
+        """Top trending tracks and albums from ListenBrainz sitewide charts; Deezer then iTunes only as fallbacks."""
         cache_key = f"trending:{limit}"
         cached = self._get_cached(cache_key)
         if cached is not None:
             return cached
 
+        items = self._listenbrainz_trending()
+        if items:
+            # Deep pool regardless of the row size: chart_personal caps per artist, re-ranks and cuts to size.
+            deduped = self._deduplicate_items(items, limit=_LB_TRENDING_POOL)
+        else:
+            deduped = self._deduplicate_items(self._fallback_trending(limit), limit=limit)
+        self._set_cached(cache_key, deduped)
+        return deduped
+
+    def _fallback_trending(self, limit: int) -> list[dict[str, Any]]:
+        """Deezer charts, then the iTunes top albums RSS when Deezer returns nothing."""
         items: list[dict[str, Any]] = []
 
         # 1. Attempt Deezer Charts
@@ -255,22 +316,25 @@ class DiscoveryClient:
         # 2. Fallback to iTunes Top Albums RSS if Deezer returned empty
         if not items:
             items = self._fetch_itunes_top_albums(limit=limit)
-
-        deduped = self._deduplicate_items(items, limit=limit)
-        self._set_cached(cache_key, deduped)
-        return deduped
+        return items
 
     def get_new_releases(self, limit: int = 25) -> list[dict[str, Any]]:
-        """Retrieves new release albums from iTunes RSS feed with Deezer fallback."""
+        """Albums released in the last 14 days from ListenBrainz (the whole pool, most listened first); iTunes then Deezer as fallbacks."""
         cache_key = f"new_releases:{limit}"
         cached = self._get_cached(cache_key)
         if cached is not None:
             return cached
 
-        # 1. Primary: iTunes Top Albums / New Releases RSS
+        items = self._listenbrainz_new_releases()
+        if items:
+            # The whole fresh pool: chart_personal filters and ranks it, then cuts it to the row size.
+            self._set_cached(cache_key, items)
+            return items
+
+        # Fallback 1: iTunes Top Albums / New Releases RSS
         items = self._fetch_itunes_top_albums(limit=limit)
 
-        # 2. Fallback: Deezer Chart Albums
+        # Fallback 2: Deezer Chart Albums
         if not items:
             try:
                 album_url = f"https://api.deezer.com/chart/0/albums?limit={limit}"
@@ -300,8 +364,238 @@ class DiscoveryClient:
         self._set_cached(cache_key, deduped)
         return deduped
 
+    # -------------------------------------------------------------------------
+    # ListenBrainz-first charts and new releases
+    # -------------------------------------------------------------------------
+
+    def _lb_sitewide(self, kind: str) -> list[dict[str, Any]]:
+        """ListenBrainz sitewide weekly chart rows (``recordings`` or ``release_groups``); [] while cooling down."""
+        from trackseerr import listenbrainz_auth
+        from trackseerr.discover_charts import fetch_sitewide
+
+        if listenbrainz_auth.cooling_down():
+            return []
+        return fetch_sitewide(kind, db=getattr(self._store, "db", None))
+
+    def _lb_fresh_releases(self) -> list[dict[str, Any]]:
+        """Raw ListenBrainz fresh-release rows for the past 14 days; [] on any failure or while cooling down."""
+        from trackseerr import listenbrainz_auth
+
+        if listenbrainz_auth.cooling_down():
+            return []
+        headers: dict[str, str] = {}
+        db = getattr(self._store, "db", None)
+        if db is not None:
+            headers = listenbrainz_auth.service_headers(db)
+        try:
+            with self._lock:
+                self._network_requests += 1
+            resp = self.session.get(
+                _LB_FRESH_URL,
+                params={"days": 14, "sort": "release_date", "past": "true", "future": "false"},
+                headers=headers,
+                timeout=max(self.timeout, 15.0),
+            )
+        except requests.RequestException as exc:
+            logger.warning("ListenBrainz fresh releases request failed: %s", exc)
+            return []
+        if resp.status_code != 200:
+            listenbrainz_auth.note_failure(resp.status_code)
+            logger.warning("ListenBrainz fresh releases returned HTTP %s", resp.status_code)
+            return []
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            logger.warning("ListenBrainz fresh releases returned invalid JSON: %s", exc)
+            return []
+        payload = data.get("payload") if isinstance(data, dict) else None
+        releases = payload.get("releases") if isinstance(payload, dict) else None
+        return [r for r in releases if isinstance(r, dict)] if isinstance(releases, list) else []
+
+    def _lb_store_get(self, key: str) -> Optional[list[dict[str, Any]]]:
+        if self._store is None:
+            return None
+        hit, data = self._store.get(key)
+        return data if hit and isinstance(data, list) and data else None
+
+    def _lb_store_put(self, key: str, kind: str, items: list[dict[str, Any]]) -> None:
+        if self._store is not None and items:
+            self._store.put(key, kind, items, _LB_CACHE_TTL_SECONDS)
+
+    def _listenbrainz_trending(self) -> list[dict[str, Any]]:
+        """Trending cards (recordings and release groups, alternating) built from the ListenBrainz sitewide charts."""
+        cached = self._lb_store_get(_LB_TRENDING_KEY)
+        if cached is not None:
+            return cached
+        tracks: list[dict[str, Any]] = []
+        for entry in self._lb_sitewide("recordings"):
+            mbid = str(entry.get("recording_mbid") or "").strip()
+            title = str(entry.get("track_name") or "").strip()
+            if not mbid or not title:
+                continue
+            album = str(entry.get("release_name") or "").strip() or None
+            card = (
+                DiscoveryItem(
+                    id=f"musicbrainz:recording:{mbid}",
+                    item_type="track",
+                    title=title,
+                    artist=str(entry.get("artist_name") or "").strip() or "Unknown Artist",
+                    album=album,
+                    cover_url=_caa_cover(entry),
+                    artist_discovery_id=_lb_artist_ref(entry),
+                ).to_dict()
+            )
+            card["_lb_nocover"] = _lb_nocover(entry)
+            tracks.append(card)
+        albums: list[dict[str, Any]] = []
+        for entry in self._lb_sitewide("release_groups"):
+            mbid = str(entry.get("release_group_mbid") or "").strip()
+            title = str(entry.get("release_group_name") or "").strip()
+            if not mbid or not title:
+                continue
+            card = (
+                DiscoveryItem(
+                    id=f"musicbrainz:release-group:{mbid}",
+                    item_type="album",
+                    title=title,
+                    artist=str(entry.get("artist_name") or "").strip() or "Unknown Artist",
+                    album=title,
+                    cover_url=_caa_cover(entry),
+                    artist_discovery_id=_lb_artist_ref(entry),
+                ).to_dict()
+            )
+            card["_lb_nocover"] = _lb_nocover(entry)
+            albums.append(card)
+        items: list[dict[str, Any]] = []
+        for idx in range(max(len(tracks), len(albums))):
+            if idx < len(tracks):
+                items.append(tracks[idx])
+            if idx < len(albums):
+                items.append(albums[idx])
+        self._lb_store_put(_LB_TRENDING_KEY, "lb_trending", items)
+        return items
+
+    def _listenbrainz_new_releases(self) -> list[dict[str, Any]]:
+        """Fresh albums and EPs first, then other releases; each group most listened first, then newest."""
+        cached = self._lb_store_get(_LB_NEW_RELEASES_KEY)
+        if cached is not None:
+            return cached
+        rows = self._lb_fresh_releases()
+        best: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            mbid = str(row.get("release_group_mbid") or "").strip()
+            title = str(row.get("release_name") or "").strip()
+            if not mbid or not title:
+                continue
+            known = best.get(mbid)
+            if known is None or _lb_listens(row) > _lb_listens(known):
+                best[mbid] = row
+
+        def sort_key(row: dict[str, Any]) -> tuple[int, int]:
+            primary = str(row.get("release_group_primary_type") or "")
+            return (0 if primary in ("Album", "EP") else 1, -_lb_listens(row))
+
+        # Stable two-pass sort: newest first, then Albums/EPs first and most listened first within that.
+        by_date = sorted(best.values(), key=lambda row: str(row.get("release_date") or ""), reverse=True)
+        items: list[dict[str, Any]] = []
+        for row in sorted(by_date, key=sort_key):
+            title = str(row.get("release_name") or "").strip()
+            card = (
+                DiscoveryItem(
+                    id=f"musicbrainz:release-group:{str(row.get('release_group_mbid')).strip()}",
+                    item_type="album",
+                    title=title,
+                    artist=str(row.get("artist_credit_name") or "").strip() or "Unknown Artist",
+                    album=title,
+                    cover_url=_caa_cover(row),
+                    release_date=normalize_release_date(row.get("release_date")),
+                    artist_discovery_id=_lb_artist_ref(row),
+                ).to_dict()
+            )
+            # Private ranking hints for chart_personal (stripped before the card leaves the API).
+            tags = row.get("release_tags")
+            card["_lb_listens"] = _lb_listens(row)
+            card["_lb_nocover"] = _lb_nocover(row)
+            card["_lb_type"] = str(row.get("release_group_primary_type") or "")
+            secondary = row.get("release_group_secondary_type")
+            if isinstance(secondary, str):
+                secondary = [secondary]
+            card["_lb_secondary"] = [str(t) for t in secondary] if isinstance(secondary, list) else []
+            card["_lb_tags"] = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
+            items.append(card)
+        self._lb_store_put(_LB_NEW_RELEASES_KEY, "lb_new_releases", items)
+        return items
+
+    @staticmethod
+    def _cover_key(artist: str, title: str) -> str:
+        return f"deezer_cover:v1:{artist.casefold()}:{title.casefold()}"
+
+    def cached_deezer_cover(self, artist: str, title: str) -> tuple[bool, Optional[str]]:
+        """Cache-only Deezer cover read for request paths: ``(known, cover)``; never makes a network call."""
+        if not fallback_sources.deezer_enabled(self._db):
+            return True, None
+        key = self._cover_key(artist, title)
+        if self._store is not None:
+            hit, data = self._store.get(key)
+            if hit and isinstance(data, str):
+                return True, data or None
+            return False, None
+        cached = self._get_cached(key)
+        return (True, cached or None) if cached is not None else (False, None)
+
+    def warm_deezer_covers(self, pairs: list[tuple[str, str]], limit: int = 10) -> bool:
+        """Start one background thread that resolves up to ``limit`` covers; False if one is already running."""
+        todo = pairs[:limit]
+        if not todo or not fallback_sources.deezer_enabled(self._db):
+            return False
+        with self._lock:
+            if getattr(self, "_cover_warming", False):
+                return False
+            self._cover_warming = True
+
+        def run() -> None:
+            try:
+                for artist, title in todo:
+                    try:
+                        self.deezer_cover(artist, title)
+                    except (requests.RequestException, ValueError, sqlite3.Error) as exc:
+                        logger.warning("Deezer cover warm failed for '%s - %s': %s", artist, title, exc)
+            finally:
+                with self._lock:
+                    self._cover_warming = False
+
+        try:
+            threading.Thread(target=run, name="deezer-cover-warm", daemon=True).start()
+        except RuntimeError as exc:
+            logger.warning("Failed to start Deezer cover warmer: %s", exc)
+            with self._lock:
+                self._cover_warming = False
+            return False
+        return True
+
+    def deezer_cover(self, artist: str, title: str) -> Optional[str]:
+        """Album cover from a Deezer album search (network on a miss; cached 7 days, misses 1 day). Not for request paths."""
+        from trackseerr.lidarr_release import titles_match
+
+        if not fallback_sources.deezer_enabled(self._db):
+            return None
+        known, cached = self.cached_deezer_cover(artist, title)
+        if known:
+            return cached
+        key = self._cover_key(artist, title)
+        cover = ""
+        for hit in self._search_deezer(f"{artist} {title}", "album", limit=5):
+            if hit.get("cover_url") and titles_match(hit.get("title"), title):
+                cover = str(hit["cover_url"])
+                break
+        if self._store is not None:
+            self._store.put(key, "deezer_cover", cover, 7 * 86400 if cover else 86400)
+        else:
+            self._set_cached(key, cover)
+        return cover or None
+
     def search(self, query: str, item_type: str = "all", limit: int = 25) -> list[dict[str, Any]]:
-        """Performs multi-source search across iTunes and Deezer public APIs."""
+        """Discover search: MusicBrainz leads for artists and albums; Deezer/iTunes are blended in only when it is weak."""
         clean_q = (query or "").strip()
         if not clean_q:
             return []
@@ -312,12 +606,100 @@ class DiscoveryClient:
         if cached is not None:
             return cached
 
-        items: list[dict[str, Any]] = []
+        deduped, cacheable = self._musicbrainz_first_search(clean_q, clean_type, limit)
+        if deduped is None:
+            deduped = self._deduplicate_items(self._provider_search(clean_q, clean_type, limit), limit=limit)
+        if cacheable and not (clean_type == "artist" and not deduped):
+            self._set_cached(cache_key, deduped)
+        return deduped
 
-        # Concurrently search Deezer and iTunes
+    def _mb_future(self, query: str, kind: str, limit: int) -> concurrent.futures.Future:
+        """The in-flight MusicBrainz search for this query (single flight), started in the background if none runs."""
+        key = (kind, clean_library_name(query), limit)
+        with self._lock:
+            future = self._mb_inflight.get(key)
+            if future is not None:
+                return future
+            if self._mb_pool is None:
+                self._mb_pool = concurrent.futures.ThreadPoolExecutor(max_workers=6, thread_name_prefix="mb-search")
+            future = self._mb_pool.submit(
+                contextvars.copy_context().run, discovery_mb_search.musicbrainz_results, self, query, kind, limit
+            )
+            self._mb_inflight[key] = future
+        future.add_done_callback(lambda _f, k=key: self._mb_forget(k))
+        return future
+
+    def _mb_forget(self, key: tuple[str, str, int]) -> None:
+        with self._lock:
+            self._mb_inflight.pop(key, None)
+
+    def _musicbrainz_first_search(
+        self, query: str, item_type: str, limit: int
+    ) -> tuple[Optional[list[dict[str, Any]]], bool]:
+        """``(cards, cacheable)``; cards is None when MusicBrainz is not used (the caller runs Deezer/iTunes alone).
+
+        MusicBrainz runs in the background while Deezer/iTunes (when enabled) answer at once. MusicBrainz gets 2 s
+        with a fallback, 6 s without; a slower one is left to finish into the metadata cache for the next search and
+        this answer is not cached. ``all`` asks for albums and songs."""
+        if self._store is None or not discovery_mb_search.uses_musicbrainz(item_type):
+            return None, True
+        kinds = ["album", "track"] if item_type == "all" else [item_type]
+        has_fallback = fallback_sources.deezer_enabled(self._db) or fallback_sources.itunes_enabled(self._db)
+        budget = discovery_mb_search.MB_BUDGET_WITH_FALLBACK if has_fallback else discovery_mb_search.MB_BUDGET_MB_ONLY
+        started = time.monotonic()
+        futures = {kind: self._mb_future(query, kind, limit) for kind in kinds}
+        provider: list[dict[str, Any]] = []
+        if has_fallback:
+            provider = self._deduplicate_items(self._provider_search(query, item_type, limit), limit=10_000)
+        answers: dict[str, Optional[tuple[list[tuple[float, dict[str, Any]]], int]]] = {}
+        for kind, future in futures.items():
+            try:
+                answers[kind] = future.result(timeout=max(0.0, budget - (time.monotonic() - started)))
+            except concurrent.futures.TimeoutError:
+                logger.info(
+                    "Discover search: MusicBrainz still working after %.1fs for %r; answering without it", budget, query
+                )
+                merged = discovery_mb_search.merge([], discovery_mb_search.score_legacy(provider, query), limit)
+                return merged, False
+            except (OSError, sqlite3.Error, RuntimeError, KeyError, TypeError, ValueError) as exc:
+                logger.warning("Discover search: MusicBrainz %s search failed for %r: %s", kind, query, exc)
+                answers[kind] = None
+        if all(answer is None for answer in answers.values()):
+            return self._deduplicate_items(provider, limit=limit), False
+        return self._blend_musicbrainz(answers, provider, query, item_type, limit)
+
+    @staticmethod
+    def _blend_musicbrainz(
+        answers: dict[str, Optional[tuple[list[tuple[float, dict[str, Any]]], int]]],
+        provider: list[dict[str, Any]],
+        query: str,
+        item_type: str,
+        limit: int,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Merge the MusicBrainz cards with the Deezer/iTunes ones that are still needed (a weak or silent kind)."""
+        mb_scored: list[tuple[float, dict[str, Any]]] = []
+        weak: dict[str, bool] = {}
+        for kind, answer in answers.items():
+            if answer is None:
+                weak[kind] = True
+                continue
+            mb_scored.extend(answer[0])
+            weak[kind] = discovery_mb_search.is_weak(len(answer[0]), answer[1])
+        if item_type == "all":
+            provider = [
+                it for it in provider if weak["track" if it.get("item_type") == "track" else "album"]
+            ]
+        elif not weak[item_type]:
+            provider = []
+        cacheable = all(answer is not None for answer in answers.values())
+        return discovery_mb_search.merge(mb_scored, discovery_mb_search.score_legacy(provider, query), limit), cacheable
+
+    def _provider_search(self, query: str, item_type: str, limit: int) -> list[dict[str, Any]]:
+        """Runs the Deezer and iTunes searches side by side (each is skipped when its fallback switch is off)."""
+        items: list[dict[str, Any]] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            future_deezer = executor.submit(self._search_deezer, clean_q, clean_type, limit)
-            future_itunes = executor.submit(self._search_itunes, clean_q, clean_type, limit)
+            future_deezer = executor.submit(self._search_deezer, query, item_type, limit)
+            future_itunes = executor.submit(self._search_itunes, query, item_type, limit)
 
             done, not_done = concurrent.futures.wait(
                 [future_deezer, future_itunes], timeout=self.timeout
@@ -333,11 +715,7 @@ class DiscoveryClient:
             for future in not_done:
                 logger.warning("DiscoveryClient search worker timed out after %ss", self.timeout)
                 future.cancel()
-
-        deduped = self._deduplicate_items(items, limit=limit)
-        if not (clean_type == "artist" and not deduped):
-            self._set_cached(cache_key, deduped)
-        return deduped
+        return items
 
     def search_artist(self, artist_name: str) -> Optional[dict[str, Any]]:
         """Queries Deezer public search API to resolve canonical artist metadata and ID."""
@@ -657,6 +1035,8 @@ class DiscoveryClient:
         elif clean_id.startswith("itunes:album:"):
             num_id = clean_id.removeprefix("itunes:album:")
             result = self._get_itunes_album_details(num_id)
+        elif clean_id.startswith("musicbrainz:release-group:"):
+            result = self._get_musicbrainz_album_details(clean_id.removeprefix("musicbrainz:release-group:"))
         elif clean_id.isdigit():
             result = self._get_deezer_album_details(clean_id)
             if result is None:
@@ -699,6 +1079,8 @@ class DiscoveryClient:
     def _get_deezer_track_details(self, num_id: str) -> Optional[dict[str, Any]]:  # noqa: C901
         """Deezer ``/track/{id}``; label/genres come from the (cached) album lookup and are omitted on failure."""
         if not num_id.isdigit():
+            return None
+        if not fallback_sources.deezer_enabled(self._db):
             return None
         try:
             resp = self._deezer_get(f"https://api.deezer.com/track/{num_id}")
@@ -768,6 +1150,8 @@ class DiscoveryClient:
 
     def _get_itunes_track_details(self, num_id: str) -> Optional[dict[str, Any]]:
         """iTunes lookup by track id."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return None
         if not num_id.isdigit():
             return None
         try:
@@ -835,7 +1219,9 @@ class DiscoveryClient:
                 return l2_data
 
         result: Optional[dict[str, Any]] = None
-        if clean_id.startswith("deezer:artist:"):
+        if clean_id.startswith("musicbrainz:artist:"):
+            result = self._get_musicbrainz_artist_details(clean_id.removeprefix("musicbrainz:artist:"))
+        elif clean_id.startswith("deezer:artist:"):
             num_id = clean_id.removeprefix("deezer:artist:")
             result = self._get_deezer_artist_details(num_id)
         elif clean_id.startswith("itunes:artist:"):
@@ -859,12 +1245,129 @@ class DiscoveryClient:
 
         return result
 
+    def _get_musicbrainz_artist_details(self, mbid: str) -> Optional[dict[str, Any]]:
+        """Artist page data from MusicBrainz (keyless): name, discography grouped by release type, picture."""
+        mbid = mbid.strip()
+        if not mbid or self._store is None:
+            return None
+        from trackseerr.mb_metadata_store import get_shared_enricher
+        from trackseerr.similar_artists import artist_picture
+
+        db = self._store.db
+        try:
+            enricher = get_shared_enricher(db)
+            details = enricher.get_artist_details(mbid)
+            if not details or not details.get("name"):
+                return None
+            groups = enricher.get_artist_discography(mbid)
+            name = str(details["name"]).strip()
+            image_url = artist_picture(db, self, name, mbid)
+        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
+            logger.warning("Error fetching MusicBrainz artist %s: %s", mbid, exc)
+            return None
+
+        buckets: dict[str, list[dict[str, Any]]] = {"albums": [], "singles_eps": [], "compilations": []}
+        for rg in groups or []:
+            if not isinstance(rg, dict) or not rg.get("id") or not rg.get("title"):
+                continue
+            kind = str(rg.get("album_type") or "album")
+            title = str(rg["title"]).strip()
+            item = {
+                "id": f"musicbrainz:release-group:{rg['id']}",
+                "item_type": "album",
+                "title": title,
+                "artist": name,
+                "album": title,
+                "cover_url": f"https://coverartarchive.org/release-group/{rg['id']}/front-250",
+                "release_date": normalize_release_date(rg.get("first_release_date")),
+                "record_type": kind,
+                "track_count": None,
+            }
+            if kind in ("single", "ep"):
+                buckets["singles_eps"].append(item)
+            elif kind == "compilation":
+                buckets["compilations"].append(item)
+            else:
+                buckets["albums"].append(item)
+        if not image_url:
+            # No ListenBrainz picture: borrow the front cover of the first album, else the first single or EP.
+            fallback = (buckets["albums"] or buckets["singles_eps"] or [None])[0]
+            image_url = fallback["cover_url"] if fallback else None
+        return {
+            "id": f"musicbrainz:artist:{mbid}",
+            "name": name,
+            "image_url": image_url,
+            "nb_album": sum(len(v) for v in buckets.values()),
+            "nb_fan": 0,
+            **buckets,
+        }
+
+    def _get_musicbrainz_album_details(self, rg_id: str) -> Optional[dict[str, Any]]:
+        """Album page data from a MusicBrainz release group (keyless; no previews). None when unknown."""
+        rg_id = rg_id.strip()
+        if not rg_id or self._store is None:
+            return None
+        from trackseerr.mb_metadata_store import get_shared_enricher
+
+        try:
+            enricher = get_shared_enricher(self._store.db)
+            summary = enricher.get_release_group_summary(rg_id)
+            if not summary:
+                return None
+            raw_tracks = enricher.get_release_group_tracks(rg_id)
+        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
+            logger.warning("Error fetching MusicBrainz release group %s: %s", rg_id, exc)
+            return None
+
+        title = str(summary["title"])
+        artist = str(summary.get("artist") or "").strip() or "Unknown Artist"
+        artist_mbid = summary.get("artist_mbid")
+        rel_date = normalize_release_date(summary.get("first_release_date"))
+        album_ref = f"musicbrainz:release-group:{summary.get('id') or rg_id}"
+        tracks: list[dict[str, Any]] = []
+        for t in raw_tracks or []:
+            if not isinstance(t, dict) or not t.get("title"):
+                continue
+            rec = t.get("mb_recording_id")
+            tracks.append(
+                {
+                    "id": f"musicbrainz:recording:{rec}" if rec else f"{album_ref}:track:{len(tracks) + 1}",
+                    "item_type": "track",
+                    "title": str(t["title"]),
+                    "artist": artist,
+                    "album": title,
+                    "track_number": int(t.get("track_number") or len(tracks) + 1),
+                    "disc_number": int(t.get("disc_number") or 1),
+                    "duration_seconds": int(t.get("duration_seconds") or 0),
+                    "preview_url": None,
+                    "release_date": rel_date,
+                    "album_discovery_id": album_ref,
+                }
+            )
+        return {
+            "id": album_ref,
+            "item_type": "album",
+            "title": title,
+            "artist": artist,
+            "artist_id": f"musicbrainz:artist:{artist_mbid}" if artist_mbid else None,
+            "cover_url": f"https://coverartarchive.org/release-group/{summary.get('id') or rg_id}/front-250",
+            "release_date": rel_date,
+            "label": None,
+            "record_type": summary.get("primary_type"),
+            "genres": [],
+            "duration_seconds": sum(t["duration_seconds"] for t in tracks),
+            "track_count": len(tracks),
+            "tracks": tracks,
+        }
+
     # -------------------------------------------------------------------------
     # Internal Helpers
     # -------------------------------------------------------------------------
 
     def _fetch_itunes_top_albums(self, limit: int = 25) -> list[dict[str, Any]]:
         """Fetches top albums from iTunes RSS JSON feed."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return []
         url = f"https://itunes.apple.com/us/rss/topalbums/limit={limit}/json"
         try:
             with self._lock:
@@ -989,6 +1492,8 @@ class DiscoveryClient:
 
     def _search_itunes(self, query: str, item_type: str, limit: int = 25) -> list[dict[str, Any]]:
         """Queries iTunes search API."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return []
         encoded_q = urllib.parse.quote(query)
         results: list[dict[str, Any]] = []
 
@@ -1160,6 +1665,8 @@ class DiscoveryClient:
 
     def _get_itunes_album_details(self, num_id: str) -> Optional[dict[str, Any]]:
         """Queries iTunes lookup API endpoint for album details and songs."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return None
         url = f"https://itunes.apple.com/lookup?id={num_id}&entity=song"
         try:
             with self._lock:
@@ -1343,6 +1850,8 @@ class DiscoveryClient:
 
     def _get_itunes_artist_details(self, num_id: str) -> Optional[dict[str, Any]]:
         """Queries iTunes lookup API endpoint for artist and discography."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return None
         url = f"https://itunes.apple.com/lookup?id={num_id}&entity=album&limit=100"
         try:
             with self._lock:

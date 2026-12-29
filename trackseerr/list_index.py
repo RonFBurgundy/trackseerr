@@ -107,11 +107,16 @@ class SortDef:
     expr: str
     kind: str
     unit: str = ""
+    then: tuple[str, ...] = ()
+    nulls_last: bool = False
 
 
-def order_clause(sort: SortDef, sort_dir: str, tiebreak: str) -> str:
+def order_clause(sort: SortDef, sort_dir: str, tiebreak: str, nulls_last: bool = False) -> str:
     direction = "DESC" if str(sort_dir).lower() == "desc" else "ASC"
-    return f"ORDER BY {sort.expr} {direction}, {tiebreak} {direction}"
+    parts = [f"{sort.expr} {direction}", *(f"{col} ASC" for col in sort.then), f"{tiebreak} {direction}"]
+    if nulls_last:
+        parts.insert(0, f"({sort.expr} IS NULL) ASC")
+    return f"ORDER BY {', '.join(parts)}"
 
 
 # ------------------------------------------------------------------------------------------------------- labels
@@ -320,7 +325,8 @@ def _number_groups(
 
 
 def build_index(
-    conn: sqlite3.Connection, frm: str, params: Sequence[Any], sort: SortDef, sort_dir: str
+    conn: sqlite3.Connection, frm: str, params: Sequence[Any], sort: SortDef, sort_dir: str,
+    nulls_last: bool = False,
 ) -> tuple[int, list[dict[str, Any]]]:
     """``(total, groups)`` for ``frm`` (a ``FROM ... [WHERE ...]`` fragment) in the list order of ``sort``/``sort_dir``."""
     if sort.kind == "name":
@@ -332,6 +338,8 @@ def build_index(
     else:
         asc = _number_groups(conn, frm, params, sort)
     ordered = list(reversed(asc)) if str(sort_dir).lower() == "desc" else asc
+    if nulls_last:
+        ordered = [g for g in ordered if g[0] != NULL_LABEL] + [g for g in ordered if g[0] == NULL_LABEL]
     groups: list[dict[str, Any]] = []
     offset = 0
     for label, count in ordered:

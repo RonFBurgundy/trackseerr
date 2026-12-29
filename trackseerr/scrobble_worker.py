@@ -29,6 +29,13 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
+def _plex_local_to_utc(dt: datetime) -> datetime:
+    """Convert a plexapi viewedAt datetime (naive local time) to aware UTC."""
+    if dt.tzinfo is None:
+        return dt.astimezone().astimezone(timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 class ScrobbleWorker:
     """Polls Plex history (fallback when webhooks are unavailable) and retries pending forwards."""
 
@@ -122,7 +129,7 @@ class ScrobbleWorker:
                 album=getattr(entry, "parentTitle", None),
                 rating_key=str(getattr(entry, "ratingKey", "") or "") or None,
                 duration_ms=getattr(entry, "duration", None),
-                played_at=_as_utc(viewed_at),
+                played_at=_plex_local_to_utc(viewed_at),
                 source="plex_history",
             )
             if listen_id is not None:

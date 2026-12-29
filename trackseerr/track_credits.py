@@ -7,12 +7,17 @@ import re
 import sqlite3
 from typing import Any, Optional
 
+from trackseerr.tag_options import TAG_FEATURED_ARTIST_MODES
+
 logger = logging.getLogger(__name__)
 
 REMIX_CREDIT_MODES = ("original", "remixer", "as_credited")
-FEATURED_ARTIST_MODES = ("in_title", "in_artist", "drop")
+FEATURED_ARTIST_MODES = ("in_title", "in_artist", "drop", "add_to_title")
 
 _FEAT_RE = re.compile(r"\b(feat|ft|featuring)\b\.?", re.IGNORECASE)
+_TITLE_CREDITED_RE = re.compile(
+    r"(?:[\(\[]\s*(?:feat|ft|featuring)\b|\b(?:feat|ft)\.\s|\bfeaturing\s)", re.IGNORECASE
+)
 _TRAILING_FEAT_RE = re.compile(r"\s*[\(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[\)\]]\s*$", re.IGNORECASE)
 _TRAILING_GROUP_RE = re.compile(r"[\(\[]([^()\[\]]*)[\)\]]\s*$")
 _REMIX_WORDS = frozenset({"remix", "bootleg", "flip", "edit", "rework", "mix", "refix", "re-edit", "dub"})
@@ -62,6 +67,14 @@ def _join_primaries(primaries: list[dict[str, Any]]) -> str:
     return "".join(primary_parts).strip()
 
 
+def _styled_title(title: str, featured_names: list[str], mode: str) -> str:
+    if mode in ("in_artist", "drop"):
+        return _TRAILING_FEAT_RE.sub("", title).strip()
+    if mode == "add_to_title" and featured_names and not _TITLE_CREDITED_RE.search(title):
+        return f"{title} (feat. {' & '.join(featured_names)})"
+    return title
+
+
 def apply_credit_style(
     credits: list[dict[str, Any]],
     title: str,
@@ -100,9 +113,7 @@ def apply_credit_style(
         if str(f.get("artist_name") or "").strip()
     ]
 
-    out_title = title
-    if featured_artists in ("in_artist", "drop"):
-        out_title = _TRAILING_FEAT_RE.sub("", out_title).strip()
+    out_title = _styled_title(title, featured_names, featured_artists)
 
     if featured_artists == "in_artist" and featured_names:
         artist = f"{base} feat. {' & '.join(featured_names)}"
@@ -112,27 +123,43 @@ def apply_credit_style(
     return (artist or None, out_title)
 
 
-def tag_artist_from_credits(
+def strip_trailing_feat(title: str) -> str:
+    """Remove a trailing "(feat. ...)" group from a title."""
+    return _TRAILING_FEAT_RE.sub("", title).strip()
+
+
+def tag_credit_style(
     credits: list[dict[str, Any]],
     title: str,
     settings: dict[str, Any],
-) -> tuple[str | None, str | None]:
-    """Calculates credited track artist and primary MBID for audio tagging.
+) -> tuple[str | None, str, str | None]:
+    """Calculates credited track artist, styled title, and primary MBID for audio tagging.
 
-    The title is NOT rewritten in tags.
+    The returned title may differ from the stored one: "Add to the title" appends "(feat. ...)", while
+    "Add to the artist" and "Drop" strip a trailing "(feat. ...)" from it. Only the tags are affected.
     """
     if not credits:
-        return None, None
+        return None, title, None
 
     credits_sorted = [c for _, c in sorted(enumerate(credits), key=_credit_pos_key)]
     primaries = [c for c in credits_sorted if c.get("role") == "primary"]
     mbid = str(primaries[0].get("artist_mbid") or "").strip() or None if primaries else None
 
-    remix_credit = (settings or {}).get("remix_credit") or "original"
-    featured_artists = (settings or {}).get("featured_artists") or "in_title"
-    artist = apply_credit_style(credits, title, remix_credit, featured_artists)[0]
+    cfg = settings or {}
+    remix_credit = cfg.get("remix_credit") or "original"
+    tag_mode = cfg.get("tag_featured_artists")
+    if tag_mode not in TAG_FEATURED_ARTIST_MODES:
+        tag_mode = "same_as_files"
 
-    return artist, mbid
+    mode_map = {
+        "same_as_files": cfg.get("featured_artists") or "in_title",
+        "in_artist": "in_artist",
+        "in_title": "add_to_title",
+        "primary_only": "drop",
+    }
+    featured_mode = mode_map[tag_mode]
+    artist, out_title = apply_credit_style(credits, title, remix_credit, featured_mode)
+    return artist, out_title, mbid
 
 
 def credits_from_mb_artist_credit(artist_credit: Any) -> list[dict[str, Any]]:

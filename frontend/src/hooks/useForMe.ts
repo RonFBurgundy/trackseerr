@@ -22,6 +22,8 @@ export interface UseForMeReturn {
   builtAt: string | null;
   /** Which taste inputs the user has set up; null until the first feed load. */
   setup: ForMeSetup | null;
+  /** `library` when the feed stands on the shared library because TrackSeerr has not learned this user's taste. */
+  profileSource: 'personal' | 'library';
   loadingMore: Record<string, boolean>;
   exhausted: Record<string, boolean>;
   loadMore: (rowKey: string) => Promise<void>;
@@ -39,6 +41,7 @@ export function useForMe(
   const [error, setError] = useState<string | null>(null);
   const [builtAt, setBuiltAt] = useState<string | null>(null);
   const [setup, setSetup] = useState<ForMeSetup | null>(null);
+  const [profileSource, setProfileSource] = useState<'personal' | 'library'>('personal');
   const [loadingMore, setLoadingMore] = useState<Record<string, boolean>>({});
 
   const mountedRef = useRef(true);
@@ -78,6 +81,7 @@ export function useForMe(
           setRows(feed.rows);
           setBuiltAt(feed.built_at ?? null);
           setSetup(feed.setup);
+          setProfileSource(feed.profile_source ?? 'personal');
           const ids = collectFeedIds(feed.rows);
           if (ids.length > 0) onItemsFetchedRef.current?.(ids);
         })
@@ -101,6 +105,7 @@ export function useForMe(
         setRows(feed.rows);
         setBuiltAt(feed.built_at ?? null);
         setSetup(feed.setup);
+        setProfileSource(feed.profile_source ?? 'personal');
         const ids = collectFeedIds(feed.rows);
         if (ids.length > 0) onItemsFetchedRef.current?.(ids);
         if (feed.stale) {
@@ -137,6 +142,7 @@ export function useForMe(
       setRows(feed.rows);
       setBuiltAt(feed.built_at ?? null);
       setSetup(feed.setup);
+      setProfileSource(feed.profile_source ?? 'personal');
       const ids = collectFeedIds(feed.rows);
       if (ids.length > 0) onItemsFetchedRef.current?.(ids);
       if (feed.stale) {
@@ -166,6 +172,7 @@ export function useForMe(
       setRows(feed.rows);
       setBuiltAt(feed.built_at ?? null);
       setSetup(feed.setup);
+      setProfileSource(feed.profile_source ?? 'personal');
       const ids = collectFeedIds(feed.rows);
       if (ids.length > 0) onItemsFetchedRef.current?.(ids);
       if (feed.stale) {
@@ -222,7 +229,7 @@ export function useForMe(
     exhausted[r.key] = r.items.length >= r.total;
   }
 
-  return { rows, isLoading, error, builtAt, setup, loadingMore, exhausted, loadMore, refresh, reload };
+  return { rows, isLoading, error, builtAt, setup, profileSource, loadingMore, exhausted, loadMore, refresh, reload };
 }
 
 export interface UseForMeRowReturn {

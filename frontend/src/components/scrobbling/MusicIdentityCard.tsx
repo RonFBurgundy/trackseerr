@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Loader2, Radio } from 'lucide-react';
 import type { ScrobbleConfig } from '@/types/models';
 import { MachinedCard, TapeDeckButton, TactileSwitch } from '@/components/ui';
+import { routeToHash, settingsRouteFor } from '@/hooks/useAppRoute';
+import { SpotifyHistoryImport } from './SpotifyHistoryImport';
 
 export interface MusicIdentityCardProps {
   config: ScrobbleConfig;
@@ -9,8 +11,8 @@ export interface MusicIdentityCardProps {
   lastfmUnavailable: boolean;
   /** Admins can fix an unavailable Last.fm themselves, so they get setup guidance instead of "ask your admin". */
   isAdmin?: boolean;
-  /** DOM id of the Server Scrobbling card to scroll to. */
-  serverCardId?: string;
+  /** Navigates to the admin-only Server Scrobbling page. */
+  onOpenServerScrobbling?: () => void;
   onConnectLastfm: () => Promise<void>;
   onDisconnectLastfm: () => Promise<void>;
   onToggleEnabled: (enabled: boolean) => Promise<void>;
@@ -26,7 +28,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
   isSaving,
   lastfmUnavailable,
   isAdmin = false,
-  serverCardId,
+  onOpenServerScrobbling,
   onConnectLastfm,
   onDisconnectLastfm,
   onToggleEnabled,
@@ -115,6 +117,10 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
         )}
       </div>
 
+      <div className="border-t border-[#222222] pt-4">
+        <SpotifyHistoryImport idPrefix="music-identity" listenBrainzConnected={config.listenbrainz_connected} />
+      </div>
+
       {/* Last.fm accordion */}
       {showLastfm && (
         <div className="space-y-3 border-t border-[#222222] pt-4">
@@ -141,7 +147,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
             ) : lastfmUnavailable ? (
               isAdmin ? (
                 <div className="space-y-2 text-sm text-neutral-400">
-                  <p>Last.fm needs a server API key and secret &mdash; add them in Server Scrobbling below.</p>
+                  <p>Last.fm needs a server API key and secret. Add them in Settings &gt; Scrobbling.</p>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                     <a
                       href="https://www.last.fm/api/account/create"
@@ -151,16 +157,17 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                     >
                       Create a Last.fm API account
                     </a>
-                    {serverCardId && (
-                      <button
-                        type="button"
+                    {onOpenServerScrobbling && (
+                      <a
+                        href={routeToHash(settingsRouteFor('requests', 'scrobbling'))}
                         className="text-[#e5a00d] hover:underline"
-                        onClick={() =>
-                          document.getElementById(serverCardId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                        }
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenServerScrobbling();
+                        }}
                       >
-                        Go to Server Scrobbling
-                      </button>
+                        Go to Settings &gt; Scrobbling
+                      </a>
                     )}
                   </div>
                 </div>
@@ -192,13 +199,29 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
         </div>
       )}
 
-      <div className="border-t border-[#222222] pt-4">
+      <div className="border-t border-[#222222] pt-4 space-y-2">
         <TactileSwitch
           checked={config.scrobbling_enabled}
           disabled={isSaving}
           onChange={(v) => void onToggleEnabled(v)}
           label="Scrobbling enabled"
         />
+        {isAdmin && onOpenServerScrobbling && (
+          <p className="text-xs text-neutral-400">
+            Server scrobbling settings are in{' '}
+            <a
+              href={routeToHash(settingsRouteFor('requests', 'scrobbling'))}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenServerScrobbling();
+              }}
+              className="text-[#e5a00d] hover:underline"
+            >
+              Settings &gt; Scrobbling
+            </a>
+            .
+          </p>
+        )}
       </div>
     </MachinedCard>
   );

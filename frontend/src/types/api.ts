@@ -49,6 +49,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/discovery/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Discover Event
+         * @description Records one view or tap on an artist card in any Discover row; ``shown`` is deduplicated to one per artist per 24 hours.
+         *
+         *     The Hidden gems row (``row == "gems"``) is also written to the gem event log so gems keep learning.
+         */
+        post: operations["post_discover_event_api_account_discovery_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/discovery/gem-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Gem Event
+         * @description Records one Hidden gems view or tap; ``shown`` is deduplicated to one per artist per 24 hours.
+         */
+        post: operations["post_gem_event_api_account_discovery_gem_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/favorite-artists": {
         parameters: {
             query?: never;
@@ -603,6 +645,200 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/spotify-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Spotify or YouTube Music Takeout listening history
+         * @description Body = the raw bytes of one Spotify history ``.json`` file, a YouTube Music Takeout ``watch-history.json``, or a ZIP of either.
+         *
+         *     Starts a background import of the plays as this user's listens and returns the job id to poll. With
+         *     ``send_to_listenbrainz`` the plays are also added to the user's own ListenBrainz account (needs their token).
+         */
+        post: operations["upload_spotify_history_api_account_spotify_history_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spotify-history/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Spotify History Job
+         * @description Start an import whose plays the browser parsed itself and sends in small batches.
+         */
+        post: operations["create_spotify_history_job_api_account_spotify_history_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spotify-history/jobs/{job_id}/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abort Spotify History Job
+         * @description Cancel one of the caller's own open batch imports so a failed upload does not block the next one.
+         */
+        post: operations["abort_spotify_history_job_api_account_spotify_history_jobs__job_id__abort_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spotify-history/jobs/{job_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Spotify History Job
+         * @description Close a batch import: refresh Discover and the taste map, then push to ListenBrainz when asked.
+         */
+        post: operations["finish_spotify_history_job_api_account_spotify_history_jobs__job_id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spotify-history/jobs/{job_id}/plays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Spotify History Plays
+         * @description One batch of device-parsed plays (at most 5,000); bad rows are counted as rejected, not stored.
+         */
+        post: operations["add_spotify_history_plays_api_account_spotify_history_jobs__job_id__plays_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spotify-history/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Spotify History Job
+         * @description Progress of one of the caller's own Spotify history imports.
+         */
+        get: operations["get_spotify_history_job_api_account_spotify_history__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/taste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Taste */
+        get: operations["get_taste_api_account_taste_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/taste/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Taste Feedback */
+        post: operations["post_taste_feedback_api_account_taste_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/taste/feedback/{kind}/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Taste Feedback */
+        delete: operations["delete_taste_feedback_api_account_taste_feedback__kind___key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/taste/genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Taste Genres
+         * @description Replaces the user's liked and hidden genres (hidden wins when a genre is in both).
+         */
+        put: operations["put_taste_genres_api_account_taste_genres_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/acquisition/blocklist": {
         parameters: {
             query?: never;
@@ -1108,6 +1344,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/plex-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex Check Users
+         * @description Plex sign-in users (not disabled) that are no longer on the sign-in Plex server's account.
+         *
+         *     Read-only. A Plex failure returns ``error`` and an empty list: "Plex could not be reached" never means
+         *     "everyone is gone".
+         */
+        get: operations["plex_check_users_api_admin_users_plex_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{user_id}": {
         parameters: {
             query?: never;
@@ -1482,7 +1741,7 @@ export interface paths {
         };
         /**
          * Shows Near Me
-         * @description Upcoming shows by library artists within the caller's saved radius.
+         * @description Upcoming shows by library artists within the caller's saved radius; ``sort=for_you`` ranks by taste.
          */
         get: operations["shows_near_me_api_concerts_near_me_get"];
         put?: never;
@@ -1588,7 +1847,7 @@ export interface paths {
          * Get Artist Profile
          * @description Unified artist profile: top tracks plus the full discography merged with what the library owns.
          *
-         *     Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>``) or ``library_artist_id``.
+         *     Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>`` / ``musicbrainz:artist:<mbid>``) or ``library_artist_id``.
          *     Admins get the full profile; everyone else gets library-free fields only (see ``shape_for_requester``).
          *     Library data survives a Deezer or MusicBrainz failure (empty discography, ``link_confidence: "none"``).
          */
@@ -1697,6 +1956,46 @@ export interface paths {
          * @description Returns a paginated slice of a single For Me discovery row.
          */
         get: operations["get_for_me_row_api_discovery_for_me_rows__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Taste Map
+         * @description Genre islands, artist lights and similarity links built from this user's own taste profile.
+         */
+        get: operations["get_taste_map_api_discovery_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/map/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Taste Map Timeline
+         * @description Monthly snapshots of the trailing three months, keyed to the Through time map (window=time).
+         */
+        get: operations["get_taste_map_timeline_api_discovery_map_timeline_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2168,6 +2467,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/internal/shared-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Settings
+         * @description Returns Core's shared display_timezone and fallback switches. Service principal only; 404 for everyone else.
+         */
+        get: operations["shared_settings_api_internal_shared_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/issues": {
         parameters: {
             query?: never;
@@ -2554,6 +2873,26 @@ export interface paths {
          * @description Scrubber groups for the albums list, in its order.
          */
         get: operations["albums_index_api_library_albums_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/lite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Albums Lite
+         * @description Compact ``[id, title, subtitle]`` rows for every album in the filtered/sorted list.
+         */
+        get: operations["albums_lite_api_library_albums_lite_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2973,6 +3312,26 @@ export interface paths {
          *     ``quality_profile_id`` and ``monitored`` are ignored there. An artist Lidarr already has is never modified.
          */
         post: operations["ingest_artist_api_library_artists_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/artists/lite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artists Lite
+         * @description Compact ``[id, title, subtitle]`` rows for every artist in the filtered/sorted list.
+         */
+        get: operations["artists_lite_api_library_artists_lite_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3780,7 +4139,7 @@ export interface paths {
         put?: never;
         /**
          * Apply Stored Match Suggestions
-         * @description Applies the stored suggestion of each chosen album; files on disk are not touched.
+         * @description Applies the stored suggestion of each chosen album and retags applied files in the background.
          */
         post: operations["apply_stored_match_suggestions_api_library_musicbrainz_suggestions_apply_post"];
         delete?: never;
@@ -3820,7 +4179,7 @@ export interface paths {
         put?: never;
         /**
          * Apply Unlinked Album Match
-         * @description Links an unlinked album to the release group the admin picked; files on disk are not touched.
+         * @description Links an unlinked album to the release group the admin picked and retags its files in the background.
          */
         post: operations["apply_unlinked_album_match_api_library_musicbrainz_unlinked__album_id__apply_post"];
         delete?: never;
@@ -4258,6 +4617,26 @@ export interface paths {
          * @description Scrubber groups for the tracks list, in its order.
          */
         get: operations["tracks_index_api_library_tracks_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/tracks/lite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tracks Lite
+         * @description Compact ``[id, title, subtitle]`` rows for every track in the filtered/sorted list.
+         */
+        get: operations["tracks_lite_api_library_tracks_lite_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7049,7 +7428,7 @@ export interface paths {
         };
         /**
          * Get Store Links
-         * @description Where to buy this album or artist: store links from MusicBrainz, plus a Bandcamp search.
+         * @description Listen & buy for an album or artist: MusicBrainz store links, then searches at the main stores.
          */
         get: operations["get_store_links_api_store_links_get"];
         put?: never;
@@ -8056,10 +8435,25 @@ export interface components {
             auto_approve: components["schemas"]["AutoApprove"];
             /** Id */
             id: string;
+            /**
+             * Listenbrainz Connected
+             * @default false
+             */
+            listenbrainz_connected: boolean;
+            /**
+             * Media Account Linked
+             * @default true
+             */
+            media_account_linked: boolean;
             /** Mfa Enabled */
             mfa_enabled: boolean;
             /** Mfa Required */
             mfa_required: boolean;
+            /**
+             * Plays Recorded
+             * @default true
+             */
+            plays_recorded: boolean;
             quotas: components["schemas"]["QuotaSnapshot"];
             /** Recovery Codes Remaining */
             recovery_codes_remaining: number;
@@ -8211,6 +8605,11 @@ export interface components {
             is_admin: boolean;
             /** Last Login At */
             last_login_at?: string | null;
+            /**
+             * Linked
+             * @default true
+             */
+            linked: boolean;
             /** Mfa Enabled */
             mfa_enabled: boolean;
             /** Permissions */
@@ -9227,6 +9626,8 @@ export interface components {
             name: string;
             /** Provider */
             provider: string;
+            /** Reason */
+            reason?: string | null;
             /** Region */
             region?: string | null;
             /**
@@ -9236,6 +9637,8 @@ export interface components {
             saved: boolean;
             /** Starts At */
             starts_at?: string | null;
+            /** Support Acts */
+            support_acts?: string[];
             /** Ticket Url */
             ticket_url?: string | null;
             /** Venue Name */
@@ -9551,6 +9954,23 @@ export interface components {
             /** Confirm Username */
             confirm_username: string;
         };
+        /** DiscoverEventCreate */
+        DiscoverEventCreate: {
+            /** Artist */
+            artist: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "shown" | "opened" | "requested" | "more" | "hidden";
+            /** Row */
+            row: string;
+        };
+        /** DiscoverEventResponse */
+        DiscoverEventResponse: {
+            /** Ok */
+            ok: boolean;
+        };
         /** DiscoverLayout */
         DiscoverLayout: {
             /** Rows */
@@ -9609,6 +10029,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -9644,6 +10066,8 @@ export interface components {
             disc_number?: number | null;
             /** Duration Seconds */
             duration_seconds?: number | null;
+            /** Genres */
+            genres?: string[] | null;
             /** Id */
             id: string;
             /** Item Type */
@@ -9656,6 +10080,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -9709,6 +10135,8 @@ export interface components {
             artist_discovery_id?: string | null;
             /** Cover Url */
             cover_url?: string | null;
+            /** Genres */
+            genres?: string[] | null;
             /** Id */
             id: string;
             /** Item Type */
@@ -9721,6 +10149,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -9802,6 +10232,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -10357,6 +10789,12 @@ export interface components {
         ForMeFeed: {
             /** Built At */
             built_at?: string | null;
+            /**
+             * Profile Source
+             * @default personal
+             * @enum {string}
+             */
+            profile_source: "personal" | "library";
             /** Rows */
             rows: components["schemas"]["ForMeRow"][];
             setup: components["schemas"]["ForMeSetup"];
@@ -10483,6 +10921,21 @@ export interface components {
             /** Version Match */
             version_match?: boolean | null;
         };
+        /** GemEventCreate */
+        GemEventCreate: {
+            /** Artist */
+            artist: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "shown" | "opened" | "requested" | "more" | "hidden" | "played";
+        };
+        /** GemEventResponse */
+        GemEventResponse: {
+            /** Ok */
+            ok: boolean;
+        };
         /** GeneralSettingsModel */
         GeneralSettingsModel: {
             /**
@@ -10491,6 +10944,18 @@ export interface components {
              * @default
              */
             application_url: string;
+            /**
+             * Display Timezone
+             * @description IANA time zone used to show times, e.g. America/Regina; empty = the server's TZ
+             * @default
+             */
+            display_timezone: string;
+            /**
+             * Server Timezone
+             * @description The container's TZ (used when display_timezone is empty)
+             * @default
+             */
+            server_timezone: string;
             /** Updated At */
             updated_at?: string | null;
         };
@@ -10501,6 +10966,11 @@ export interface components {
              * @description External application URL (e.g. https://trackseerr.mydomain.com)
              */
             application_url?: string | null;
+            /**
+             * Display Timezone
+             * @description IANA time zone used to show times, e.g. America/Regina; empty = automatic (server TZ)
+             */
+            display_timezone?: string | null;
         };
         /** GrabResponse */
         GrabResponse: {
@@ -10603,6 +11073,11 @@ export interface components {
              * @default 24
              */
             renotify_hours: number;
+            /**
+             * Soulseek Fail Minutes
+             * @default 60
+             */
+            soulseek_fail_minutes: number;
         };
         /** HeartbeatResponse */
         HeartbeatResponse: {
@@ -11050,6 +11525,8 @@ export interface components {
             albums_ingested: number;
             /** Already Existed */
             already_existed?: boolean | null;
+            /** Art Last Served At */
+            art_last_served_at?: string | null;
             /** Art Version */
             art_version?: string | null;
             /** Artist Name */
@@ -11082,6 +11559,8 @@ export interface components {
             exclusion_id?: string | null;
             /** Exclusion Reason */
             exclusion_reason?: string | null;
+            /** Fame */
+            fame?: number | null;
             /** Foreign Artist Id */
             foreign_artist_id?: string | null;
             /** Genres */
@@ -11108,6 +11587,8 @@ export interface components {
             monitored?: boolean | null;
             /** Name */
             name?: string | null;
+            /** Owned Album Count */
+            owned_album_count?: number | null;
             /** Path */
             path?: string | null;
             /** Pending Profile Recompute */
@@ -11593,6 +12074,8 @@ export interface components {
             added_at?: string | null;
             /** Album Type */
             album_type?: string | null;
+            /** Art Last Served At */
+            art_last_served_at?: string | null;
             /** Art Version */
             art_version?: string | null;
             /** Artist Id */
@@ -11689,6 +12172,8 @@ export interface components {
             album_count?: number | null;
             /** Albums */
             albums?: components["schemas"]["LibraryAlbumRecord"][] | null;
+            /** Art Last Served At */
+            art_last_served_at?: string | null;
             /** Art Version */
             art_version?: string | null;
             /** Artist Type */
@@ -11719,6 +12204,8 @@ export interface components {
             exclusion_id?: string | null;
             /** Exclusion Reason */
             exclusion_reason?: string | null;
+            /** Fame */
+            fame?: number | null;
             /** Foreign Artist Id */
             foreign_artist_id?: string | null;
             /** Genres */
@@ -11743,6 +12230,8 @@ export interface components {
             monitored?: boolean | null;
             /** Name */
             name: string;
+            /** Owned Album Count */
+            owned_album_count?: number | null;
             /** Path */
             path?: string | null;
             /** Pending Profile Recompute */
@@ -12054,6 +12543,18 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * LibraryLiteResponse
+         * @description Compact ``[id, title, subtitle]`` rows for every item in a filtered/sorted native library list.
+         */
+        LibraryLiteResponse: {
+            /** Capped */
+            capped: boolean;
+            /** Rows */
+            rows: string[][];
+            /** Total */
+            total: number;
+        };
         /** LibraryManagerModel */
         LibraryManagerModel: {
             /** Blocking Reason */
@@ -12174,6 +12675,8 @@ export interface components {
         LibraryTrackRecord: {
             /** Album Collecting */
             album_collecting?: boolean | null;
+            /** Album Cover Url */
+            album_cover_url?: string | null;
             /** Album Id */
             album_id?: string | null;
             /** Album Title */
@@ -12199,6 +12702,8 @@ export interface components {
             file?: components["schemas"]["LibraryFileRecord"] | null;
             /** Foreign Track Id */
             foreign_track_id?: string | null;
+            /** Genre */
+            genre?: string | null;
             /** Has File */
             has_file?: boolean | null;
             /** Id */
@@ -12222,6 +12727,8 @@ export interface components {
             track_number?: number | null;
             /** Updated At */
             updated_at?: string | null;
+            /** Year */
+            year?: string | null;
         };
         /** LidarrDefaultsResponse */
         LidarrDefaultsResponse: {
@@ -12903,10 +13410,16 @@ export interface components {
             album?: string | null;
             /** Album Artist */
             album_artist?: string | null;
+            /** Albumartistsort */
+            albumartistsort?: string | null;
+            /** Albumsort */
+            albumsort?: string | null;
             /** Artist */
             artist?: string | null;
             /** Artists */
             artists?: string[] | null;
+            /** Artistsort */
+            artistsort?: string | null;
             /** Bitrate */
             bitrate?: number | null;
             /** Bits Per Sample */
@@ -12923,6 +13436,10 @@ export interface components {
             extension?: string | null;
             /** File Path */
             file_path?: string | null;
+            /** Genre */
+            genre?: string | null;
+            /** Id3 Version */
+            id3_version?: string | null;
             /** Isrc */
             isrc?: string | null;
             /** Musicbrainz Albumartistid */
@@ -12935,6 +13452,8 @@ export interface components {
             musicbrainz_releasegroupid?: string | null;
             /** Musicbrainz Trackid */
             musicbrainz_trackid?: string | null;
+            /** Originaldate */
+            originaldate?: string | null;
             /** Quality Full */
             quality_full?: string | null;
             /** Release Year */
@@ -13260,6 +13779,11 @@ export interface components {
         };
         /** MeResponse */
         MeResponse: {
+            /**
+             * Display Timezone
+             * @default
+             */
+            display_timezone: string;
             /** Tier */
             tier: string;
             user: components["schemas"]["UserRecord"];
@@ -13355,6 +13879,18 @@ export interface components {
              */
             compilation_track_format: string;
             /**
+             * Deezer Fallback Enabled
+             * @description Allow Deezer lookups when MusicBrainz and ListenBrainz have no answer
+             * @default true
+             */
+            deezer_fallback_enabled: boolean;
+            /**
+             * Deezer Fallback Enabled From Env
+             * @description True when DEEZER_FALLBACK sets the switch; the saved value is then ignored
+             * @default false
+             */
+            deezer_fallback_enabled_from_env: boolean;
+            /**
              * Edmtrain Api Key
              * @description Edmtrain API key for concert listings (masked on read)
              */
@@ -13394,6 +13930,12 @@ export interface components {
              */
             featured_artists: string;
             /**
+             * Id3 Version
+             * @description ID3 tag version written to MP3 files: 2.4 or 2.3
+             * @default 2.4
+             */
+            id3_version: string;
+            /**
              * Import Bitrate Check
              * @description Per-track bitrate check on import: off, warn or reject
              * @default warn
@@ -13431,6 +13973,18 @@ export interface components {
              * @default
              */
             inbox_folder_path: string;
+            /**
+             * Itunes Fallback Enabled
+             * @description Allow iTunes lookups when MusicBrainz and ListenBrainz have no answer
+             * @default true
+             */
+            itunes_fallback_enabled: boolean;
+            /**
+             * Itunes Fallback Enabled From Env
+             * @description True when ITUNES_FALLBACK sets the switch; the saved value is then ignored
+             * @default false
+             */
+            itunes_fallback_enabled_from_env: boolean;
             /**
              * Keep Compilations Together
              * @description Keep songs from compilations together under Various Artists instead of filing each under its own artist
@@ -13555,6 +14109,12 @@ export interface components {
              */
             seed_time_limit_minutes?: number | null;
             /**
+             * Self Heal Retag
+             * @description Library Self-Heal fixes tags it is sure about (new tags, featured-artist style, casing) on its weekly run
+             * @default true
+             */
+            self_heal_retag: boolean;
+            /**
              * Staging Folder Path
              * @description Optional extra allowed import folder; empty means download clients' folders only
              * @default
@@ -13565,6 +14125,30 @@ export interface components {
              * @description Standard track format: '/'-separated path below the artist folder (album folder(s)/file name)
              */
             standard_track_format: string;
+            /**
+             * Tag Date Source
+             * @description Which date goes in the year tag: original (first release) or edition (the release you have)
+             * @default original
+             */
+            tag_date_source: string;
+            /**
+             * Tag Featured Artists
+             * @description Featured artist placement in audio tags: same_as_files, in_artist, in_title, or primary_only
+             * @default same_as_files
+             */
+            tag_featured_artists: string;
+            /**
+             * Tag Genre
+             * @description How many genres to write into audio tags: off, primary, or top3
+             * @default off
+             */
+            tag_genre: string;
+            /**
+             * Tag Sort Names
+             * @description Write sort-name tags (ARTISTSORT, ALBUMARTISTSORT, ALBUMSORT)
+             * @default false
+             */
+            tag_sort_names: boolean;
             /**
              * Ticketmaster Api Key
              * @description Ticketmaster Discovery API key for concert listings (masked on read)
@@ -13615,6 +14199,8 @@ export interface components {
             compilation_artist_folder?: string | null;
             /** Compilation Track Format */
             compilation_track_format?: string | null;
+            /** Deezer Fallback Enabled */
+            deezer_fallback_enabled?: boolean | null;
             /** Delete Completed Transfers */
             delete_completed_transfers?: boolean | null;
             /** Edmtrain Api Key */
@@ -13627,6 +14213,8 @@ export interface components {
             enrich_mbids?: boolean | null;
             /** Featured Artists */
             featured_artists?: string | null;
+            /** Id3 Version */
+            id3_version?: string | null;
             /** Import Bitrate Check */
             import_bitrate_check?: ("off" | "warn" | "reject") | null;
             /** Import Fingerprint */
@@ -13639,6 +14227,8 @@ export interface components {
             inbox_auto_import?: boolean | null;
             /** Inbox Folder Path */
             inbox_folder_path?: string | null;
+            /** Itunes Fallback Enabled */
+            itunes_fallback_enabled?: boolean | null;
             /** Keep Compilations Together */
             keep_compilations_together?: boolean | null;
             /** Library Mode */
@@ -13679,10 +14269,20 @@ export interface components {
             seed_ratio_limit?: number | null;
             /** Seed Time Limit Minutes */
             seed_time_limit_minutes?: number | null;
+            /** Self Heal Retag */
+            self_heal_retag?: boolean | null;
             /** Staging Folder Path */
             staging_folder_path?: string | null;
             /** Standard Track Format */
             standard_track_format?: string | null;
+            /** Tag Date Source */
+            tag_date_source?: string | null;
+            /** Tag Featured Artists */
+            tag_featured_artists?: string | null;
+            /** Tag Genre */
+            tag_genre?: string | null;
+            /** Tag Sort Names */
+            tag_sort_names?: boolean | null;
             /** Ticketmaster Api Key */
             ticketmaster_api_key?: string | null;
             /** Torrent Hardlink Tags */
@@ -14122,6 +14722,8 @@ export interface components {
             excluded_genres: string[];
             /** Id */
             id: string;
+            /** Included Genres */
+            included_genres: string[];
             /** Last Generated At */
             last_generated_at?: string | null;
             /** Max Weekly Acquisitions */
@@ -14163,6 +14765,11 @@ export interface components {
              * @default []
              */
             excluded_genres: string[];
+            /**
+             * Included Genres
+             * @default []
+             */
+            included_genres: string[];
             /**
              * Max Weekly Acquisitions
              * @default 10
@@ -14316,6 +14923,8 @@ export interface components {
             enabled?: boolean | null;
             /** Excluded Genres */
             excluded_genres?: string[] | null;
+            /** Included Genres */
+            included_genres?: string[] | null;
             /** Max Weekly Acquisitions */
             max_weekly_acquisitions?: number | null;
             /** Mix Type */
@@ -14868,6 +15477,26 @@ export interface components {
             connected: boolean;
             /** Username */
             username: string;
+        };
+        /** PlexCheckMissingUser */
+        PlexCheckMissingUser: {
+            /** Id */
+            id: string;
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            /** Linked */
+            linked: boolean;
+            /** Username */
+            username: string;
+        };
+        /** PlexCheckResult */
+        PlexCheckResult: {
+            /** Checked */
+            checked: number;
+            /** Error */
+            error?: string | null;
+            /** Missing */
+            missing: components["schemas"]["PlexCheckMissingUser"][];
         };
         /** PlexIdentityResponse */
         PlexIdentityResponse: {
@@ -15605,6 +16234,10 @@ export interface components {
             messages: string[];
             /** Needs Manual Import */
             needs_manual_import: boolean;
+            /** Pack File */
+            pack_file?: string | null;
+            /** Pack Title */
+            pack_title?: string | null;
             /** Peer */
             peer?: string | null;
             /** Progress */
@@ -15828,6 +16461,8 @@ export interface components {
              * @default 200
              */
             limit: number;
+            /** Track Id */
+            track_id?: string | null;
         };
         /** RenamePreviewResponse */
         RenamePreviewResponse: {
@@ -16200,6 +16835,8 @@ export interface components {
              * @default 0
              */
             offset: number;
+            /** Track Id */
+            track_id?: string | null;
         };
         /** RetryFailedResponse */
         RetryFailedResponse: {
@@ -16365,6 +17002,7 @@ export interface components {
             interval_seconds?: number | null;
             /** Last Duration Ms */
             last_duration_ms?: number | null;
+            last_result?: components["schemas"]["TaskLastResult"] | null;
             /** Last Run At */
             last_run_at?: string | null;
             /** Last Run Status */
@@ -16386,6 +17024,11 @@ export interface components {
             schedule_kind: string;
             /** Status */
             status: string;
+            /**
+             * Supports Dry Run
+             * @default false
+             */
+            supports_dry_run: boolean;
         };
         /** ScrobbleConfig */
         ScrobbleConfig: {
@@ -16636,6 +17279,11 @@ export interface components {
             removes_in_minutes?: number | null;
             /** Seeding Minutes */
             seeding_minutes: number;
+            /**
+             * Shared With Pack
+             * @default false
+             */
+            shared_with_pack: boolean;
             /** Time Target Minutes */
             time_target_minutes?: number | null;
         };
@@ -16809,6 +17457,15 @@ export interface components {
             reason?: string | null;
             /** Valid */
             valid: boolean;
+        };
+        /** SharedSettingsResponse */
+        SharedSettingsResponse: {
+            /** Deezer Fallback Enabled */
+            deezer_fallback_enabled: boolean;
+            /** Display Timezone */
+            display_timezone: string;
+            /** Itunes Fallback Enabled */
+            itunes_fallback_enabled: boolean;
         };
         /** SlskdChallenge */
         SlskdChallenge: {
@@ -17024,6 +17681,79 @@ export interface components {
              */
             required: boolean;
         };
+        /** SpotifyHistoryJob */
+        SpotifyHistoryJob: {
+            /** Job Id */
+            job_id: string;
+        };
+        /** SpotifyHistoryJobCreate */
+        SpotifyHistoryJobCreate: {
+            /**
+             * Send To Listenbrainz
+             * @default false
+             */
+            send_to_listenbrainz: boolean;
+            /**
+             * Service
+             * @description Which history the plays come from. YouTube Music plays have no length and are filed as such.
+             * @default spotify
+             * @enum {string}
+             */
+            service: "spotify" | "ytmusic";
+            /**
+             * Total Plays
+             * @default 0
+             */
+            total_plays: number;
+        };
+        /** SpotifyHistoryProgress */
+        SpotifyHistoryProgress: {
+            /** Duplicates */
+            duplicates: number;
+            /** Imported */
+            imported: number;
+            /** Message */
+            message?: string | null;
+            /** Parsed */
+            parsed: number;
+            /** Sent To Listenbrainz */
+            sent_to_listenbrainz: number;
+            /** Skipped Short */
+            skipped_short: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed";
+            /**
+             * Total Plays
+             * @default 0
+             */
+            total_plays: number;
+        };
+        /**
+         * SpotifyPlaysBatch
+         * @description Rows are checked one by one on the server (a bad row is counted as rejected, not a failed request).
+         *
+         *     Each row: ``a`` artist, ``t`` title, ``l`` album, ``p`` start time (ISO, UTC), ``ms`` milliseconds played.
+         *     For a YouTube Music job ``ms`` is optional (the history has no play length) and ``v`` may carry the video id.
+         *     ``batch_no`` numbers the batch so a retried call is not stored twice.
+         */
+        SpotifyPlaysBatch: {
+            /** Batch No */
+            batch_no?: number | null;
+            /** Plays */
+            plays: unknown[];
+        };
+        /** SpotifyPlaysResult */
+        SpotifyPlaysResult: {
+            /** Accepted */
+            accepted: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Rejected */
+            rejected: number;
+        };
         /** StatusBody */
         StatusBody: {
             status: components["schemas"]["IssueStatus"];
@@ -17045,6 +17775,11 @@ export interface components {
             kind: "direct" | "search";
             /** Label */
             label: string;
+            /**
+             * Listen
+             * @default false
+             */
+            listen: boolean;
             /** Store */
             store: string;
             /** Url */
@@ -17341,6 +18076,76 @@ export interface components {
             success: boolean;
         };
         /**
+         * TaskLastResult
+         * @description What the last run of a dry-run-capable task did (dry or real), for the Tasks page Results view.
+         */
+        TaskLastResult: {
+            /**
+             * Changed
+             * @default 0
+             */
+            changed: number;
+            /**
+             * Collections
+             * @default []
+             */
+            collections: string[];
+            /** Dry Run */
+            dry_run: boolean;
+            /**
+             * Examples
+             * @default []
+             */
+            examples: components["schemas"]["TaskResultExample"][];
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * From Albums
+             * @default 0
+             */
+            from_albums: number;
+            /**
+             * From Files
+             * @default 0
+             */
+            from_files: number;
+            /**
+             * From Lastfm
+             * @default 0
+             */
+            from_lastfm: number;
+            /**
+             * Has Collections
+             * @default false
+             */
+            has_collections: boolean;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Not Looked Up
+             * @default 0
+             */
+            not_looked_up: number;
+            /**
+             * Unchanged
+             * @default 0
+             */
+            unchanged: number;
+            /**
+             * Unresolved
+             * @default 0
+             */
+            unresolved: number;
+            /**
+             * Unresolved Label
+             * @default
+             */
+            unresolved_label: string;
+        };
+        /**
          * TaskPauseUpdate
          * @description Body of ``PUT /tasks/{task_id}/pause``.
          */
@@ -17359,6 +18164,21 @@ export interface components {
             message?: string | null;
             /** Total */
             total?: number | null;
+        };
+        /** TaskResultExample */
+        TaskResultExample: {
+            /**
+             * After
+             * @default
+             */
+            after: string;
+            /**
+             * Before
+             * @default
+             */
+            before: string;
+            /** Name */
+            name: string;
         };
         /** TaskRunItem */
         TaskRunItem: {
@@ -17386,6 +18206,180 @@ export interface components {
         TaskScheduleUpdate: {
             /** Interval Seconds */
             interval_seconds?: number | null;
+        };
+        /** TasteArtist */
+        TasteArtist: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+        };
+        /** TasteFeedbackCreate */
+        TasteFeedbackCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "like_genre" | "hide_genre" | "more_artist" | "hide_artist";
+            /** Name */
+            name: string;
+        };
+        /** TasteFeedbackEffect */
+        TasteFeedbackEffect: {
+            /** Favourite Added */
+            favourite_added: boolean;
+            /**
+             * Favourites Full
+             * @default false
+             */
+            favourites_full: boolean;
+            /** Hidden */
+            hidden: number;
+            /** Lifted */
+            lifted: number;
+            /** Rating Sent To */
+            rating_sent_to: string[];
+        };
+        /** TasteFeedbackResponse */
+        TasteFeedbackResponse: {
+            effect: components["schemas"]["TasteFeedbackEffect"];
+            /** Hidden Artists */
+            hidden_artists: components["schemas"]["TasteArtist"][];
+            /** Hidden Genres */
+            hidden_genres: string[];
+            /** Liked Genres */
+            liked_genres: string[];
+            /** More Artists */
+            more_artists: components["schemas"]["TasteArtist"][];
+            /** Suggested Genres */
+            suggested_genres: string[];
+        };
+        /** TasteGenresUpdate */
+        TasteGenresUpdate: {
+            /** Hidden */
+            hidden?: string[];
+            /** Liked */
+            liked?: string[];
+        };
+        /** TasteMap */
+        TasteMap: {
+            /** Artists */
+            artists: components["schemas"]["TasteMapArtist"][];
+            /** Built At */
+            built_at: string;
+            /** Genres */
+            genres: components["schemas"]["TasteMapGenre"][];
+            /** Links */
+            links: components["schemas"]["TasteMapLink"][];
+            /**
+             * Profile Source
+             * @default personal
+             * @enum {string}
+             */
+            profile_source: "personal" | "library";
+            /**
+             * Status
+             * @default ready
+             * @enum {string}
+             */
+            status: "ready" | "building";
+            /** Window */
+            window: string;
+        };
+        /** TasteMapArtist */
+        TasteMapArtist: {
+            /** Discovery Id */
+            discovery_id?: string | null;
+            /** Genre */
+            genre: string;
+            /** Key */
+            key: string;
+            /** Library Artist Id */
+            library_artist_id?: string | null;
+            /**
+             * Liked
+             * @default false
+             */
+            liked: boolean;
+            /** Name */
+            name: string;
+            /** Owned */
+            owned: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Weight */
+            weight: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** TasteMapGenre */
+        TasteMapGenre: {
+            /**
+             * Liked
+             * @default false
+             */
+            liked: boolean;
+            /** Name */
+            name: string;
+            /** Radius */
+            radius: number;
+            /** Weight */
+            weight: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** TasteMapLink */
+        TasteMapLink: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /** Score */
+            score: number;
+        };
+        /**
+         * TasteMapTimeline
+         * @description Monthly snapshots of the trailing three months, keyed to the Through time map (window=time).
+         *
+         *     ``genres`` is keyed by ``genre_key(name)`` (the layout identity, as ``TasteMapGenre`` has no key field).
+         *     ``artists`` is keyed by ``TasteMapArtist.key`` (clean artist name) for artists on the ``time`` map.
+         */
+        TasteMapTimeline: {
+            /** Artists */
+            artists: {
+                [key: string]: number[];
+            };
+            /** Built At */
+            built_at: string;
+            /** Genres */
+            genres: {
+                [key: string]: number[];
+            };
+            /** Months */
+            months: string[];
+            /**
+             * Status
+             * @default ready
+             * @enum {string}
+             */
+            status: "ready" | "building";
+        };
+        /** TasteSettings */
+        TasteSettings: {
+            /** Hidden Artists */
+            hidden_artists: components["schemas"]["TasteArtist"][];
+            /** Hidden Genres */
+            hidden_genres: string[];
+            /** Liked Genres */
+            liked_genres: string[];
+            /** More Artists */
+            more_artists: components["schemas"]["TasteArtist"][];
+            /** Suggested Genres */
+            suggested_genres: string[];
         };
         /** TestConnectionPayload */
         TestConnectionPayload: {
@@ -18176,6 +19170,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    post_discover_event_api_account_discovery_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverEventCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverEventResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_gem_event_api_account_discovery_gem_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GemEventCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GemEventResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -19204,6 +20264,316 @@ export interface operations {
             };
         };
     };
+    upload_spotify_history_api_account_spotify_history_post: {
+        parameters: {
+            query?: {
+                send_to_listenbrainz?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_spotify_history_job_api_account_spotify_history_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpotifyHistoryJobCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    abort_spotify_history_job_api_account_spotify_history_jobs__job_id__abort_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryProgress"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_spotify_history_job_api_account_spotify_history_jobs__job_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryProgress"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_spotify_history_plays_api_account_spotify_history_jobs__job_id__plays_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpotifyPlaysBatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyPlaysResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_spotify_history_job_api_account_spotify_history__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryProgress"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_taste_api_account_taste_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteSettings"];
+                };
+            };
+        };
+    };
+    post_taste_feedback_api_account_taste_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TasteFeedbackCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteFeedbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_taste_feedback_api_account_taste_feedback__kind___key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_taste_genres_api_account_taste_genres_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TasteGenresUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_blocklist_api_acquisition_blocklist_get: {
         parameters: {
             query?: {
@@ -20097,6 +21467,26 @@ export interface operations {
             };
         };
     };
+    plex_check_users_api_admin_users_plex_check_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexCheckResult"];
+                };
+            };
+        };
+    };
     delete_admin_user_api_admin_users__user_id__delete: {
         parameters: {
             query?: never;
@@ -20728,6 +22118,7 @@ export interface operations {
             query?: {
                 days?: number;
                 limit?: number;
+                sort?: "date" | "for_you";
             };
             header?: never;
             path?: never;
@@ -21085,6 +22476,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_taste_map_api_discovery_map_get: {
+        parameters: {
+            query?: {
+                window?: "30d" | "365d" | "all" | "time";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteMap"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_taste_map_timeline_api_discovery_map_timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteMapTimeline"];
                 };
             };
         };
@@ -21906,6 +23348,26 @@ export interface operations {
             };
         };
     };
+    shared_settings_api_internal_shared_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedSettingsResponse"];
+                };
+            };
+        };
+    };
     list_issues_api_issues_get: {
         parameters: {
             query?: {
@@ -22670,6 +24132,61 @@ export interface operations {
             };
         };
     };
+    albums_lite_api_library_albums_lite_get: {
+        parameters: {
+            query?: {
+                sort_key?: string | null;
+                sort_dir?: string;
+                q?: string | null;
+                monitored_only?: boolean;
+                artist_id?: string | null;
+                /** @description true: only albums with at least one library file; false: only albums without */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
+                genre?: string[];
+                exclude_genre?: string[];
+                country?: string[];
+                year_from?: number | null;
+                year_to?: number | null;
+                album_type?: string[];
+                artist_type?: string[];
+                members_min?: number | null;
+                members_max?: number | null;
+                formed_from?: number | null;
+                formed_to?: number | null;
+                popularity_min?: number | null;
+                popularity_max?: number | null;
+                tag?: number[];
+                physical_format?: string[];
+                source?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryLiteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     paged_albums_api_library_albums_paged_get: {
         parameters: {
             query?: {
@@ -22862,7 +24379,7 @@ export interface operations {
     get_album_cover_api_library_albums__album_id__cover_get: {
         parameters: {
             query?: {
-                /** @description Thumbnail size: 250 or 500; anything else serves the original */
+                /** @description Thumbnail size: 64, 250 or 500; anything else serves the original */
                 size?: number | null;
                 /** @description Art version token; the response is immutable only when it equals the served file's version */
                 v?: string | null;
@@ -23337,6 +24854,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description true: only artists with at least one library file */
+                has_file?: boolean | null;
                 /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
@@ -23415,6 +24934,60 @@ export interface operations {
             };
         };
     };
+    artists_lite_api_library_artists_lite_get: {
+        parameters: {
+            query?: {
+                sort_key?: string | null;
+                sort_dir?: string;
+                q?: string | null;
+                monitored_only?: boolean;
+                /** @description true: only artists with at least one library file */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
+                genre?: string[];
+                exclude_genre?: string[];
+                country?: string[];
+                year_from?: number | null;
+                year_to?: number | null;
+                album_type?: string[];
+                artist_type?: string[];
+                members_min?: number | null;
+                members_max?: number | null;
+                formed_from?: number | null;
+                formed_to?: number | null;
+                popularity_min?: number | null;
+                popularity_max?: number | null;
+                tag?: number[];
+                physical_format?: string[];
+                source?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryLiteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     paged_artists_api_library_artists_paged_get: {
         parameters: {
             query?: {
@@ -23424,6 +24997,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description true: only artists with at least one library file */
+                has_file?: boolean | null;
                 /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
@@ -23569,7 +25144,7 @@ export interface operations {
     get_artist_image_api_library_artists__artist_id__image_get: {
         parameters: {
             query?: {
-                /** @description Thumbnail size: 250 or 500; anything else serves the original */
+                /** @description Thumbnail size: 64, 250 or 500; anything else serves the original */
                 size?: number | null;
                 /** @description Art version token; the response is immutable only when it equals the served file's version */
                 v?: string | null;
@@ -25550,6 +27125,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryIndexResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracks_lite_api_library_tracks_lite_get: {
+        parameters: {
+            query?: {
+                sort_key?: string | null;
+                sort_dir?: string;
+                q?: string | null;
+                monitored_only?: boolean;
+                artist_id?: string | null;
+                album_id?: string | null;
+                /** @description true: only tracks with a library file; false: only tracks without */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
+                genre?: string[];
+                exclude_genre?: string[];
+                country?: string[];
+                year_from?: number | null;
+                year_to?: number | null;
+                album_type?: string[];
+                artist_type?: string[];
+                members_min?: number | null;
+                members_max?: number | null;
+                formed_from?: number | null;
+                formed_to?: number | null;
+                popularity_min?: number | null;
+                popularity_max?: number | null;
+                tag?: number[];
+                physical_format?: string[];
+                source?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryLiteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -31758,7 +33389,9 @@ export interface operations {
     };
     run_scheduled_task_api_system_tasks__task_id__run_post: {
         parameters: {
-            query?: never;
+            query?: {
+                dry_run?: boolean;
+            };
             header?: never;
             path: {
                 task_id: string;

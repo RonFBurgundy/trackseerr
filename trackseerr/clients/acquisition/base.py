@@ -147,6 +147,13 @@ class AcquisitionDriver(ABC):
         """
         return None
 
+    def get_files_progress(self, download_id: str, file_indices: list[int]) -> Optional[tuple[int, float]]:
+        """Total size in bytes and progress (0.0 - 1.0) summed over the given file indices.
+
+        Returns ``None`` (the default) when the driver does not support per-file progress queries.
+        """
+        return None
+
     def set_share_limits(
         self, lookup: str, ratio: Optional[float], seed_time_minutes: Optional[int]
     ) -> bool:

@@ -383,3 +383,120 @@ def test_relink_same_album_deletes_emptied_unlinked_old_track(test_db, env):
     _seed(test_db, root, 4, R1, number=4)
     relink_file(test_db, "fl-4", "trk-2", "keep_incoming")
     assert test_db.get_library_track("trk-4") is not None
+
+
+def test_relink_route_retags_file(app_and_client, test_db, env, monkeypatch):
+    _, client = app_and_client
+    headers, root, _ = env
+    _alone(test_db, root)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.tagging.retag_files_in_background",
+        lambda _db, fids, **_kw: calls.append(list(fids)),
+    )
+    resp = _post(client, headers)
+    assert resp.status_code == 200
+    assert calls == [["fl-1"]]
+
+
+def test_relink_batch_retags_only_successful(app_and_client, test_db, env, monkeypatch):
+    _, client = app_and_client
+    headers, root, _ = env
+    _alone(test_db, root)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.tagging.retag_files_in_background",
+        lambda _db, fids, **_kw: calls.append(list(fids)),
+    )
+    resp = client.post(
+        "/api/library/rename/relink/batch",
+        json={
+            "items": [
+                {"file_id": "fl-1", "target_track_id": "trk-2"},
+                {"file_id": "fl-missing", "target_track_id": "trk-2"},
+            ],
+            "conflict": "skip",
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert calls == [["fl-1"]]
+
+
+def test_relink_keep_existing_does_not_retag(app_and_client, test_db, env, monkeypatch):
+    _, client = app_and_client
+    headers, root, _ = env
+    _two(test_db, root)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.tagging.retag_files_in_background",
+        lambda _db, fids, **_kw: calls.append(list(fids)),
+    )
+    resp = _post(client, headers, conflict="keep_existing")
+    assert resp.status_code == 200
+    assert resp.json()["action"] == "kept_existing"
+    assert calls == []
+
+
+def test_relink_batch_retags_only_relinked(app_and_client, test_db, env, monkeypatch):
+    _, client = app_and_client
+    headers, root, _ = env
+    _two(test_db, root, codec2="FLAC", codec1="MP3")
+    _, p3 = _seed(test_db, root, 3, "33333333-3333-3333-3333-333333333333", number=3)
+    _seed(test_db, root, 4, "44444444-4444-4444-4444-444444444444", number=5)
+    test_db.delete_library_file("fl-4")
+    test_db.upsert_library_file({
+        "id": "fl-3", "track_id": "trk-3", "file_path": str(p3), "relative_path": f"old/{p3.name}",
+        "codec": "FLAC", "size_bytes": 100,
+    })
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.tagging.retag_files_in_background",
+        lambda _db, fids, **_kw: calls.append(list(fids)),
+    )
+    resp = client.post(
+        "/api/library/rename/relink/batch",
+        json={
+            "items": [
+                {"file_id": "fl-1", "target_track_id": "trk-2"},
+                {"file_id": "fl-3", "target_track_id": "trk-4"},
+            ],
+            "conflict": "prefer_quality",
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    statuses = {entry["file_id"]: entry["status"] for entry in resp.json()["results"]}
+    assert statuses == {"fl-1": "kept_existing", "fl-3": "relinked"}
+    assert calls == [["fl-3"]]
+
+
+def test_retag_album_files_in_background_collects_album_files_and_swallows_oserror(test_db, env, monkeypatch, caplog):
+    from trackseerr.api.routes.library import tagging
+
+    _, root, _ = env
+    _seed(test_db, root, 1, R1, number=1)
+    _seed(test_db, root, 2, R2, number=2)
+
+    class _InlineThread:
+        def __init__(self, target, daemon=False, name=None):
+            self._target = target
+
+        def start(self):
+            self._target()
+
+    seen: list[list[str]] = []
+
+    def _fail_retag(_db, _plex, file_ids):
+        seen.append(sorted(file_ids))
+        raise OSError("disk error")
+
+    monkeypatch.setattr(tagging.threading, "Thread", _InlineThread)
+    monkeypatch.setattr(tagging, "retag_file_ids", _fail_retag)
+
+    album_id = str(test_db.get_library_track("trk-1")["album_id"])
+    with caplog.at_level("WARNING"):
+        tagging.retag_album_files_in_background(test_db, album_id)
+
+    assert seen == [["fl-1", "fl-2"]]
+    assert "Background retag" in caplog.text

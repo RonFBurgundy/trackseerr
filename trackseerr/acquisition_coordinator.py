@@ -45,6 +45,8 @@ from trackseerr.item_history import (
     trigger_kwargs,
 )
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
+from trackseerr.media_servers.song_scoring import version_words
+from trackseerr import slskd_reconnect
 from trackseerr.read_only import ReadOnlyBlocked, is_read_only, log_blocked
 from trackseerr.redaction import redact_text
 from trackseerr.search_terms import (
@@ -119,6 +121,85 @@ def _length_mismatch(
     return f"length {actual}s vs expected {expected:.0f}s"
 
 
+_FOLDER_VERSION_WORDS = frozenset(
+    {"live", "unplugged", "acoustic", "karaoke", "instrumental", "acapella", "cappella", "demo"}
+)
+_DISC_FOLDER_RE = re.compile(r"^(?:cd|disc|disk)\s*\d+$", re.IGNORECASE)
+_LIVE_QUALIFIER_RE = re.compile(
+    r"(?:\(\s*live\b|\[\s*live\b|[-:]\s*live\b"
+    r"|\blive\s+(?:at|in|from|on|sessions?|album|recording|version|concert|bootleg)\b"
+    r"|\blive(?:\s+(?:flac|mp3|wav|alac|aac|ogg|opus))?\s*$)",
+    re.IGNORECASE,
+)
+
+
+def _text_has_extra_recording_version(
+    text: str,
+    allowed: set[str],
+    *,
+    strict_live: bool = False,
+) -> bool:
+    """True when text contains a recording version word not present in allowed."""
+    effective_allowed = allowed | {"live"} if "unplugged" in allowed else allowed
+    words = [
+        w for w in version_words(text)
+        if w in _FOLDER_VERSION_WORDS and w not in effective_allowed
+    ]
+    if not words:
+        return False
+    if any(w != "live" for w in words):
+        return True
+    if strict_live:
+        return True
+    normalized = re.sub(r"[._]+", " ", text).strip()
+    return bool(_LIVE_QUALIFIER_RE.search(normalized))
+
+
+def _folder_version_mismatch(
+    cand: AcquisitionSearchResult,
+    wanted_title: Optional[str],
+    wanted_album: Optional[str],
+    wanted_artist: Optional[str] = None,
+) -> Optional[str]:
+    """Reason a Soulseek track's parent folder is a live/acoustic/etc. release not requested, else ``None``."""
+    if cand.source != "slskd" or cand.item_type != "track" or not wanted_title:
+        return None
+    filename = str((cand.extra or {}).get("filename") or "")
+    parts = [p for p in filename.replace("\\", "/").split("/") if p]
+    if len(parts) < 2:
+        return None
+    folder = parts[-2]
+    if _DISC_FOLDER_RE.match(folder.strip()) and len(parts) >= 3:
+        folder = parts[-3]
+    if wanted_artist and folder.strip().casefold() == wanted_artist.strip().casefold():
+        return None
+    folder_words = [w for w in version_words(folder) if w in _FOLDER_VERSION_WORDS]
+    if not folder_words:
+        return None
+    wanted_words = set(version_words(f"{wanted_title or ''} {wanted_album or ''} {wanted_artist or ''}"))
+    missing = [w for w in folder_words if w not in wanted_words]
+    if not missing:
+        return None
+    if not wanted_album and not _text_has_extra_recording_version(folder, wanted_words):
+        return None
+    return f"folder '{folder}' is a {missing[0]} release"
+
+
+def _wanted_track_album(db: Any, track_id: Optional[str]) -> Optional[str]:
+    """Return the library album title for ``track_id``, or ``None`` if unavailable."""
+    if not track_id or db is None:
+        return None
+    try:
+        lib_track = db.get_library_track(str(track_id))
+        if lib_track and lib_track.get("album_id"):
+            lib_album = db.get_library_album(str(lib_track["album_id"]))
+            if lib_album:
+                return lib_album.get("title")
+    except sqlite3.Error as e:
+        logger.warning("Could not load album for track %s: %s", track_id, e)
+    return None
+
+
 def _slskd_kind_mismatch(cand: AcquisitionSearchResult, item_type: Optional[str]) -> bool:
     """True when a Soulseek result is the wrong kind: album requests take folders, everything else takes files."""
     if cand.protocol != "slskd":
@@ -161,11 +242,19 @@ def _skip_reason(
     item_type: Optional[str],
     duration: Optional[DurationInfo],
     tracks: list[tuple[int, int, str]],
+    wanted_title: Optional[str] = None,
+    wanted_album: Optional[str] = None,
+    wanted_artist: Optional[str] = None,
 ) -> Optional[str]:
     """Why a Soulseek candidate must be skipped (wrong kind, folder off the tracklist, wrong length), else ``None``."""
     if _slskd_kind_mismatch(cand, item_type):
         return f"{cand.item_type} result does not fit a {item_type or 'track'} request"
-    return _folder_mismatch(cand, tracks, duration) or _length_mismatch(cand, duration, item_type)
+    reason = _folder_mismatch(cand, tracks, duration) or _length_mismatch(cand, duration, item_type)
+    if reason:
+        return reason
+    if item_type == "track":
+        return _folder_version_mismatch(cand, wanted_title, wanted_album, wanted_artist)
+    return None
 
 
 def candidate_rank(
@@ -309,27 +398,10 @@ def _notify_soulseek_disconnected(db: Any) -> None:
     except (sqlite3.Error, ValueError) as ev_err:
         logger.warning("Failed to record soulseek_disconnected event: %s", ev_err)
 
-    try:
-        notification_dispatcher.dispatch(
-            NotificationEvent.SOURCE_UNAVAILABLE,
-            data={"source": "Soulseek", "reason": "slskd is not logged in"},
-            db=db,
-        )
-    except (sqlite3.Error, ValueError) as ev_err:
-        logger.warning("Failed to dispatch source_unavailable notification: %s", ev_err)
-
 
 def _reconnect_slskd_clients(drivers: list[tuple[dict[str, Any], Any]]) -> None:
-    now = time.monotonic()
     for s_cfg, driver in drivers:
-        name = str(s_cfg.get("name") or s_cfg.get("id") or "slskd")
-        with _SOULSEEK_LOCK:
-            last_reconn = _SOULSEEK_RECONNECT_TIMESTAMPS.get(name)
-            can_reconn = last_reconn is None or (now - last_reconn) >= 600.0
-            if can_reconn:
-                _SOULSEEK_RECONNECT_TIMESTAMPS[name] = now
-        if can_reconn:
-            driver.reconnect()
+        slskd_reconnect.maybe_reconnect(f"client:{s_cfg.get('id')}", driver)
 
 
 def soulseek_offline_reason(db: Any) -> Optional[str]:
@@ -441,12 +513,15 @@ def _record_valid_dropped(
     tracks: list[tuple[int, int, str]],
     eval_dropped: set[str],
     dropped: set[str] | None,
+    wanted_title: Optional[str] = None,
+    wanted_album: Optional[str] = None,
+    wanted_artist: Optional[str] = None,
 ) -> None:
     """Records relevant dropped candidates that also pass kind/folder/duration skip checks."""
     if not dropped_candidates:
         return
     for cand in dropped_candidates:
-        if _skip_reason(cand, item_type, duration, tracks):
+        if _skip_reason(cand, item_type, duration, tracks, wanted_title, wanted_album, wanted_artist):
             continue
         _record_dropped_source(eval_dropped, cand)
         _record_dropped_source(dropped, cand)
@@ -903,7 +978,6 @@ _BANNED_TIER_MISSES: dict[tuple[str, str], float] = {}
 _SOULSEEK_LOCK = threading.RLock()
 _SOULSEEK_OFFLINE: bool = False
 _OUTAGE_NOTIFIED: bool = False
-_SOULSEEK_RECONNECT_TIMESTAMPS: dict[str, float] = {}
 
 
 def _set_soulseek_offline(value: bool) -> None:
@@ -922,13 +996,26 @@ def soulseek_offline_flagged() -> bool:
         return _SOULSEEK_OFFLINE
 
 
+def soulseek_outage_blocks_search(db: Any) -> bool:
+    """Return True only when Soulseek is offline and no viable torrent/usenet indexer+client exists."""
+    if not soulseek_offline_flagged():
+        return False
+    try:
+        indexers = db.list_indexers(enabled_only=True)
+        clients = db.list_download_clients(enabled_only=True)
+        return not _has_viable_indexer(indexers, clients)
+    except sqlite3.Error as e:
+        logger.warning("Failed to check viable indexers during Soulseek outage: %s", e)
+        return soulseek_offline_flagged()
+
+
 def reset_soulseek_state() -> None:
     """Test and process helper to reset all module-level Soulseek connection and outage state."""
     global _SOULSEEK_OFFLINE, _OUTAGE_NOTIFIED
     with _SOULSEEK_LOCK:
         _SOULSEEK_OFFLINE = False
         _OUTAGE_NOTIFIED = False
-        _SOULSEEK_RECONNECT_TIMESTAMPS.clear()
+    slskd_reconnect.reset_for_tests()
 
 
 def _artist_banned(artist: str) -> bool:
@@ -1171,6 +1258,90 @@ def _search_pack_index(
     return results
 
 
+def _call_slskd_search(
+    driver: Any,
+    artist: str,
+    title: Optional[str],
+    album: Optional[str],
+    slskd_query_text: Optional[str],
+) -> Optional[list[AcquisitionSearchResult]]:
+    if slskd_query_text:
+        return driver.search(artist=artist, title=title, album=album, query_text=slskd_query_text)
+    return driver.search(artist=artist, title=title, album=album)
+
+
+def _collect_slskd_results(
+    db: Database,
+    driver: Any,
+    s_cfg: dict[str, Any],
+    s_name: str,
+    context: Optional[SearchContext],
+    log_artist: str,
+    log_title: Optional[str],
+    log_album: Optional[str],
+    res: Optional[list[AcquisitionSearchResult]],
+    started: float,
+    stats: Optional[SearchStats],
+    results: list[AcquisitionSearchResult],
+) -> None:
+    _set_soulseek_offline(False)
+    if stats is not None:
+        stats.slskd_searched += 1
+        stats.slskd_responses += getattr(driver, "last_response_count", 0)
+    _log_source_search(s_name, "slskd", log_artist, log_title, log_album, res, started)
+    _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, len(res or []), started)
+    if res:
+        for r in res:
+            extra = dict(r.extra or {})
+            extra["indexer_priority"] = _indexer_priority(s_cfg)
+            extra.setdefault("indexer_name", s_name)
+            r.extra = extra
+        results.extend(res)
+
+
+def _retry_slskd_after_reconnect(
+    db: Database,
+    driver: Any,
+    s_cfg: dict[str, Any],
+    s_name: str,
+    artist: str,
+    title: Optional[str],
+    album: Optional[str],
+    slskd_query_text: Optional[str],
+) -> tuple[bool, Optional[list[AcquisitionSearchResult]], Optional[SlskdNotLoggedInError]]:
+    reconnected = False
+    try:
+        reconnected = slskd_reconnect.maybe_reconnect(f"client:{s_cfg.get('id')}", driver)
+    except (httpx.HTTPError, ValueError) as rc_err:
+        logger.warning("slskd reconnect attempt failed for '%s': %s", s_name, rc_err)
+    if not reconnected:
+        return False, None, None
+
+    logged_in = False
+    for _ in range(5):
+        time.sleep(1.0)
+        try:
+            if driver.server_logged_in():
+                logged_in = True
+                break
+        except Exception as poll_err:
+            logger.debug("slskd login poll failed for '%s': %s", s_name, poll_err)
+    if not logged_in:
+        return False, None, None
+
+    _set_soulseek_offline(False)
+    _notify_soulseek_reconnected(db)
+    logger.info("Soulseek reconnected on '%s'; retrying search", s_name)
+    try:
+        res = _call_slskd_search(driver, artist, title, album, slskd_query_text)
+        return True, res, None
+    except SlskdNotLoggedInError as retry_err:
+        return False, None, retry_err
+    except Exception as retry_exc:
+        logger.warning("slskd search retry after reconnect failed for '%s': %s", s_name, retry_exc)
+        return False, None, None
+
+
 def _search_slskd(
     db: Database,
     artist: str,
@@ -1202,32 +1373,31 @@ def _search_slskd(
             driver = get_acquisition_driver(s_cfg)
             _exclude_gated_slskd_peers(db, driver, s_cfg, s_name)
             started = time.monotonic()
-            if slskd_query_text:
-                res = driver.search(artist=artist, title=title, album=album, query_text=slskd_query_text)
-            else:
-                res = driver.search(artist=artist, title=title, album=album)
-            _set_soulseek_offline(False)
-            if stats is not None:
-                stats.slskd_searched += 1
-                stats.slskd_responses += getattr(driver, "last_response_count", 0)
-            _log_source_search(s_name, "slskd", log_artist, log_title, log_album, res, started)
-            _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, len(res or []), started)
-            if res:
-                for r in res:
-                    extra = dict(r.extra or {})
-                    extra["indexer_priority"] = _indexer_priority(s_cfg)
-                    extra.setdefault("indexer_name", s_name)
-                    r.extra = extra
-                results.extend(res)
+            res = _call_slskd_search(driver, artist, title, album, slskd_query_text)
+            _collect_slskd_results(
+                db, driver, s_cfg, s_name, context, log_artist, log_title, log_album, res, started, stats, results
+            )
         except SlskdNotLoggedInError as e:
             if not soulseek_offline_flagged():
                 logger.warning("Soulseek is offline / not logged in on '%s': %s", s_name, e)
             _set_soulseek_offline(True)
+            recovered, retry_res, retry_err = _retry_slskd_after_reconnect(
+                db, driver, s_cfg, s_name, artist, title, album, slskd_query_text
+            )
+            if recovered:
+                _collect_slskd_results(
+                    db, driver, s_cfg, s_name, context, log_artist, log_title, log_album, retry_res, started, stats, results
+                )
+                continue
+            err_to_record = retry_err if retry_err is not None else e
+            _set_soulseek_offline(True)
             if stats is not None:
                 stats.slskd_offline = True
-            _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, 0, started, redact_text(str(e)))
+            _record_search(
+                db, context, s_name, "slskd", log_artist, log_title, log_album, 0, started, redact_text(str(err_to_record))
+            )
             if errors is not None:
-                errors.append({"source": str(s_name), "error": redact_text(str(e))})
+                errors.append({"source": str(s_name), "error": redact_text(str(err_to_record))})
         except Exception as e:
             logger.warning("Error searching slskd client '%s' (%s): %s", s_name, s_cfg.get("host_url"), e)
             _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, 0, started, redact_text(str(e)))
@@ -1246,6 +1416,10 @@ class AcquisitionCoordinator:
     @staticmethod
     def soulseek_offline_flagged() -> bool:
         return soulseek_offline_flagged()
+
+    @staticmethod
+    def soulseek_outage_blocks_search(db: Any) -> bool:
+        return soulseek_outage_blocks_search(db)
 
     @staticmethod
     def clear_soulseek_offline_flag() -> None:
@@ -1521,6 +1695,9 @@ class AcquisitionCoordinator:
         artist_tags: Optional[list[str]] = None,
         dropped: Optional[set[str]] = None,
         dropped_candidates: list[AcquisitionSearchResult] | None = None,
+        wanted_title_hint: Optional[str] = None,
+        wanted_album_hint: Optional[str] = None,
+        wanted_artist: Optional[str] = None,
     ) -> list[tuple[AcquisitionSearchResult, EvaluationResult]]:
         """Evaluates candidates against the QualityProfile and ranks the acceptable ones.
 
@@ -1544,7 +1721,8 @@ class AcquisitionCoordinator:
             self._wanted_track_title(db, None, track_id)
             if item_type == "track" and db is not None
             else None
-        )
+        ) or wanted_title_hint
+        wanted_album = (_wanted_track_album(db, track_id) if item_type == "track" else None) or wanted_album_hint
         tracks: list[tuple[int, int, str]] = []
         if item_type == "album" and album_id and db is not None:
             try:
@@ -1553,10 +1731,22 @@ class AcquisitionCoordinator:
                 logger.warning("Could not load tracklist for album %s: %s", album_id, e)
         ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]] = []
         eval_dropped: set[str] = set(dropped) if dropped else set()
-        _record_valid_dropped(dropped_candidates, item_type, duration, tracks, eval_dropped, dropped)
+        _record_valid_dropped(
+            dropped_candidates,
+            item_type,
+            duration,
+            tracks,
+            eval_dropped,
+            dropped,
+            wanted_title,
+            wanted_album,
+            wanted_artist,
+        )
 
         for candidate in candidates:
-            skip = _skip_reason(candidate, item_type, duration, tracks)
+            skip = _skip_reason(
+                candidate, item_type, duration, tracks, wanted_title, wanted_album, wanted_artist
+            )
             if skip:
                 if _slskd_kind_mismatch(candidate, item_type):
                     logger.debug("Skipping Soulseek result '%s': %s", candidate.title, skip)
@@ -1863,6 +2053,9 @@ class AcquisitionCoordinator:
             artist_tags=tags,
             dropped=dropped_sources,
             dropped_candidates=dropped_candidates,
+            wanted_title_hint=title if item_type == "track" else None,
+            wanted_album_hint=album if item_type == "track" else None,
+            wanted_artist=artist,
         )
         if min_score is not None:
             ranked = [item for item in ranked if item[1].score > min_score]

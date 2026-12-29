@@ -14,6 +14,9 @@ export type FavoriteArtistsResponse = Schema<'FavoriteArtistsResponse'>;
 export type FavoriteArtistsUpdate = Schema<'FavoriteArtistsUpdate'>;
 export type ArtistSuggestion = Schema<'ArtistSuggestion'>;
 export type FavoriteRatingStatus = Schema<'FavoriteRatingStatus'>;
+export type TasteSettings = Schema<'TasteSettings'>;
+export type TasteFeedbackResponse = Schema<'TasteFeedbackResponse'>;
+export type TasteFeedbackEffect = Schema<'TasteFeedbackEffect'>;
 
 export async function getAccount(): Promise<AccountInfo> {
   return apiRequest<AccountInfo>('/api/account');
@@ -126,6 +129,31 @@ export async function getFavoriteArtists(): Promise<FavoriteArtistsResponse> {
 
 export async function saveFavoriteArtists(payload: FavoriteArtistsUpdate): Promise<FavoriteArtistsResponse> {
   return apiRequest<FavoriteArtistsResponse>(FAVORITE_ARTISTS, { method: 'PUT', body: payload });
+}
+
+export async function getTasteSettings(): Promise<TasteSettings> {
+  return apiRequest<TasteSettings>('/api/account/taste');
+}
+
+export async function saveTasteGenres(liked: string[], hidden: string[]): Promise<TasteSettings> {
+  return apiRequest<TasteSettings>('/api/account/taste/genres', { method: 'PUT', body: { liked, hidden } });
+}
+
+export type TasteFeedbackKind = Schema<'TasteFeedbackCreate'>['kind'];
+
+export async function addTasteFeedback(kind: TasteFeedbackKind, name: string): Promise<TasteFeedbackResponse> {
+  return apiRequest<TasteFeedbackResponse>('/api/account/taste/feedback', { method: 'POST', body: { kind, name } });
+}
+
+export type DiscoverEventKind = Schema<'DiscoverEventCreate'>['event'];
+
+/** Reports a view or tap on an artist card in any Discover row (the server also feeds the Hidden gems log for the `gems` row). */
+export async function postDiscoverEvent(row: string, artist: string, event: DiscoverEventKind): Promise<void> {
+  await apiRequest<Schema<'DiscoverEventResponse'>>('/api/account/discovery/events', { method: 'POST', body: { row, artist, event } });
+}
+
+export async function removeTasteFeedback(kind: TasteFeedbackKind, key: string): Promise<TasteSettings> {
+  return apiRequest<TasteSettings>(`/api/account/taste/feedback/${kind}/${encodeURIComponent(key)}`, { method: 'DELETE' });
 }
 
 export async function skipOnboarding(): Promise<FavoriteArtistsResponse> {

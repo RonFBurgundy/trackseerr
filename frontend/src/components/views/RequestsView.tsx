@@ -21,11 +21,12 @@ import { ManualSearchModal } from '@/components/manualSearch';
 import { formatRequestSourceBadge, formatSourceLabel } from '@/components/requests';
 import { useToast } from '@/hooks/useToast';
 import { useListSelection } from '@/hooks/useListSelection';
+import { formatDate, formatTimestamp } from '@/lib';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { AccountInfo } from '@/types/account';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { QuotaBars } from '@/components/account';
-import type { RequestsSub, NavigateOptions } from '@/hooks/useAppRoute';
+import type { Navigate, RequestsSub, NavigateOptions } from '@/hooks/useAppRoute';
 
 const noop = (): void => undefined;
 const isInfoNote = (r: RequestItem): boolean =>
@@ -39,6 +40,9 @@ export interface RequestsViewProps {
   isAdmin?: boolean;
   canManageRequests?: boolean;
   issuesHook: UseIssuesReturn;
+  /** Album modal tools opened from the admin issue queue. */
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  onNavigate: Navigate;
   /** Open + in-progress issue count, shown on the Issues key for admins. */
   issuesOpenCount?: number;
   /** Own issues with unseen admin activity; badge on the My issues key for non-admins. */
@@ -59,6 +63,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   isAdmin = false,
   canManageRequests = false,
   issuesHook,
+  onToggleTrackMonitored,
+  onNavigate,
   issuesOpenCount = 0,
   issuesUnreadCount = 0,
   issueId,
@@ -312,7 +318,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         mobile: 'meta',
         render: (r) => (
           <span className="text-micro text-neutral-500 font-mono">
-            {r.created_at ? new Date(r.created_at).toLocaleDateString() : ''}
+            {r.created_at ? formatDate(r.created_at) : ''}
           </span>
         ),
       },
@@ -475,8 +481,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
     if (r.album) details.push({ label: 'Album', value: r.album });
     if (r.item_type) details.push({ label: 'Type', value: r.item_type });
     if (r.username) details.push({ label: 'Requested by', value: r.username });
-    if (r.created_at) details.push({ label: 'Requested at', value: new Date(r.created_at).toLocaleString() });
-    if (r.updated_at) details.push({ label: 'Updated at', value: new Date(r.updated_at).toLocaleString() });
+    if (r.created_at) details.push({ label: 'Requested at', value: formatTimestamp(r.created_at) });
+    if (r.updated_at) details.push({ label: 'Updated at', value: formatTimestamp(r.updated_at) });
 
     return (
       <div className="flex flex-col gap-1">
@@ -646,6 +652,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             onOpenIssue={onOpenIssue}
             onCloseIssue={onCloseIssue}
             onToast={showToast}
+            issuesHook={issuesHook}
+            onToggleTrackMonitored={onToggleTrackMonitored}
+            onNavigate={onNavigate}
           />
         ) : (
           <MyIssuesList issuesHook={issuesHook} currentUserId={currentUserId} />

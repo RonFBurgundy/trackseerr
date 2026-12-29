@@ -9,7 +9,10 @@ import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
 import { ExcludeConfirm } from '../ExcludeConfirm';
+import { DeleteFilesModal } from '../DeleteFilesModal';
 import { ItemHistoryModal } from '../ItemHistoryModal';
+import { RenameModal } from '../RenameModal';
+import { RetagModal } from '../RetagModal';
 import type { TrackToolboxHost } from './hosts';
 import { trackArtistName, trackExcludedWithAlbum, trackExcludedWithArtist } from './tools';
 import type { UseToolboxReturn } from './useToolbox';
@@ -95,6 +98,36 @@ export const TrackDialogs: React.FC<TrackDialogsProps> = ({ track, host, toolbox
           artistExcluded={trackExcludedWithArtist(track, host)}
           albumExcluded={trackExcludedWithAlbum(track, host)}
           onExclusionChanged={onChanged}
+        />
+      )}
+      {dialog === 'rename-file' && (
+        <RenameModal
+          scope={{ trackId: String(track.id), trackTitle: track.title ?? undefined }}
+          onClose={closeDialog}
+          onRenamed={() => {
+            onToast('File renamed', 'ok');
+            onChanged();
+          }}
+        />
+      )}
+      {dialog === 'retag-file' && (
+        <RetagModal
+          scope={{ trackId: String(track.id), trackTitle: track.title ?? undefined }}
+          onClose={closeDialog}
+          onRetagged={() => {
+            onToast('File retagged', 'ok');
+            onChanged();
+          }}
+        />
+      )}
+      {dialog === 'delete-file' && (
+        <DeleteFilesModal
+          isOpen
+          albumId={albumId}
+          trackId={track.id}
+          onClose={closeDialog}
+          onDeleted={() => onChanged()}
+          onToast={onToast}
         />
       )}
       {dialog === 'manual-search' && (

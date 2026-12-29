@@ -68,6 +68,9 @@ class LibraryTrackRecord(ApiModel):
     sort_title: Optional[str] = None
     artist_name: Optional[str] = None
     album_title: Optional[str] = None
+    year: Optional[str] = None
+    genre: Optional[str] = None
+    album_cover_url: Optional[str] = None
     file: Optional[LibraryFileRecord] = None
     owned_elsewhere: Optional[OwnedElsewhere] = None
     has_file: Optional[bool] = None  # Lidarr mode only
@@ -254,6 +257,7 @@ class LibraryAlbumRecord(ApiModel):
     sort_title: Optional[str] = None
     secondary_types: Optional[list[str]] = None
     art_version: Optional[str] = None
+    art_last_served_at: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     artist_name: Optional[str] = None
@@ -298,6 +302,7 @@ class LibraryArtistFields(ApiModel):
     begin_year: Optional[int] = None
     end_year: Optional[int] = None
     popularity: Optional[int] = None
+    fame: Optional[int] = None  # 0-100 popularity score; None when unknown
     excluded: Optional[bool] = None
     exclusion_id: Optional[str] = None
     exclusion_reason: Optional[str] = None
@@ -306,8 +311,10 @@ class LibraryArtistFields(ApiModel):
     sort_name: Optional[str] = None
     pending_profile_recompute: Optional[int] = None
     art_version: Optional[str] = None
+    art_last_served_at: Optional[str] = None
     tags: Optional[list[int]] = None
     album_count: Optional[int] = None
+    owned_album_count: Optional[int] = None
     track_count: Optional[int] = None
     discovery_id: Optional[str] = None
     albums: Optional[list[LibraryAlbumRecord]] = None  # artist detail only
@@ -353,6 +360,14 @@ class LibraryIndexResponse(ApiModel):
     sort_dir: str
     total: int
     groups: list[IndexGroup]
+
+
+class LibraryLiteResponse(ApiModel):
+    """Compact ``[id, title, subtitle]`` rows for every item in a filtered/sorted native library list."""
+
+    total: int
+    capped: bool
+    rows: list[list[str]]
 
 
 class FacetCount(ApiModel):
@@ -735,6 +750,12 @@ class ManualImportTags(ApiModel):
     acoustid_id: Optional[str] = None
     isrc: Optional[str] = None
     quality_full: Optional[str] = None
+    originaldate: Optional[str] = None
+    genre: Optional[str] = None
+    artistsort: Optional[str] = None
+    albumartistsort: Optional[str] = None
+    albumsort: Optional[str] = None
+    id3_version: Optional[str] = None
 
 
 class ManualImportCandidateTrack(ApiModel):

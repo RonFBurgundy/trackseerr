@@ -1,5 +1,8 @@
 import React from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Ban,
   BookmarkPlus,
   CheckSquare,
@@ -9,6 +12,7 @@ import {
   ExternalLink,
   FileText,
   FileWarning,
+  Headphones,
   Flag,
   FolderInput,
   HardDrive,
@@ -63,6 +67,7 @@ export type ToolHandlerKey =
   | 'hideOutside'
   | 'onOpenMbUnlinked'
   | 'selectAction'
+  | 'sortAction'
   | 'issues';
 
 export interface ToolEnabled {
@@ -126,6 +131,9 @@ export type ArtistToolId =
 export type TrackToolId =
   | 'monitored'
   | 'manual-search'
+  | 'rename-file'
+  | 'retag-file'
+  | 'delete-file'
   | 'history'
   | 'report'
   | 'exclude'
@@ -137,6 +145,7 @@ export type TrackToolId =
 
 export type LibraryToolId =
   | 'filter'
+  | 'sort-by'
   | 'owned'
   | 'select'
   | 'add-artist'
@@ -426,7 +435,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     adminOnly: false,
     destructive: false,
     // The album window is already open.
-    contexts: ['artist-page'],
+    contexts: ['artist-page', 'tracks-tab'],
     needs: 'onOpenAlbum',
   },
   {
@@ -550,7 +559,7 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
     id: 'where-to-buy',
     entity: 'artist',
     section: 'collect',
-    label: 'Where to buy',
+    label: 'Listen & buy',
     icon: <ShoppingBag className={ICON} />,
     adminOnly: false,
     destructive: false,
@@ -561,7 +570,12 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
       children: (host.storeLinks ?? []).map((link) => ({
         key: `store-${link.store}-${link.url}`,
         label: link.label,
-        icon: <ExternalLink className={`${ICON} text-[#e599cf]`} />,
+        icon: link.listen ? (
+          <Headphones className={`${ICON} text-[#e599cf]`} />
+        ) : (
+          <ExternalLink className={`${ICON} text-[#e599cf]`} />
+        ),
+        title: link.listen ? 'Has previews' : undefined,
         onSelect: () => {
           window.open(link.url, '_blank', 'noopener,noreferrer');
         },
@@ -652,6 +666,11 @@ export function trackArtistName(track: TrackItem, host: TrackToolboxHost): strin
   return host.parent?.artistName || track.artist_name || 'Unknown Artist';
 }
 
+/** The file tools need a file to act on. */
+function songFileEnabled(track: TrackItem): ToolEnabled {
+  return track.has_file || track.file ? { disabled: false } : { disabled: true, reason: 'This song has no file' };
+}
+
 /** Every song tool, in menu order within each section. */
 export const TRACK_TOOLS: readonly TrackToolDef[] = [
   {
@@ -690,6 +709,45 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     destructive: false,
     view: () => ({ title: 'Search indexers and pick a release' }),
     act: { kind: 'dialog', dialog: 'manual-search' },
+  },
+  {
+    id: 'rename-file',
+    entity: 'track',
+    section: 'files',
+    label: 'Rename file…',
+    icon: <FileText className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    isEnabled: songFileEnabled,
+    view: () => ({ title: 'Rename this song\'s file based on the naming pattern' }),
+    act: { kind: 'dialog', dialog: 'rename-file' },
+  },
+  {
+    id: 'retag-file',
+    entity: 'track',
+    section: 'files',
+    label: 'Retag file…',
+    icon: <Tag className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    isEnabled: songFileEnabled,
+    view: () => ({ title: 'Retag this song\'s file' }),
+    act: { kind: 'dialog', dialog: 'retag-file' },
+  },
+  {
+    id: 'delete-file',
+    entity: 'track',
+    section: 'files',
+    label: 'Delete file…',
+    icon: <Trash2 className={`${ICON} text-red-400`} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: true,
+    isEnabled: songFileEnabled,
+    view: () => ({ title: 'Move this song\'s file to the recycle bin' }),
+    act: { kind: 'dialog', dialog: 'delete-file' },
   },
   {
     id: 'history',
@@ -851,6 +909,53 @@ export const LIBRARY_TOOLS: readonly LibraryToolDef[] = [
       label: host.activeFilterCount > 0 ? `Filter (${host.activeFilterCount})…` : 'Filter…',
     }),
     act: { kind: 'call', call: (_page, host) => host.onOpenFilters() },
+  },
+  {
+    id: 'sort-by',
+    entity: 'library',
+    section: 'view',
+    label: 'Sort by',
+    icon: <ArrowUpDown className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    needs: 'sortAction',
+    view: (_page, host) => {
+      const sort = host.sortAction;
+      if (!sort) return {};
+      return {
+        children: [
+          ...sort.options.map((opt) => ({
+            key: `sort-${opt.key}`,
+            label: opt.label,
+            checked: sort.sortKey === opt.key,
+            keepOpen: true,
+            onSelect: () => {
+              if (opt.key !== sort.sortKey) {
+                sort.onChange(opt.key, opt.defaultDir);
+              }
+            },
+          })),
+          {
+            key: 'sort-dir-asc',
+            label: 'Ascending',
+            icon: <ArrowUp className={ICON} />,
+            checked: sort.sortDir === 'asc',
+            keepOpen: true,
+            onSelect: () => sort.onChange(sort.sortKey, 'asc'),
+          },
+          {
+            key: 'sort-dir-desc',
+            label: 'Descending',
+            icon: <ArrowDown className={ICON} />,
+            checked: sort.sortDir === 'desc',
+            keepOpen: true,
+            onSelect: () => sort.onChange(sort.sortKey, 'desc'),
+          },
+        ],
+      };
+    },
+    act: { kind: 'none' },
   },
   {
     id: 'owned',

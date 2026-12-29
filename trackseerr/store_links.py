@@ -1,4 +1,4 @@
-"""Where-to-buy store link classification, ranking, and Bandcamp search fallback."""
+"""Listen & buy store link classification, ranking, and search fallbacks for the main stores."""
 
 from __future__ import annotations
 
@@ -30,8 +30,24 @@ _HOST_MAP: dict[str, tuple[str, str]] = {
     "itunes.apple.com": ("apple", "Apple Music"),
 }
 
+# Stores whose pages play audio samples, so the "Listen & buy" menu can mark them.
+_LISTEN_STORES: frozenset[str] = frozenset(
+    {"bandcamp", "qobuz", "7digital", "beatport", "juno", "boomkat", "apple", "hdtracks", "youtube_music"}
+)
+
 _MAX_LINKS_PER_STORE = 1
 _MAX_TOTAL_LINKS = 8
+_MAX_VISIBLE_LINKS = 10
+
+# Search fallbacks for stores with no direct link: (store, label, url prefix, listen), in display order after Bandcamp.
+_SEARCH_STORES: tuple[tuple[str, str, str, bool], ...] = (
+    ("qobuz", "Search Qobuz", "https://www.qobuz.com/us-en/search?q=", True),
+    ("apple", "Search Apple Music", "https://music.apple.com/us/search?term=", True),
+    ("beatport", "Search Beatport", "https://www.beatport.com/search?q=", True),
+    ("7digital", "Search 7digital", "https://us.7digital.com/search?q=", True),
+    ("juno", "Search Juno Download", "https://www.junodownload.com/search/?q%5Ball%5D%5B%5D=", True),
+    ("amazon", "Search Amazon Music", "https://www.amazon.com/s?i=digital-music&k=", False),
+)
 
 
 @dataclass(frozen=True)
@@ -42,14 +58,16 @@ class StoreLink:
     label: str
     url: str
     kind: str  # "direct" | "search"
+    listen: bool = False
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, str | bool]:
         """Serialize this store link to a JSON-friendly dictionary."""
         return {
             "store": self.store,
             "label": self.label,
             "url": self.url,
             "kind": self.kind,
+            "listen": self.listen,
         }
 
 
@@ -97,7 +115,11 @@ def build_store_links(
     artist: Optional[str],
     album: Optional[str],
 ) -> list[StoreLink]:
-    """Classify, deduplicate, rank, and cap store URLs, appending a Bandcamp search if absent."""
+    """Classify, deduplicate, rank, and cap store URLs, then add search links for the main stores with no direct link.
+
+    YouTube Music comes first, direct links next, then searches (Bandcamp, Qobuz, Apple Music, Beatport, 7digital,
+    Juno, Amazon); at most ``_MAX_VISIBLE_LINKS`` in all, direct links kept first.
+    """
     seen_urls: set[str] = set()
     store_counts: dict[str, int] = {}
     links: list[StoreLink] = []
@@ -116,23 +138,47 @@ def build_store_links(
             continue
         seen_urls.add(clean_url)
         store_counts[store_key] = store_counts.get(store_key, 0) + 1
-        links.append(StoreLink(store=store_key, label=label, url=clean_url, kind="direct"))
+        links.append(
+            StoreLink(
+                store=store_key,
+                label=label,
+                url=clean_url,
+                kind="direct",
+                listen=store_key in _LISTEN_STORES,
+            )
+        )
 
     links = sorted(links, key=_rank_key)[:_MAX_TOTAL_LINKS]
 
     artist_clean = (artist or "").strip()
     album_clean = (album or "").strip()
-    if artist_clean and not any(link.store == "bandcamp" for link in links):
-        query = f"{artist_clean} {album_clean}" if album_clean else artist_clean
+    if not artist_clean:
+        return links[:_MAX_VISIBLE_LINKS]
+
+    query = f"{artist_clean} {album_clean}" if album_clean else artist_clean
+    have = {link.store for link in links}
+    if "bandcamp" not in have:
         item_type = "&item_type=a" if album_clean else "&item_type=b"
-        search_url = f"https://bandcamp.com/search?q={quote_plus(query)}{item_type}"
         links.append(
             StoreLink(
                 store="bandcamp",
                 label="Search Bandcamp",
-                url=search_url,
+                url=f"https://bandcamp.com/search?q={quote_plus(query)}{item_type}",
                 kind="search",
+                listen=True,
             )
         )
+    for store, label, prefix, listen in _SEARCH_STORES:
+        if store not in have:
+            links.append(
+                StoreLink(store=store, label=label, url=f"{prefix}{quote_plus(query)}", kind="search", listen=listen)
+            )
 
-    return links
+    youtube = StoreLink(
+        store="youtube_music",
+        label="Listen on YouTube Music",
+        url=f"https://music.youtube.com/search?q={quote_plus(query)}",
+        kind="search",
+        listen=True,
+    )
+    return [youtube, *links][:_MAX_VISIBLE_LINKS]

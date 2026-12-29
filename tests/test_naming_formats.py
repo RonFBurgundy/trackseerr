@@ -587,3 +587,22 @@ def test_medium_track_tokens_in_standard_format():
     path = build_track_path(meta, settings)
     assert path.endswith("01-08 - Idioteque.flac")
 
+
+def test_render_add_to_title_puts_feat_in_file_name() -> None:
+    meta = {
+        "artist": "A",
+        "album_artist": "A",
+        "album": "Album",
+        "release_year": 2024,
+        "track_number": 1,
+        "title": "Song",
+        "extension": ".flac",
+        "track_credits": [
+            {"artist_name": "A", "role": "primary", "join_phrase": " feat. ", "position": 1},
+            {"artist_name": "B", "role": "featured", "join_phrase": "", "position": 2},
+        ],
+    }
+    settings = dict(PRESETS["Trackseerr"], root_folder_path="/music", featured_artists="add_to_title")
+    parts = build_path_parts(meta, settings)
+    assert "Song (feat. B)" in parts["file"]
+
