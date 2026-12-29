@@ -812,3 +812,54 @@ def test_serve_art_requests_artist_fallback_when_nothing_served(test_db):
 
     assert served is None
     mock_fb.assert_called_once_with(test_db, art)
+
+
+def test_serve_art_records_last_served(test_db, album):
+    alb, _ = album
+    assert test_db.get_library_album(alb["id"])["art_last_served_at"] is None
+    served = art_pipeline.serve_art(
+        test_db, "album", test_db.get_library_album(alb["id"]), test_db.get_media_management_settings()
+    )
+    assert served is not None
+    assert test_db.get_library_album(alb["id"])["art_last_served_at"] is not None
+
+
+def test_serve_art_writes_at_most_daily(test_db, album):
+    from datetime import datetime, timedelta, timezone
+
+    alb, _ = album
+    now = datetime.now(timezone.utc)
+    assert test_db.mark_library_art_served("album", alb["id"], now.isoformat()) is True
+    settings = test_db.get_media_management_settings()
+
+    with patch.object(test_db, "mark_library_art_served", wraps=test_db.mark_library_art_served) as spy:
+        art_pipeline.serve_art(test_db, "album", test_db.get_library_album(alb["id"]), settings)
+    assert spy.call_count == 0
+
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    test_db.conn.execute("UPDATE library_albums SET art_last_served_at = ? WHERE id = ?", (two_days_ago, alb["id"]))
+    test_db.conn.commit()
+
+    with patch.object(test_db, "mark_library_art_served", wraps=test_db.mark_library_art_served) as spy:
+        art_pipeline.serve_art(test_db, "album", test_db.get_library_album(alb["id"]), settings)
+    assert spy.call_count == 1
+    assert test_db.get_library_album(alb["id"])["art_last_served_at"] > two_days_ago
+
+
+def test_mark_library_art_served_skips_recent(test_db, album):
+    from datetime import datetime, timedelta, timezone
+
+    alb, _ = album
+    t0 = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    assert test_db.mark_library_art_served("album", alb["id"], t0.isoformat()) is True
+    assert test_db.mark_library_art_served("album", alb["id"], (t0 + timedelta(hours=1)).isoformat()) is False
+    assert test_db.mark_library_art_served("album", alb["id"], (t0 + timedelta(days=2)).isoformat()) is True
+
+
+def test_serve_art_survives_db_error(test_db, album):
+    alb, cover = album
+    settings = test_db.get_media_management_settings()
+    with patch.object(test_db, "mark_library_art_served", side_effect=sqlite3.OperationalError("locked")):
+        served = art_pipeline.serve_art(test_db, "album", test_db.get_library_album(alb["id"]), settings)
+    assert served == cover
+

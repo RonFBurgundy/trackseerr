@@ -9,8 +9,10 @@ an ``art_version`` token (file mtime + size) is stored on the artist/album row. 
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
+import sqlite3
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Optional
@@ -176,6 +178,32 @@ def cache_remote_art(db: Database, kind: str, row: dict[str, Any], settings: Opt
     return path
 
 
+_SERVED_STALE_AFTER = timedelta(days=1)
+
+
+def _is_serve_stale(last_served: Any, now: datetime) -> bool:
+    if not last_served:
+        return True
+    try:
+        parsed = datetime.fromisoformat(str(last_served))
+    except ValueError:
+        return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return (now - parsed) >= _SERVED_STALE_AFTER
+
+
+def _note_served(db: Database, kind: str, row: dict[str, Any]) -> None:
+    """Record art_last_served_at at most once per day; never let bookkeeping errors break serving."""
+    now = datetime.now(timezone.utc)
+    if not _is_serve_stale(row.get("art_last_served_at"), now):
+        return
+    try:
+        db.mark_library_art_served(kind, str(row["id"]), now.isoformat())
+    except sqlite3.Error as exc:
+        logger.warning("Could not record art serve for %s %s: %s", kind, row["id"], exc)
+
+
 def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[dict[str, Any]]) -> Optional[Path]:
     """What the artwork route serves for ``row`` (see ``resolve_served_art``), kicking off a remote download when the
     file that would be preferred is not cached yet, and keeping the stored version in step with the served file."""
@@ -188,6 +216,7 @@ def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[d
         served = resolve_served_art(kind, row, settings, db)
     if served is not None:
         register_served_art(db, kind, row, settings)
+        _note_served(db, kind, row)
     elif kind in ("album", "artist"):
         url = _row_url(kind, row)
         if not _is_remote(url) or mediacover_service.is_known_bad(url):

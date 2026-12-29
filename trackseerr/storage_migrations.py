@@ -134,6 +134,7 @@ class MigrationsMixin:
                 (142, self._migration_v142),
                 (143, self._migration_v143),
                 (144, self._migration_v144),
+                (145, self._migration_v145),
             ]
 
             applied = 0
@@ -1029,6 +1030,13 @@ class MigrationsMixin:
         cur.execute("PRAGMA table_info(general_settings)")
         if "display_timezone" not in {row[1] for row in cur.fetchall()}:
             cur.execute("ALTER TABLE general_settings ADD COLUMN display_timezone TEXT NOT NULL DEFAULT ''")
+
+    def _migration_v145(self, cur: sqlite3.Cursor) -> None:
+        """v145: library_albums/library_artists.art_last_served_at (ISO UTC, NULL = never recorded) for the unowned-art cache cleanup."""
+        for table in ("library_albums", "library_artists"):
+            cur.execute(f"PRAGMA table_info({table})")
+            if "art_last_served_at" not in {row[1] for row in cur.fetchall()}:
+                cur.execute(f"ALTER TABLE {table} ADD COLUMN art_last_served_at TEXT")
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {
