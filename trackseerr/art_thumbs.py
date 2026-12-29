@@ -103,7 +103,13 @@ def existing_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path
     return None
 
 
-def ensure_thumb(src: Path, size: int, cache_dir: Path, prune: bool = True) -> Optional[tuple[Path, str]]:
+def ensure_thumb(
+    src: Path,
+    size: int,
+    cache_dir: Path,
+    prune: bool = False,
+    from_path: Optional[Path] = None,
+) -> Optional[tuple[Path, str]]:
     """Returns ``(derivative_path, etag)``, generating the derivative on first use; None means serve the original."""
     existing = existing_thumb(src, size, cache_dir)
     if existing is not None:
@@ -113,10 +119,11 @@ def ensure_thumb(src: Path, size: int, cache_dir: Path, prune: bool = True) -> O
         return None
     stem, etag = key
     dest = cache_dir / f"{stem}.jpg"
+    decode_src = from_path if from_path is not None else src
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         with _RESIZE_SLOTS:
-            _resize(src, dest, size)
+            _resize(decode_src, dest, size)
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         logger.warning("Thumbnail generation failed for %s (%dpx): %s", src, size, exc)
         return None
@@ -150,15 +157,20 @@ def art_version(src: Path) -> Optional[str]:
 def pregenerate(src: Path, cache_dir: Path, stop: Optional[threading.Event] = None) -> int:
     """Generates every missing derivative of ``src`` now (idempotent: existing ones are untouched).
 
-    Returns how many sizes are present afterwards. Resizes go through the shared ``_RESIZE_SLOTS`` semaphore. A set
-    ``stop`` event ends the work between sizes (shutdown).
+    Walks sizes largest-first so smaller derivatives can downscale from the largest existing derivative instead of
+    re-reading ``src``. Returns how many sizes are present afterwards. Resizes go through the shared
+    ``_RESIZE_SLOTS`` semaphore. A set ``stop`` event ends the work between sizes (shutdown).
     """
     done = 0
-    for size in THUMB_SIZES:
+    larger_path: Optional[Path] = None
+    for size in sorted(THUMB_SIZES, reverse=True):
         if stop is not None and stop.is_set():
             break
-        if ensure_thumb(src, size, cache_dir) is not None:
+        result = ensure_thumb(src, size, cache_dir, from_path=larger_path)
+        if result is not None:
             done += 1
+            if larger_path is None:
+                larger_path = result[0]
     return done
 
 

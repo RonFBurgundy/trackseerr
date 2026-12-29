@@ -195,6 +195,25 @@ def test_backfill_stops_when_asked(test_db, album):
     assert art_pipeline.backfill(test_db, delay=0, should_stop=lambda: True)["scanned"] == 0
 
 
+def test_backfill_reports_generate_time(test_db, album):
+    stats = art_pipeline.backfill(test_db, delay=0)
+    assert stats["generated"] >= 1
+    assert stats["generate_ms"] >= 0
+
+    fake_stats = {
+        "scanned": 5,
+        "generated": 2,
+        "versioned": 1,
+        "pruned": 0,
+        "pruned_bytes": 0,
+        "generate_ms": 500,
+    }
+    with patch.object(art_pipeline, "backfill", return_value=fake_stats):
+        art_pipeline.run_backfill_task(test_db, "manual")
+    rows = test_db.list_task_runs("art_thumbnail_backfill", "2000-01-01T00:00:00")
+    assert rows and "250 ms per generated item" in rows[0]["message"]
+
+
 def test_count_library_art_rows(test_db, album):
     assert test_db.count_library_art_rows("artist") >= 1
     assert test_db.count_library_art_rows("album") >= 1
