@@ -141,6 +141,56 @@ def test_backfill_stops_when_asked(test_db, album):
     assert art_pipeline.backfill(test_db, delay=0, should_stop=lambda: True)["scanned"] == 0
 
 
+def test_count_library_art_rows(test_db, album):
+    assert test_db.count_library_art_rows("artist") >= 1
+    assert test_db.count_library_art_rows("album") >= 1
+
+
+def test_backfill_reports_progress_on_handle(test_db, album):
+    from trackseerr import task_manager
+
+    _jpeg(mediacover_service.get_artist_poster_path("art-p"))
+    handle = task_manager.RunHandle()
+    art_pipeline.backfill(test_db, delay=0, handle=handle)
+    expected_total = test_db.count_library_art_rows("artist") + test_db.count_library_art_rows("album")
+    assert handle.progress_total == expected_total
+    assert handle.progress_current == expected_total
+    assert handle.stage == "Albums"
+
+
+def test_backfill_progress_visible_in_tasks_api_while_running(test_db):
+    from trackseerr import task_manager
+    from trackseerr.api.routes.system.tasks import _task_progress
+
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+        assert handle is not None
+        handle.set_progress(3, 10)
+        progress = _task_progress("art_thumbnail_backfill", True)
+        assert progress is not None
+        assert progress.current == 3
+        assert progress.total == 10
+        return {"scanned": 3, "generated": 0, "versioned": 0}
+
+    with patch.object(art_pipeline, "backfill", side_effect=fake_backfill):
+        stats = art_pipeline.run_backfill_task(test_db, "manual")
+    assert stats == {"scanned": 3, "generated": 0, "versioned": 0}
+    assert task_manager.manual_run_progress("art_thumbnail_backfill") is None
+
+
+def test_backfill_on_progress_called(test_db, album):
+    _jpeg(mediacover_service.get_artist_poster_path("art-p"))
+    calls: list[tuple[dict[str, int], int, str]] = []
+
+    def on_progress(s, total, stage):
+        calls.append((dict(s), total, stage))
+
+    stats = art_pipeline.backfill(test_db, delay=0, on_progress=on_progress)
+    stages = [c[2] for c in calls]
+    assert "Artists" in stages
+    assert "Albums" in stages
+    assert calls[-1][0] == stats
+
+
 def test_backfill_task_is_registered_and_dispatchable(app_and_client, test_db, test_config, seeded_users):
     _, client = app_and_client
     h = _auth_headers(seeded_users["admin"], test_db, test_config)

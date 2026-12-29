@@ -13,7 +13,10 @@ import logging
 from pathlib import Path
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
+
+if TYPE_CHECKING:
+    from trackseerr.task_manager import RunHandle
 
 from trackseerr import art_thumbs
 from trackseerr.library import find_folder_art
@@ -280,11 +283,38 @@ def shutdown() -> None:
     art_thumbs.shutdown()
 
 
+def _backfill_row(
+    kind: str,
+    row: dict[str, Any],
+    settings: Any,
+    db: Database,
+    stats: dict[str, int],
+    delay: float,
+) -> None:
+    src = resolve_served_art(kind, row, settings, db)
+    if src is None:
+        return
+    did_work = False
+    if not art_thumbs.has_all_thumbs(src, thumb_dir()):
+        art_thumbs.pregenerate(src, thumb_dir())
+        stats["generated"] += 1
+        did_work = True
+    version = art_thumbs.art_version(src)
+    if version and version != (row.get("art_version") or None):
+        db.set_library_art_version(kind, str(row["id"]), version)
+        stats["versioned"] += 1
+        did_work = True
+    if did_work and delay:
+        time.sleep(delay)
+
+
 def backfill(
     db: Database,
     delay: float = 0.02,
     batch: int = 200,
     should_stop: Optional[Callable[[], bool]] = None,
+    handle: Optional[RunHandle] = None,
+    on_progress: Optional[Callable[[dict[str, int], int, str], None]] = None,
 ) -> dict[str, int]:
     """One-off pass over art that already exists locally (folder art and the mediacover cache): generates missing
     derivatives and records missing/changed version tokens.
@@ -295,7 +325,15 @@ def backfill(
     """
     stats = {"scanned": 0, "generated": 0, "versioned": 0}
     settings = db.get_media_management_settings()
+    total = 0
+    if handle is not None or on_progress is not None:
+        total = db.count_library_art_rows("artist") + db.count_library_art_rows("album")
+    if handle is not None:
+        handle.set_progress(0, total)
     for kind in ("artist", "album"):
+        stage = "Artists" if kind == "artist" else "Albums"
+        if handle is not None:
+            handle.stage = stage
         after = ""
         while True:
             rows = db.list_library_art_rows(kind, after, batch)
@@ -306,21 +344,13 @@ def backfill(
                     return stats
                 after = str(row["id"])
                 stats["scanned"] += 1
-                src = resolve_served_art(kind, row, settings, db)
-                if src is None:
-                    continue
-                did_work = False
-                if not art_thumbs.has_all_thumbs(src, thumb_dir()):
-                    art_thumbs.pregenerate(src, thumb_dir())
-                    stats["generated"] += 1
-                    did_work = True
-                version = art_thumbs.art_version(src)
-                if version and version != (row.get("art_version") or None):
-                    db.set_library_art_version(kind, after, version)
-                    stats["versioned"] += 1
-                    did_work = True
-                if did_work and delay:
-                    time.sleep(delay)
+                _backfill_row(kind, row, settings, db, stats, delay)
+                if handle is not None:
+                    handle.set_progress(stats["scanned"], total)
+                if on_progress is not None and stats["scanned"] % 500 == 0:
+                    on_progress(stats, total, stage)
+        if on_progress is not None:
+            on_progress(stats, total, stage)
     return stats
 
 
@@ -353,7 +383,7 @@ def run_backfill_task(
     Exceptions propagate after being recorded as a failed run.
     """
     from trackseerr.job_tracker import track_job
-    from trackseerr.task_manager import record_task_run
+    from trackseerr.task_manager import record_task_run, register_manual_run, unregister_manual_run
 
     global _event_rerun
     stats: Optional[dict[str, int]] = None
@@ -364,7 +394,15 @@ def run_backfill_task(
             with record_task_run(db, _BACKFILL_TASK, trigger) as run, track_job(
                 _BACKFILL_TASK, "Artwork Thumbnail Backfill"
             ) as job:
-                stats = backfill(db, should_stop=should_stop)
+
+                def _update_job(s: dict[str, int], total: int, stage: str) -> None:
+                    job.message = f"{stage}: {s['scanned']:,} of {total:,} checked, {s['generated']:,} made"
+
+                register_manual_run(_BACKFILL_TASK, run)
+                try:
+                    stats = backfill(db, should_stop=should_stop, handle=run, on_progress=_update_job)
+                finally:
+                    unregister_manual_run(_BACKFILL_TASK, run)
                 interrupted = bool(should_stop is not None and should_stop())
                 message = (
                     "interrupted; will resume"
