@@ -20,6 +20,7 @@ from trackseerr.api.dependencies import (
     get_db,
     require_admin,
 )
+from trackseerr.api.routes.account import account_user_or_acting_key
 from trackseerr.api.schemas.scrobbles import (
     AuthUrl,
     LastfmComplete,
@@ -531,7 +532,7 @@ def lastfm_complete(
 @router.get("/config", response_model=ScrobbleConfig, response_model_exclude_unset=True, summary="Own scrobble configuration (masked)")
 def get_my_config(
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     return _config_for_user(db, current_user["id"], current_user.get("username"))
 
@@ -540,7 +541,7 @@ def get_my_config(
 def update_my_config(
     body: ScrobbleConfigUpdate,
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     _apply_config_update(db, current_user["id"], body, admin=False)
     return _config_for_user(db, current_user["id"], current_user.get("username"))
@@ -576,7 +577,7 @@ def list_my_listens(
     offset: int = Query(default=0, ge=0),
     user_id: Optional[str] = Query(default=None),
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> list[dict[str, Any]]:
     target_id = current_user["id"]
     if user_id and str(user_id) != str(current_user["id"]):

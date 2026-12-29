@@ -1252,3 +1252,82 @@ def test_worker_start_stop_lifecycle(db, config):
     assert worker.start(db, config) is False
     worker.stop()
     assert not worker.is_running()
+
+
+@pytest.fixture
+def acting_key_env(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db
+
+    d = Database(":memory:")
+    d.upsert_user("admin-1", "Root", "a@x.tv", is_admin=True)
+    d.upsert_user("1001", "Alice", "al@x.tv", is_admin=False)
+    d.upsert_user("1002", "Bob", "bob@x.tv", is_admin=False)
+    cfg = Config(
+        plex_url="http://127.0.0.1:32400",
+        plex_token="t",
+        data_dir=str(tmp_path),
+        role="core",
+        internal_core_secret="s" * 40,
+        trackseerr_core_url="http://core.internal:5251",
+        application_url="https://music.example.com",
+    )
+    app = create_app(db=d, config=cfg)
+    app.dependency_overrides[get_db] = lambda: d
+    app.dependency_overrides[get_config] = lambda: cfg
+    try:
+        yield {"client": TestClient(app), "db": d, "key": {"X-Api-Key": d.get_api_key()}}
+    finally:
+        d.close()
+
+
+def test_listens_accepts_api_key_with_acting_user(acting_key_env):
+    acting_key_env["db"].insert_listen("admin-1", "Admin Artist", "Admin Song")
+    acting_key_env["db"].insert_listen("1001", "Alice Artist", "Alice Song")
+    r = acting_key_env["client"].get(
+        "/api/scrobbles/listens",
+        headers={**acting_key_env["key"], "X-Api-User": "admin-1"},
+    )
+    assert r.status_code == 200
+    rows = r.json()
+    assert len(rows) == 1
+    assert rows[0]["artist"] == "Admin Artist"
+    assert rows[0]["title"] == "Admin Song"
+
+
+def test_scrobble_config_get_and_put_with_acting_user(acting_key_env):
+    headers = {**acting_key_env["key"], "X-Api-User": "1001"}
+    r = acting_key_env["client"].get("/api/scrobbles/config", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["user_id"] == "1001"
+
+    r_put = acting_key_env["client"].put(
+        "/api/scrobbles/config",
+        headers=headers,
+        json={"scrobbling_enabled": False},
+    )
+    assert r_put.status_code == 200
+    assert r_put.json()["scrobbling_enabled"] is False
+    assert acting_key_env["db"].get_scrobble_config("1001")["scrobbling_enabled"] == 0
+    assert acting_key_env["db"].get_scrobble_config("admin-1") is None
+
+
+def test_listens_bare_api_key_refused(acting_key_env):
+    r = acting_key_env["client"].get(
+        "/api/scrobbles/listens",
+        headers=acting_key_env["key"],
+    )
+    assert r.status_code == 403
+    assert "Name the account with X-Api-User" in r.json()["detail"]
+
+
+def test_listens_acting_non_admin_cannot_read_other_user(acting_key_env):
+    acting_key_env["db"].insert_listen("1002", "Bob Artist", "Bob Song")
+    r = acting_key_env["client"].get(
+        "/api/scrobbles/listens",
+        params={"user_id": "1002"},
+        headers={**acting_key_env["key"], "X-Api-User": "1001"},
+    )
+    assert r.status_code == 403
