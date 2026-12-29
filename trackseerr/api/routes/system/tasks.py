@@ -948,6 +948,11 @@ def run_scheduled_task(  # noqa: C901, PLR0915
         with _tasks_lock:
             if "art_thumbnail_backfill" in _running_tasks:
                 return {"success": True, "message": "Task 'art_thumbnail_backfill' is already running"}
+            if art_pipeline.ART_MAINTENANCE_LOCK.locked():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Another artwork task (thumbnail backfill or cleanup) is running; try again when it finishes.",
+                )
             _running_tasks.add("art_thumbnail_backfill")
 
         def _art_backfill_thread():
@@ -963,9 +968,19 @@ def run_scheduled_task(  # noqa: C901, PLR0915
         threading.Thread(target=_art_backfill_thread, daemon=True, name="ArtBackfillTask").start()
 
     elif task_id == "unowned_art_cleanup":
+        if get_library_mode(db) == MODE_LIDARR:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Not used in Lidarr mode.",
+            )
         with _tasks_lock:
             if "unowned_art_cleanup" in _running_tasks:
                 return {"success": True, "message": "Task 'unowned_art_cleanup' is already running"}
+            if art_pipeline.ART_MAINTENANCE_LOCK.locked():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Another artwork task (thumbnail backfill or cleanup) is running; try again when it finishes.",
+                )
             _running_tasks.add("unowned_art_cleanup")
 
         def _art_cleanup_thread():

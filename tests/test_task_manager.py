@@ -1683,4 +1683,51 @@ def test_begin_shutdown_flag():
     assert task_manager.is_shutting_down() is True
 
 
+def test_manual_art_run_409_when_lock_held(app_and_client, test_db, test_config, seeded_users):
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+    assert art_pipeline.ART_MAINTENANCE_LOCK.acquire(blocking=False)
+    try:
+        for task_id in ("art_thumbnail_backfill", "unowned_art_cleanup"):
+            r = client.post(f"/api/system/tasks/{task_id}/run", headers=h)
+            assert r.status_code == 409
+            assert "running" in r.json()["detail"].lower()
+    finally:
+        art_pipeline.ART_MAINTENANCE_LOCK.release()
+
+
+def test_cleanup_run_409_in_lidarr_mode(app_and_client, test_db, test_config, seeded_users, monkeypatch):
+    from trackseerr.api.routes.system import tasks as tasks_route
+    from trackseerr.library_manager import MODE_LIDARR
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    monkeypatch.setattr(tasks_route, "get_library_mode", lambda _db: MODE_LIDARR)
+
+    r = client.post("/api/system/tasks/unowned_art_cleanup/run", headers=h)
+    assert r.status_code == 409
+    assert "lidarr" in r.json()["detail"].lower()
+
+
+def test_paused_run_does_not_delay_schedule(db):
+    from trackseerr.settings_store import PAUSED_RUN_MESSAGE
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
+    db.finish_task_run(run_id, "success", two_days_ago)
+
+    five_min_ago = (now - timedelta(minutes=5)).isoformat()
+    pause_id = db.start_task_run("unowned_art_cleanup", "scheduled", five_min_ago)
+    db.finish_task_run(pause_id, "cancelled", now.isoformat(), message=PAUSED_RUN_MESSAGE)
+
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400)
+    assert 5 * 86400 - 60 <= due <= 5 * 86400 + 60
+
+
+
 

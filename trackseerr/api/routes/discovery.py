@@ -38,7 +38,7 @@ from trackseerr.api.schemas.discovery import (
 from trackseerr.api.routes.account import account_user_or_acting_key
 from trackseerr.artist_links import extract_mbid, normalize_artist_name
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
-from trackseerr.api.routes.library._shared import _versioned_art_url
+from trackseerr.api.routes.library._shared import album_cover_url
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
 from trackseerr.clients.core_client import CoreClient
 from trackseerr.clients.discovery import DiscoveryClient, DiscoveryUpstreamError
@@ -1246,7 +1246,7 @@ def _library_album_detail(
     cover_url = (
         album.get("cover_url")
         if user.get("forwarded")
-        else _versioned_art_url("album", lib_id, album.get("art_version"), album.get("cover_url"))
+        else album_cover_url(lib_id, album.get("art_version"))
     )
 
     artist_discovery_id: Optional[str] = None
