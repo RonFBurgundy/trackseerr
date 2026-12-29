@@ -39,6 +39,15 @@ def _cfg(tmp_path, monkeypatch):
     monkeypatch.setattr(mediacover_service, "albums_dir", base / "mediacover" / "albums")
 
 
+@pytest.fixture(autouse=True)
+def _reset_shutdown_flag():
+    from trackseerr import task_manager
+
+    task_manager._shutting_down.clear()
+    yield
+    task_manager._shutting_down.clear()
+
+
 def _jpeg(path: Path, w=900, h=900, color=(200, 30, 30)) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (w, h), color).save(path, "JPEG")
@@ -1090,4 +1099,91 @@ def test_stop_startup_backfill_joins_thread(test_db):
         art_pipeline.stop_startup_backfill()
         assert not thread.is_alive()
         assert finished.is_set()
+
+
+def test_shutdown_cancel_records_interrupted_by_restart(test_db):
+    from trackseerr import settings_store, task_manager
+
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+        assert should_stop is not None
+        task_manager.begin_shutdown()
+        task_manager.cancel_all_manual_runs()
+        assert should_stop() is True
+        return {"scanned": 1, "generated": 0, "versioned": 0}
+
+    with patch.object(art_pipeline, "backfill", side_effect=fake_backfill):
+        stats = art_pipeline.run_backfill_task(test_db, "scheduled")
+
+    assert stats is not None
+    assert stats.get("interrupted") == 1
+    runs = test_db.list_task_runs("art_thumbnail_backfill", "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+    assert runs[0]["message"] == settings_store.INTERRUPTED_RUN_MESSAGE == "interrupted by restart"
+
+
+def test_event_during_cleanup_is_drained(test_db, monkeypatch):
+    monkeypatch.setattr(art_pipeline, "_event_rerun", False)
+    monkeypatch.setattr(art_pipeline, "_event_last_started", time.monotonic())
+    monkeypatch.setattr(art_pipeline, "_backfill_running", False)
+
+    ran = threading.Event()
+    calls: list[str] = []
+
+    def fake_run(db, trigger, should_stop=None):
+        calls.append(trigger)
+        ran.set()
+        return {"scanned": 0, "generated": 0, "versioned": 0}
+
+    with patch.object(art_pipeline, "run_backfill_task", side_effect=fake_run):
+        with art_pipeline.ART_MAINTENANCE_LOCK:
+            assert art_pipeline.request_backfill_after_event(test_db, "scan") is None
+            assert art_pipeline._event_rerun is True
+            assert art_pipeline.drain_event_rerun(test_db) is None
+
+        thread = art_pipeline.drain_event_rerun(test_db)
+        assert thread is not None
+        thread.join(5)
+        assert ran.is_set()
+        assert calls == ["event"]
+        assert art_pipeline.drain_event_rerun(test_db) is None
+
+
+def test_incomplete_thumbs_not_published(test_db, album):
+    alb, _cover = album
+    assert test_db.get_library_album(alb["id"])["art_version"] is None
+
+    with patch.object(art_thumbs, "pregenerate", return_value=None):
+        stats = art_pipeline.backfill(test_db, delay=0)
+
+    assert stats["generated"] == 0
+    assert stats["versioned"] == 0
+    assert test_db.get_library_album(alb["id"])["art_version"] is None
+
+
+def test_backfill_versions_batched(test_db):
+    test_db.upsert_library_artist({"id": "art-bv", "name": "Batch Artist"})
+    for i in range(3):
+        alb_id = f"alb-bv-{i}"
+        test_db.upsert_library_album({"id": alb_id, "artist_id": "art-bv", "title": f"Album {i}"})
+        _jpeg(mediacover_service.get_album_cover_path(alb_id))
+
+    seen_batches: list[int] = []
+    orig_batch = test_db.set_library_art_versions
+
+    def spy_batch(kind: str, updates: list[tuple[str, str | None]]) -> int:
+        if kind == "album":
+            seen_batches.append(len(updates))
+        return orig_batch(kind, updates)
+
+    with (
+        patch.object(test_db, "set_library_art_versions", side_effect=spy_batch),
+        patch.object(test_db, "set_library_art_version", wraps=test_db.set_library_art_version) as single_spy,
+    ):
+        stats = art_pipeline.backfill(test_db, delay=0, batch=2)
+
+    assert stats["versioned"] == 3
+    assert seen_batches == [2, 1]
+    assert single_spy.call_count == 0
+    for i in range(3):
+        assert test_db.get_library_album(f"alb-bv-{i}")["art_version"] is not None
 

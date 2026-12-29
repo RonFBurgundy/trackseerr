@@ -958,6 +958,7 @@ def _serve(
 
             gateway_link_worker.stop()
         if role != "gateway":
+            task_manager.begin_shutdown()
             signalled = task_manager.cancel_all_manual_runs()
             if signalled > 0:
                 logger.info("Signalled %d running manual task(s) to stop", signalled)

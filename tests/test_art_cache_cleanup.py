@@ -27,6 +27,13 @@ OLD_ISO = (NOW - timedelta(days=100)).isoformat()
 RECENT_ISO = (NOW - timedelta(days=10)).isoformat()
 
 
+@pytest.fixture(autouse=True)
+def _reset_shutdown_flag():
+    task_manager._shutting_down.clear()
+    yield
+    task_manager._shutting_down.clear()
+
+
 def _seed_album(
     test_db,
     album_id: str,
@@ -528,3 +535,74 @@ def test_user_cancel_message_prefix(test_db):
     runs = test_db.list_task_runs(art_cache_cleanup.TASK_ID, "", limit=1)
     assert runs and runs[0]["status"] == "cancelled"
     assert runs[0]["message"].startswith("interrupted; ")
+
+
+def test_view_between_page_and_unlink_keeps_cover(test_db):
+    cover = _seed_album(test_db, "alb-raced-view", monitored=0, last_served_at=OLD_ISO)
+    orig_list = test_db.list_unowned_art_rows
+
+    def list_then_view(kind: str, after_id: str = "", limit: int = 500):
+        rows = orig_list(kind, after_id, limit)
+        if kind == "album" and any(r["id"] == "alb-raced-view" for r in rows):
+            test_db.mark_library_art_served("album", "alb-raced-view", RECENT_ISO)
+        return rows
+
+    with patch.object(test_db, "list_unowned_art_rows", side_effect=list_then_view):
+        stats = art_cache_cleanup.cleanup(test_db, now=NOW)
+
+    assert stats["removed"] == 0
+    assert cover.exists()
+    assert test_db.get_library_album("alb-raced-view")["art_version"] is not None
+
+
+def test_monitored_between_page_and_unlink_keeps_cover(test_db):
+    cover = _seed_album(test_db, "alb-raced-mon", monitored=0, last_served_at=OLD_ISO)
+    orig_list = test_db.list_unowned_art_rows
+
+    def list_then_monitor(kind: str, after_id: str = "", limit: int = 500):
+        rows = orig_list(kind, after_id, limit)
+        if kind == "album" and any(r["id"] == "alb-raced-mon" for r in rows):
+            with test_db._lock:
+                test_db.conn.execute("UPDATE library_albums SET monitored = 1 WHERE id = ?", ("alb-raced-mon",))
+                test_db.conn.commit()
+        return rows
+
+    with patch.object(test_db, "list_unowned_art_rows", side_effect=list_then_monitor):
+        stats = art_cache_cleanup.cleanup(test_db, now=NOW)
+
+    assert stats["removed"] == 0
+    assert cover.exists()
+    assert test_db.get_library_album("alb-raced-mon")["art_version"] is not None
+
+
+def test_unowned_artist_banner_removed(test_db, tmp_path):
+    poster = _seed_artist(test_db, "art-banner", monitored=0, last_served_at=OLD_ISO)
+    banner = mediacover_service.get_artist_banner_path("art-banner")
+    _jpeg(banner, w=1200, h=400, color=(10, 40, 200))
+    poster_size = poster.stat().st_size
+    banner_size = banner.stat().st_size
+
+    stats = art_cache_cleanup.cleanup(test_db, now=NOW)
+
+    assert stats["removed"] == 1
+    assert not poster.exists()
+    assert not banner.exists()
+    assert _thumb_files(tmp_path) == []
+    assert stats["bytes_freed"] >= poster_size + banner_size
+
+
+def test_cleanup_shutdown_flag_records_interrupted(test_db):
+    def fake_cleanup(db, should_stop=None, handle=None):
+        assert should_stop is not None
+        task_manager.begin_shutdown()
+        task_manager.cancel_all_manual_runs()
+        assert should_stop() is True
+        return {"checked": 1, "removed": 0, "stamped": 0, "bytes_freed": 0, "orphans_removed": 0}
+
+    with patch.object(art_cache_cleanup, "cleanup", side_effect=fake_cleanup):
+        stats = art_cache_cleanup.run_cleanup_task(test_db, "scheduled")
+
+    assert stats is not None
+    runs = test_db.list_task_runs(art_cache_cleanup.TASK_ID, "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+    assert runs[0]["message"] == settings_store.INTERRUPTED_RUN_MESSAGE == "interrupted by restart"

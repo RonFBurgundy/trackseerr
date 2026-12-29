@@ -327,28 +327,43 @@ def _backfill_row(
     stats: dict[str, int],
     delay: float,
     keep: Optional[set[str]] = None,
+    pending_versions: Optional[list[tuple[str, Optional[str]]]] = None,
 ) -> None:
     src = resolve_served_art(kind, row, settings, db)
     if src is None:
         return
     did_work = False
-    if not art_thumbs.has_all_thumbs(src, thumb_dir()):
+    tdir = thumb_dir()
+    thumbs_ready = art_thumbs.has_all_thumbs(src, tdir)
+    if not thumbs_ready:
         t0 = time.monotonic()
-        art_thumbs.pregenerate(src, thumb_dir())
+        art_thumbs.pregenerate(src, tdir)
         stats["generate_ms"] = stats.get("generate_ms", 0) + int((time.monotonic() - t0) * 1000)
-        stats["generated"] += 1
+        thumbs_ready = art_thumbs.has_all_thumbs(src, tdir)
+        if thumbs_ready:
+            stats["generated"] += 1
         did_work = True
     if keep is not None:
         source_key = art_thumbs.thumb_source_key(src)
         if source_key is not None:
             keep.add(source_key)
-    version = art_thumbs.art_version(src)
-    if version and version != (row.get("art_version") or None):
-        db.set_library_art_version(kind, str(row["id"]), version)
-        stats["versioned"] += 1
-        did_work = True
+    if thumbs_ready:
+        version = art_thumbs.art_version(src)
+        if version and version != (row.get("art_version") or None):
+            if pending_versions is not None:
+                pending_versions.append((str(row["id"]), version))
+            else:
+                db.set_library_art_version(kind, str(row["id"]), version)
+            stats["versioned"] += 1
+            did_work = True
     if did_work and delay:
         time.sleep(delay)
+
+
+def _flush_backfill_versions(db: Database, kind: str, pending_versions: list[tuple[str, Optional[str]]]) -> None:
+    if pending_versions:
+        db.set_library_art_versions(kind, pending_versions)
+        pending_versions.clear()
 
 
 def _prune_after_pass(
@@ -401,16 +416,19 @@ def backfill(
             rows = db.list_library_art_rows(kind, after, batch)
             if not rows:
                 break
+            pending_versions: list[tuple[str, Optional[str]]] = []
             for row in rows:
                 if should_stop is not None and should_stop():
+                    _flush_backfill_versions(db, kind, pending_versions)
                     return stats
                 after = str(row["id"])
                 stats["scanned"] += 1
-                _backfill_row(kind, row, settings, db, stats, delay, keep=keep)
+                _backfill_row(kind, row, settings, db, stats, delay, keep=keep, pending_versions=pending_versions)
                 if handle is not None:
                     handle.set_progress(stats["scanned"], total)
                 if on_progress is not None and stats["scanned"] % 500 == 0:
                     on_progress(stats, total, stage)
+            _flush_backfill_versions(db, kind, pending_versions)
         if on_progress is not None:
             on_progress(stats, total, stage)
     if prune_orphans:
@@ -435,7 +453,8 @@ ORPHAN_THUMB_MIN_AGE_SECONDS = 7 * 24 * 3600
 ART_MAINTENANCE_LOCK = threading.Lock()  # shared by art backfill and cleanup: never two maintenance passes at once
 _event_lock = threading.Lock()
 _event_last_started: Optional[float] = None
-_event_rerun = False  # an event arrived while a backfill was running: go once more afterwards (new art may exist)
+_event_rerun = False  # an event arrived while a maintenance pass was running: go once more afterwards (new art may exist)
+_backfill_running = False
 
 
 def _format_backfill_message(stats: dict[str, int], user_cancelled: bool, shutdown_stopped: bool) -> str:
@@ -462,16 +481,20 @@ def run_backfill_task(
     A request that arrived through ``request_backfill_after_event`` while this one ran triggers one more pass.
     Exceptions propagate after being recorded as a failed run.
     """
+    from trackseerr import task_manager
     from trackseerr.job_tracker import track_job
     from trackseerr.task_manager import record_task_run, register_manual_run, unregister_manual_run
 
-    global _event_rerun
+    global _event_rerun, _backfill_running
     if read_only.is_read_only():
         return None
     stats: Optional[dict[str, int]] = None
     while True:
         if not ART_MAINTENANCE_LOCK.acquire(blocking=False):
             return stats
+        with _event_lock:
+            _backfill_running = True
+        cancelled = False
         try:
             with record_task_run(db, _BACKFILL_TASK, trigger) as run, track_job(
                 _BACKFILL_TASK, "Artwork Thumbnail Backfill"
@@ -486,14 +509,14 @@ def run_backfill_task(
                     return bool(should_stop is not None and should_stop())
 
                 def _stop() -> bool:
-                    return run.stop_event.is_set() or _shutdown_requested()
+                    return run.stop_event.is_set() or _shutdown_requested() or task_manager.is_shutting_down()
 
                 try:
                     stats = backfill(db, should_stop=_stop, handle=run, on_progress=_update_job)
                 finally:
                     unregister_manual_run(_BACKFILL_TASK, run)
-                user_cancelled = run.stop_event.is_set()
-                shutdown_stopped = _shutdown_requested()
+                shutdown_stopped = _shutdown_requested() or task_manager.is_shutting_down()
+                user_cancelled = run.stop_event.is_set() and not task_manager.is_shutting_down()
                 interrupted = user_cancelled or shutdown_stopped
                 if interrupted:
                     stats["interrupted"] = 1
@@ -502,6 +525,7 @@ def run_backfill_task(
                 run.cancelled = job.cancelled = interrupted
         finally:
             with _event_lock:
+                _backfill_running = False
                 ART_MAINTENANCE_LOCK.release()
                 again = _event_rerun
                 _event_rerun = False
@@ -510,25 +534,7 @@ def run_backfill_task(
         trigger = "event"
 
 
-def request_backfill_after_event(db: Database, source: str) -> Optional[threading.Thread]:
-    """Starts a backfill (trigger ``event``) after a library scan or Lidarr import finished, so a new install gets
-    artwork without the user doing anything.
-
-    Debounced (one start per ``EVENT_DEBOUNCE_SECONDS``) and never concurrent with itself: when a backfill is already
-    running the request is folded into one extra pass after it. Returns the thread, or None when nothing was started.
-    """
-    global _event_last_started, _event_rerun
-    with _event_lock:
-        if ART_MAINTENANCE_LOCK.locked():
-            _event_rerun = True
-            logger.debug("Art backfill already running; one more pass queued after %s", source)
-            return None
-        now = time.monotonic()
-        if _event_last_started is not None and now - _event_last_started < EVENT_DEBOUNCE_SECONDS:
-            logger.debug("Art backfill after %s debounced", source)
-            return None
-        _event_last_started = now
-
+def _start_event_backfill_thread(db: Database, source: str) -> threading.Thread:
     def _run() -> None:
         try:
             run_backfill_task(db, "event")
@@ -541,6 +547,43 @@ def request_backfill_after_event(db: Database, source: str) -> Optional[threadin
     thread = threading.Thread(target=_run, daemon=True, name="ArtBackfillEvent")
     thread.start()
     return thread
+
+
+def request_backfill_after_event(db: Database, source: str) -> Optional[threading.Thread]:
+    """Starts a backfill (trigger ``event``) after a library scan or Lidarr import finished, so a new install gets
+    artwork without the user doing anything.
+
+    Debounced (one start per ``EVENT_DEBOUNCE_SECONDS``) and never concurrent with itself: when a backfill or cleanup
+    is already running the request is folded into one extra pass after it. Returns the thread, or None when nothing
+    was started.
+    """
+    global _event_last_started, _event_rerun
+    with _event_lock:
+        if _backfill_running:
+            _event_rerun = True
+            logger.debug("Art backfill already running; one more pass queued after %s", source)
+            return None
+        if ART_MAINTENANCE_LOCK.locked():
+            _event_rerun = True
+            logger.debug("Art maintenance lock held; backfill queued after %s", source)
+            return None
+        now = time.monotonic()
+        if _event_last_started is not None and now - _event_last_started < EVENT_DEBOUNCE_SECONDS:
+            logger.debug("Art backfill after %s debounced", source)
+            return None
+        _event_last_started = now
+    return _start_event_backfill_thread(db, source)
+
+
+def drain_event_rerun(db: Database) -> Optional[threading.Thread]:
+    """Starts a queued event-triggered backfill if one arrived while another maintenance pass held the lock."""
+    global _event_last_started, _event_rerun
+    with _event_lock:
+        if not _event_rerun or ART_MAINTENANCE_LOCK.locked():
+            return None
+        _event_rerun = False
+        _event_last_started = time.monotonic()
+    return _start_event_backfill_thread(db, "maintenance")
 
 
 def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
