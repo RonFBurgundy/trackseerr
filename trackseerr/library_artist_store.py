@@ -414,7 +414,9 @@ class LibraryArtistStoreMixin:
                 "monitored = 0 AND NOT EXISTS ("
                 "SELECT 1 FROM library_albums a "
                 "WHERE a.artist_id = library_artists.id "
-                "AND EXISTS (SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1))"
+                "AND EXISTS (SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1)) "
+                "AND NOT EXISTS ("
+                "SELECT 1 FROM library_albums m WHERE m.artist_id = library_artists.id AND m.monitored = 1)"
             )
         if kind == "album":
             return (
@@ -444,6 +446,28 @@ class LibraryArtistStoreMixin:
         with self.reader() as conn:
             row = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()
             return int(row[0]) if row else 0
+
+    def album_has_files(self, album_id: str) -> bool:
+        """Return True if at least one track on the album has a file on disk."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM library_tracks WHERE album_id = ? AND has_file = 1 LIMIT 1",
+                (str(album_id),),
+            ).fetchone()
+            return row is not None
+
+    def artist_has_owned_or_monitored_album(self, artist_id: str) -> bool:
+        """Return True if the artist has any monitored album or any album with a track file on disk."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM library_albums a "
+                "WHERE a.artist_id = ? "
+                "AND (a.monitored = 1 OR EXISTS ("
+                "SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1)) "
+                "LIMIT 1",
+                (str(artist_id),),
+            ).fetchone()
+            return row is not None
 
     def list_precache_album_covers(self, artist_id: str, limit: int = 1000) -> list[dict[str, Any]]:
         """Return id and cover_url for an artist's monitored or owned albums, ordered by id."""

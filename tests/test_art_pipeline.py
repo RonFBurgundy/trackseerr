@@ -1363,3 +1363,88 @@ def test_pause_mid_run_stops_between_pages(test_db):
     assert runs and runs[0]["status"] == "cancelled"
     assert runs[0]["message"] == "paused; will resume"
 
+
+def test_manual_run_ignores_pause(test_db):
+    from trackseerr import task_manager
+
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    task_manager.set_paused(test_db, "art_thumbnail_backfill", True)
+    test_db.upsert_library_artist({"id": "art-man", "name": "Manual Artist"})
+    test_db.upsert_library_album({"id": "alb-man", "artist_id": "art-man", "title": "Manual Album", "monitored": 1})
+    _jpeg(art_pipeline.cached_art_path("album", "alb-man"))
+
+    stats = art_pipeline.run_backfill_task(test_db, "manual")
+
+    assert stats is not None
+    assert stats.get("paused") is None
+    assert stats.get("interrupted") is None
+    assert stats["generated"] == 1
+    assert test_db.get_library_album("alb-man")["art_version"] is not None
+    assert art_pipeline.backfill_needed(test_db) is False
+    runs = test_db.list_task_runs("art_thumbnail_backfill", "", limit=1)
+    assert runs and runs[0]["status"] == "success"
+
+
+def test_event_backfill_skipped_while_paused(test_db):
+    from trackseerr import task_manager
+
+    task_manager.set_paused(test_db, "art_thumbnail_backfill", True)
+    orig_last = art_pipeline._event_last_started
+    orig_rerun = art_pipeline._event_rerun
+    try:
+        art_pipeline._event_last_started = None
+        art_pipeline._event_rerun = False
+        assert art_pipeline.request_backfill_after_event(test_db, "scan") is None
+        art_pipeline._event_rerun = True
+        assert art_pipeline.drain_event_rerun(test_db) is None
+        assert art_pipeline._event_rerun is False
+        assert test_db.list_task_runs("art_thumbnail_backfill", "", limit=1) == []
+    finally:
+        art_pipeline._event_last_started = orig_last
+        art_pipeline._event_rerun = orig_rerun
+
+
+def test_full_scheduled_pass_writes_marker(test_db):
+    from trackseerr import task_manager
+
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    task_manager.set_paused(test_db, "art_thumbnail_backfill", False)
+    test_db.upsert_library_artist({"id": "art-sched", "name": "Sched Artist"})
+    test_db.upsert_library_album({"id": "alb-sched", "artist_id": "art-sched", "title": "Sched Album", "monitored": 1})
+    _jpeg(art_pipeline.cached_art_path("album", "alb-sched"))
+
+    stats = art_pipeline.run_backfill_task(test_db, "scheduled")
+
+    assert stats is not None
+    assert stats.get("interrupted") is None
+    assert art_pipeline.backfill_needed(test_db) is False
+
+
+def test_paused_pass_does_not_write_marker(test_db):
+    from trackseerr import task_manager
+
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    task_manager.set_paused(test_db, "art_thumbnail_backfill", True)
+
+    stats = art_pipeline.run_backfill_task(test_db, "scheduled")
+
+    assert stats is not None
+    assert stats.get("paused") == 1
+    assert stats.get("interrupted") == 1
+    assert art_pipeline.backfill_needed(test_db) is True
+    runs = test_db.list_task_runs("art_thumbnail_backfill", "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+    assert runs[0]["message"] == "paused; will resume"
+
+
+def test_backfill_skipped_in_lidarr_mode(test_db):
+    from trackseerr import library_manager
+
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    with patch.object(library_manager, "get_library_mode", return_value=library_manager.MODE_LIDARR):
+        assert art_pipeline.start_startup_backfill(test_db) is None
+        assert art_pipeline.run_backfill_task(test_db, "manual") is None
+        assert art_pipeline.run_backfill_task(test_db, "scheduled") is None
+    assert test_db.list_task_runs("art_thumbnail_backfill", "", limit=1) == []
+    assert art_pipeline.backfill_needed(test_db) is True
+

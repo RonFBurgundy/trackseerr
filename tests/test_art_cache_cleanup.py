@@ -606,3 +606,65 @@ def test_cleanup_shutdown_flag_records_interrupted(test_db):
     runs = test_db.list_task_runs(art_cache_cleanup.TASK_ID, "", limit=1)
     assert runs and runs[0]["status"] == "cancelled"
     assert runs[0]["message"] == settings_store.INTERRUPTED_RUN_MESSAGE == "interrupted by restart"
+
+
+def test_file_imported_before_unlink_keeps_cover(test_db):
+    cover = _seed_album(test_db, "alb-raced-import", monitored=0, last_served_at=OLD_ISO)
+    orig_list = test_db.list_unowned_art_rows
+
+    def list_then_import(kind: str, after_id: str = "", limit: int = 500):
+        rows = orig_list(kind, after_id, limit)
+        if kind == "album" and any(r["id"] == "alb-raced-import" for r in rows):
+            test_db.upsert_library_track(
+                {"id": "trk-raced-import", "album_id": "alb-raced-import", "artist_id": "art-1", "title": "Imported"}
+            )
+            with test_db._lock:
+                test_db.conn.execute("UPDATE library_tracks SET has_file = 1 WHERE id = ?", ("trk-raced-import",))
+                test_db.conn.commit()
+        return rows
+
+    with patch.object(test_db, "list_unowned_art_rows", side_effect=list_then_import):
+        stats = art_cache_cleanup.cleanup(test_db, now=NOW)
+
+    assert stats["removed"] == 0
+    assert cover.exists()
+    assert test_db.get_library_album("alb-raced-import")["art_version"] is not None
+
+
+def test_artist_with_monitored_album_not_eligible(test_db):
+    poster = _seed_artist(test_db, "art-mon-alb", monitored=0, last_served_at=OLD_ISO)
+    test_db.upsert_library_album(
+        {"id": "alb-mon-child", "artist_id": "art-mon-alb", "title": "Monitored Child", "monitored": 1}
+    )
+
+    assert test_db.list_unowned_art_rows("artist") == []
+    assert art_cache_cleanup._still_eligible_for_deletion(test_db, "artist", "art-mon-alb", NOW) is False
+
+    stats = art_cache_cleanup.cleanup(test_db, now=NOW)
+    assert stats["removed"] == 0
+    assert poster.exists()
+
+
+def test_store_album_has_files_and_artist_has_owned_or_monitored_album(test_db):
+    test_db.upsert_library_artist({"id": "art-helper", "name": "Helper Artist", "monitored": 0})
+    test_db.upsert_library_album({"id": "alb-helper", "artist_id": "art-helper", "title": "Helper", "monitored": 0})
+
+    assert test_db.album_has_files("alb-helper") is False
+    assert test_db.artist_has_owned_or_monitored_album("art-helper") is False
+
+    test_db.upsert_library_album({"id": "alb-helper-mon", "artist_id": "art-helper", "title": "Mon", "monitored": 1})
+    assert test_db.artist_has_owned_or_monitored_album("art-helper") is True
+
+    test_db.upsert_library_track(
+        {"id": "trk-helper", "album_id": "alb-helper", "artist_id": "art-helper", "title": "Owned"}
+    )
+    with test_db._lock:
+        test_db.conn.execute("UPDATE library_tracks SET has_file = 1 WHERE id = ?", ("trk-helper",))
+        test_db.conn.commit()
+    assert test_db.album_has_files("alb-helper") is True
+
+    # Owned album alone (no monitored album) also makes artist_has_owned_or_monitored_album True.
+    with test_db._lock:
+        test_db.conn.execute("UPDATE library_albums SET monitored = 0 WHERE id = ?", ("alb-helper-mon",))
+        test_db.conn.commit()
+    assert test_db.artist_has_owned_or_monitored_album("art-helper") is True

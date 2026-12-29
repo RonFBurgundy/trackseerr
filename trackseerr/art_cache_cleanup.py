@@ -64,7 +64,7 @@ def _collect_thumb_paths(src: Path, thumb_dir: Path) -> list[Path]:
 
 
 def _still_eligible_for_deletion(db: Database, kind: str, item_id: str, cutoff: datetime) -> bool:
-    """Re-reads the row immediately before unlink to avoid deleting art that was just viewed or monitored."""
+    """Re-reads the row immediately before unlink to avoid deleting art that was just viewed, monitored, or owned."""
     current = db.get_library_artist(item_id) if kind == "artist" else db.get_library_album(item_id)
     if current is None or current.get("monitored"):
         return False
@@ -73,6 +73,10 @@ def _still_eligible_for_deletion(db: Database, kind: str, item_id: str, cutoff: 
         return False
     served_at = _parse_served_at(str(raw_served))
     if served_at is None or served_at >= cutoff:
+        return False
+    if kind == "album" and db.album_has_files(item_id):
+        return False
+    if kind == "artist" and db.artist_has_owned_or_monitored_album(item_id):
         return False
     return True
 
