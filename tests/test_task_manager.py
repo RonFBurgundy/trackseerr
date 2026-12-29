@@ -1075,7 +1075,7 @@ def test_event_backfill_runs_once_with_event_trigger_and_is_debounced(db, real_b
     assert bf.call_count == 1
     rows = db.list_task_runs("art_thumbnail_backfill", _iso(timedelta(days=-1)))
     assert len(rows) == 1 and rows[0]["trigger"] == "event" and rows[0]["status"] == "success"
-    assert rows[0]["message"] == "scanned 5, generated 2, versioned 1"
+    assert rows[0]["message"] == "scanned 5, generated 2, versioned 1, removed 0 unused thumbnails"
 
 
 @pytest.mark.real_art_pipeline
