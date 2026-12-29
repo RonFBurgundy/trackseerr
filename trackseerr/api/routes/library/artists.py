@@ -236,7 +236,7 @@ def get_artist(
         # Informational only: albums outside the profile stay in the catalog and can be monitored manually.
         alb["artist_name"] = artist.get("name")
         alb["in_profile"] = album_in_metadata_profile(profile, alb.get("album_type"), alb.get("secondary_types"))
-        alb["cover_url"] = album_cover_url(alb["id"], alb.get("art_version"))
+        alb["cover_url"] = album_cover_url(alb["id"], alb.get("art_version"), alb.get("cover_url"))
         # Release track count (provider-reported, else the stored rows) and how many tracks own a file.
         alb["track_count"] = alb.get("total_tracks") or stored.get(alb["id"], 0)
         alb["track_file_count"] = with_files.get(alb["id"], 0)

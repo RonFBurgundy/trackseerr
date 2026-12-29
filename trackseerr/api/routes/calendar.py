@@ -194,7 +194,7 @@ def _get_native_calendar(
         stored_tracks, file_count = counts_data.get(aid, (0, 0))
         total_tracks = int(al.get("total_tracks") or stored_tracks or 0)
         status_val = derive_calendar_status(file_count, total_tracks, rdate, today)
-        cover = album_cover_url(aid, al.get("art_version"))
+        cover = album_cover_url(aid, al.get("art_version"), al.get("cover_url"))
 
         items.append(
             CalendarItem(
