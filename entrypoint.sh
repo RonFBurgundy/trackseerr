@@ -45,14 +45,14 @@ if [ "$(id -u)" = "0" ]; then
     ERR_FILE=$(mktemp)
     fix_owner() {
         dir=$1
-        list=$(mktemp)
+        list=$(mktemp) || return 1
         rc=0
         find "$dir" \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print0 >"$list" 2>"$ERR_FILE" || rc=1
-        count=$(tr -cd '\0' <"$list" | wc -c)
-        first=$(tr '\0' '\n' <"$list" | head -n 5 | tr '\n' ' ')
-        echo "[entrypoint] fixing ownership of $count entries in $dir to $PUID:$PGID (first: $first)"
+        count=$(tr -cd '\0' <"$list" | wc -c | tr -d '[:space:]')
         if [ "$count" -gt 0 ]; then
-            xargs -0 -r chown -h "$PUID:$PGID" <"$list" 2>>"$ERR_FILE" || rc=1
+            first=$(tr '\0' '\n' <"$list" | head -n 5 | tr '\n' ' ')
+            echo "[entrypoint] fixing ownership of $count entries in $dir to $PUID:$PGID (first: $first)"
+            xargs -0 -r chown -h -- "$PUID:$PGID" <"$list" 2>>"$ERR_FILE" || rc=1
         fi
         rm -f "$list"
         return $rc
