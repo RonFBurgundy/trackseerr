@@ -326,7 +326,9 @@ def _backfill_row(
         return
     did_work = False
     if not art_thumbs.has_all_thumbs(src, thumb_dir()):
+        t0 = time.monotonic()
         art_thumbs.pregenerate(src, thumb_dir())
+        stats["generate_ms"] = stats.get("generate_ms", 0) + int((time.monotonic() - t0) * 1000)
         stats["generated"] += 1
         did_work = True
     if keep is not None:
@@ -372,7 +374,7 @@ def backfill(
     an interruption) just skips ahead. Rows are walked by id keyset, so memory stays flat on huge libraries. ``delay``
     throttles only items that needed work.
     """
-    stats = {"scanned": 0, "generated": 0, "versioned": 0, "pruned": 0, "pruned_bytes": 0}
+    stats = {"scanned": 0, "generated": 0, "versioned": 0, "pruned": 0, "pruned_bytes": 0, "generate_ms": 0}
     keep: set[str] = set()
     settings = db.get_media_management_settings()
     total = 0
@@ -464,14 +466,16 @@ def run_backfill_task(
                 if interrupted:
                     stats["interrupted"] = 1
                 cancelled = interrupted
-                message = (
-                    "interrupted; will resume"
-                    if interrupted
-                    else (
+                if interrupted:
+                    message = "interrupted; will resume"
+                else:
+                    message = (
                         f"scanned {stats['scanned']}, generated {stats['generated']}, "
                         f"versioned {stats['versioned']}, removed {stats.get('pruned', 0)} unused thumbnails"
                     )
-                )
+                    if stats["generated"] > 0 and stats.get("generate_ms"):
+                        avg = stats["generate_ms"] // max(stats["generated"], 1)
+                        message += f", {avg} ms per generated item"
                 run.message = job.message = message
                 run.cancelled = job.cancelled = interrupted
         finally:
