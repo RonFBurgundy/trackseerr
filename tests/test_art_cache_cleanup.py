@@ -1,6 +1,7 @@
 """Tests for unowned cached artwork cleanup task and scheduler."""
 
 import logging
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,7 +17,8 @@ from tests.test_library_api import (  # noqa: F401
     test_config,
     test_db,
 )
-from trackseerr import art_cache_cleanup, art_pipeline, art_thumbs, task_manager
+from trackseerr import art_cache_cleanup, art_pipeline, art_thumbs, library_manager, read_only, settings_store, task_manager
+from trackseerr.mediacover import mediacover_service
 
 pytestmark = pytest.mark.real_art_pipeline
 
@@ -378,3 +380,151 @@ def test_unowned_artist_query_excludes_artist_with_owned_album(test_db):
     assert "art-has-owned" not in unowned_ids
     assert "art-no-owned" in unowned_ids
     assert test_db.count_unowned_art_rows("artist") == 1
+
+
+def test_cleanup_skips_when_backfill_holds_lock(test_db):
+    _seed_album(test_db, "alb-lock", monitored=0, last_served_at=OLD_ISO)
+    with art_pipeline.ART_MAINTENANCE_LOCK:
+        result = art_cache_cleanup.run_cleanup_task(test_db, "manual")
+
+    assert result is None
+    assert test_db.list_task_runs(art_cache_cleanup.TASK_ID, "") == []
+
+
+def test_cleanup_noop_in_read_only(test_db):
+    cover = _seed_album(test_db, "alb-ro", monitored=0, last_served_at=OLD_ISO)
+    with patch.object(read_only, "is_read_only", return_value=True):
+        result = art_cache_cleanup.run_cleanup_task(test_db, "manual")
+
+    assert result is None
+    assert cover.exists()
+    assert test_db.list_task_runs(art_cache_cleanup.TASK_ID, "") == []
+
+
+def test_cleanup_noop_in_lidarr_mode(test_db):
+    cover = _seed_album(test_db, "alb-lidarr", monitored=0, last_served_at=OLD_ISO)
+    test_db.update_media_management_settings({"library_mode": library_manager.MODE_LIDARR})
+    result = art_cache_cleanup.run_cleanup_task(test_db, "manual")
+
+    assert result is None
+    assert cover.exists()
+    assert test_db.list_task_runs(art_cache_cleanup.TASK_ID, "") == []
+
+
+def test_cover_unlink_failure_keeps_thumbs(test_db, tmp_path):
+    cover = _seed_album(test_db, "alb-perm-thumbs", monitored=0, last_served_at=OLD_ISO)
+    thumbs_before = _thumb_files(tmp_path)
+    version_before = test_db.get_library_album("alb-perm-thumbs")["art_version"]
+    assert len(thumbs_before) == len(art_thumbs.THUMB_SIZES)
+    assert version_before is not None
+
+    real_unlink = Path.unlink
+
+    def fake_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self == cover:
+            raise PermissionError("denied")
+        real_unlink(self, missing_ok=missing_ok)
+
+    with patch.object(Path, "unlink", fake_unlink):
+        stats = art_cache_cleanup.cleanup(test_db, now=NOW)
+
+    assert stats["removed"] == 0
+    assert cover.exists()
+    assert _thumb_files(tmp_path) == thumbs_before
+    assert test_db.get_library_album("alb-perm-thumbs")["art_version"] == version_before
+
+
+def test_versions_written_in_batches(test_db):
+    for i in range(3):
+        _seed_album(test_db, f"alb-vbatch-{i}", monitored=0, last_served_at=OLD_ISO)
+
+    seen_batches: list[int] = []
+    orig_batch = test_db.set_library_art_versions
+
+    def spy_batch(kind: str, updates: list[tuple[str, str | None]]) -> int:
+        seen_batches.append(len(updates))
+        return orig_batch(kind, updates)
+
+    with (
+        patch.object(test_db, "set_library_art_versions", side_effect=spy_batch),
+        patch.object(test_db, "set_library_art_version", wraps=test_db.set_library_art_version) as single_spy,
+    ):
+        stats = art_cache_cleanup.cleanup(test_db, now=NOW, batch=2)
+
+    assert stats["removed"] == 3
+    assert seen_batches == [2, 1]
+    assert single_spy.call_count == 0
+    for i in range(3):
+        assert test_db.get_library_album(f"alb-vbatch-{i}")["art_version"] is None
+
+
+def test_orphan_cover_removed_after_7_days(test_db, tmp_path):
+    # Live row (recent) should stay untouched.
+    live_cover = _seed_album(test_db, "alb-live", monitored=0, last_served_at=RECENT_ISO)
+    live_thumbs = set(_thumb_files(tmp_path))
+
+    # Orphan album cover, 8 days old -> removed along with its thumbnails.
+    old_orphan = mediacover_service.get_album_cover_path("alb-orphan-old")
+    _jpeg(old_orphan)
+    old_ts = (NOW - timedelta(days=8)).timestamp()
+    os.utime(old_orphan, (old_ts, old_ts))
+    art_thumbs.pregenerate(old_orphan, art_pipeline.thumb_dir())
+    old_orphan_thumbs = set(_thumb_files(tmp_path)) - live_thumbs
+    assert len(old_orphan_thumbs) == len(art_thumbs.THUMB_SIZES)
+
+    # Orphan album cover, 2 days old -> kept.
+    young_orphan = mediacover_service.get_album_cover_path("alb-orphan-young")
+    _jpeg(young_orphan)
+    young_ts = (NOW - timedelta(days=2)).timestamp()
+    os.utime(young_orphan, (young_ts, young_ts))
+
+    # Orphan artist banner, 8 days old -> removed.
+    old_artist_banner = mediacover_service.get_artist_banner_path("art-orphan-old")
+    _jpeg(old_artist_banner)
+    os.utime(old_artist_banner, (old_ts, old_ts))
+
+    stats = art_cache_cleanup.cleanup(test_db, now=NOW)
+    assert stats["orphans_removed"] == 2
+    assert stats["bytes_freed"] > 0
+    assert not old_orphan.exists()
+    assert not old_artist_banner.exists()
+    assert all(not p.exists() for p in old_orphan_thumbs)
+    assert young_orphan.exists()
+    assert live_cover.exists()
+    assert all(p.exists() for p in live_thumbs)
+
+
+def test_orphan_sweep_skipped_when_cancelled(test_db):
+    old_orphan = mediacover_service.get_album_cover_path("alb-orphan-cancel")
+    _jpeg(old_orphan)
+    old_ts = (NOW - timedelta(days=8)).timestamp()
+    os.utime(old_orphan, (old_ts, old_ts))
+
+    stats = art_cache_cleanup.cleanup(test_db, now=NOW, should_stop=lambda: True)
+    assert stats["orphans_removed"] == 0
+    assert old_orphan.exists()
+
+
+def test_shutdown_stop_records_interrupted_message(test_db):
+    _seed_album(test_db, "alb-shutdown", monitored=0, last_served_at=OLD_ISO)
+    stats = art_cache_cleanup.run_cleanup_task(test_db, "scheduled", should_stop=lambda: True)
+    assert stats is not None
+    runs = test_db.list_task_runs(art_cache_cleanup.TASK_ID, "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+    assert runs[0]["message"] == settings_store.INTERRUPTED_RUN_MESSAGE == "interrupted by restart"
+
+
+def test_user_cancel_message_prefix(test_db):
+    def fake_cleanup(db, should_stop=None, handle=None):
+        assert should_stop is not None
+        assert task_manager.request_cancel(art_cache_cleanup.TASK_ID) is True
+        assert should_stop() is True
+        return {"checked": 2, "removed": 1, "stamped": 0, "bytes_freed": 500_000, "orphans_removed": 0}
+
+    with patch.object(art_cache_cleanup, "cleanup", side_effect=fake_cleanup):
+        stats = art_cache_cleanup.run_cleanup_task(test_db, "manual")
+
+    assert stats is not None
+    runs = test_db.list_task_runs(art_cache_cleanup.TASK_ID, "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+    assert runs[0]["message"].startswith("interrupted; ")

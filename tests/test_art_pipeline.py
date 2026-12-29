@@ -1013,3 +1013,81 @@ def test_serve_art_survives_db_error(test_db, album):
         served = art_pipeline.serve_art(test_db, "album", test_db.get_library_album(alb["id"]), settings)
     assert served == cover
 
+
+def test_cache_miss_view_stamps_served(test_db):
+    test_db.upsert_library_artist({"id": "art-miss", "name": "Miss Artist"})
+    alb = test_db.upsert_library_album(
+        {
+            "id": "alb-miss",
+            "artist_id": "art-miss",
+            "title": "Miss Album",
+            "cover_url": "https://img.example/miss.jpg",
+        }
+    )
+    assert test_db.get_library_album("alb-miss")["art_last_served_at"] is None
+
+    with patch.object(mediacover_service, "ensure_artwork", return_value=None):
+        served = art_pipeline.serve_art(test_db, "album", alb, test_db.get_media_management_settings())
+
+    assert served is None
+    assert test_db.get_library_album("alb-miss")["art_last_served_at"] is not None
+
+
+def test_note_served_skipped_read_only(test_db, album):
+    from trackseerr import read_only
+
+    alb, cover = album
+    settings = test_db.get_media_management_settings()
+    with (
+        patch.object(read_only, "is_read_only", return_value=True),
+        patch.object(test_db, "mark_library_art_served", wraps=test_db.mark_library_art_served) as spy,
+    ):
+        served = art_pipeline.serve_art(test_db, "album", test_db.get_library_album(alb["id"]), settings)
+
+    assert served == cover
+    assert spy.call_count == 0
+    assert test_db.get_library_album(alb["id"])["art_last_served_at"] is None
+
+
+def test_backfill_shutdown_records_interrupted_message(test_db):
+    from trackseerr import settings_store
+
+    stats = art_pipeline.run_backfill_task(test_db, "scheduled", should_stop=lambda: True)
+    assert stats is not None
+    assert stats.get("interrupted") == 1
+    runs = test_db.list_task_runs("art_thumbnail_backfill", "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+    assert runs[0]["message"] == settings_store.INTERRUPTED_RUN_MESSAGE == "interrupted by restart"
+
+
+def test_backfill_noop_in_read_only(test_db, album):
+    from trackseerr import read_only
+
+    with patch.object(read_only, "is_read_only", return_value=True):
+        result = art_pipeline.run_backfill_task(test_db, "manual")
+
+    assert result is None
+    assert test_db.list_task_runs("art_thumbnail_backfill", "") == []
+
+
+def test_stop_startup_backfill_joins_thread(test_db):
+    started = threading.Event()
+    finished = threading.Event()
+
+    def slow_run(_db, _trigger, should_stop=None):
+        started.set()
+        while should_stop is None or not should_stop():
+            time.sleep(0.01)
+        time.sleep(0.05)
+        finished.set()
+        return {"scanned": 0, "generated": 0, "versioned": 0, "interrupted": 1}
+
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    with patch.object(art_pipeline, "run_backfill_task", side_effect=slow_run):
+        thread = art_pipeline.start_startup_backfill(test_db)
+        assert thread is not None
+        assert started.wait(5)
+        art_pipeline.stop_startup_backfill()
+        assert not thread.is_alive()
+        assert finished.is_set()
+

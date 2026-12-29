@@ -169,3 +169,47 @@ def test_downscaled_thumbs_have_right_size(tmp_path: Path) -> None:
         assert key is not None
         with Image.open(cache_dir / f"{key[0]}.jpg") as img:
             assert max(img.size) == size
+
+
+def test_prune_orphans_honours_should_stop(tmp_path: Path) -> None:
+    cache_dir = tmp_path / "thumbs"
+    cache_dir.mkdir()
+    now = time.time()
+    old = now - 8 * 24 * 3600
+    for i in range(300):
+        orphan = cache_dir / f"{i:020x}-1-2-250.jpg"
+        orphan.write_bytes(b"x")
+        os.utime(orphan, (old, old))
+
+    calls = 0
+
+    def stop_on_second() -> bool:
+        nonlocal calls
+        calls += 1
+        return calls >= 2
+
+    removed, _ = art_thumbs.prune_orphans(cache_dir, set(), 7 * 24 * 3600, now=now, should_stop=stop_on_second)
+    assert removed == 256
+    assert len(list(cache_dir.glob("*.jpg"))) == 44
+
+
+def test_pregenerate_retries_from_source_when_derivative_corrupt(tmp_path: Path) -> None:
+    src = tmp_path / "cover.jpg"
+    _jpeg(src, w=1200, h=800)
+    cache_dir = tmp_path / "thumbs"
+    assert art_thumbs.pregenerate(src, cache_dir) == 3
+
+    key_500 = art_thumbs.thumb_key(src, 500)
+    key_250 = art_thumbs.thumb_key(src, 250)
+    assert key_500 is not None and key_250 is not None
+    path_500 = cache_dir / f"{key_500[0]}.jpg"
+    path_250 = cache_dir / f"{key_250[0]}.jpg"
+
+    path_500.write_bytes(b"not-a-valid-jpeg-at-all")
+    path_250.unlink()
+
+    count = art_thumbs.pregenerate(src, cache_dir)
+    assert count == 3
+    assert path_250.is_file()
+    with Image.open(path_250) as img:
+        assert max(img.size) == 250
