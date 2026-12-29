@@ -43,6 +43,20 @@ if [ "$(id -u)" = "0" ]; then
     # runs the first time (marker absent) and whenever FORCE_CHOWN=1 is set; afterwards only the fast path.
     CHOWN_MARKER=/config/.trackseerr-chown-v1
     ERR_FILE=$(mktemp)
+    fix_owner() {
+        dir=$1
+        list=$(mktemp)
+        rc=0
+        find "$dir" \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print0 >"$list" 2>"$ERR_FILE" || rc=1
+        count=$(tr -cd '\0' <"$list" | wc -c)
+        first=$(tr '\0' '\n' <"$list" | head -n 5 | tr '\n' ' ')
+        echo "[entrypoint] fixing ownership of $count entries in $dir to $PUID:$PGID (first: $first)"
+        if [ "$count" -gt 0 ]; then
+            xargs -0 -r chown -h "$PUID:$PGID" <"$list" 2>>"$ERR_FILE" || rc=1
+        fi
+        rm -f "$list"
+        return $rc
+    }
     FULL_CHOWN_REASON=""
     if [ "${FORCE_CHOWN:-0}" = "1" ]; then
         FULL_CHOWN_REASON="FORCE_CHOWN=1"
@@ -54,9 +68,7 @@ if [ "$(id -u)" = "0" ]; then
         echo "[entrypoint] full recursive ownership fix to $PUID:$PGID ($FULL_CHOWN_REASON; can be slow on large volumes)..."
         FULL_CHOWN_OK=1
         for dir in /config /data; do
-            COUNT=$(find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print 2>/dev/null | wc -l)
-            echo "[entrypoint] fixing ownership of $COUNT entries in $dir to $PUID:$PGID..."
-            if find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print0 2>"$ERR_FILE" | xargs -0 -r chown -h "$PUID:$PGID" 2>>"$ERR_FILE"; then
+            if fix_owner "$dir"; then
                 echo "[entrypoint] ownership of $dir done"
             else
                 FULL_CHOWN_OK=0
@@ -80,10 +92,7 @@ if [ "$(id -u)" = "0" ]; then
             fi
             if [ -n "$MISOWNED" ]; then
                 echo "[entrypoint] mis-owned entry in $dir: $(stat -c '%u:%g %y %n' "$MISOWNED" 2>/dev/null || echo "$MISOWNED")"
-                COUNT=$(find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print 2>/dev/null | wc -l)
-                FIRST_FIVE=$(find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print 2>/dev/null | head -n 5 | tr '\n' ' ')
-                echo "[entrypoint] fixing ownership of $COUNT entries in $dir to $PUID:$PGID (first: $FIRST_FIVE)"
-                if find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print0 2>"$ERR_FILE" | xargs -0 -r chown -h "$PUID:$PGID" 2>>"$ERR_FILE"; then
+                if fix_owner "$dir"; then
                     echo "[entrypoint] ownership of $dir done"
                 else
                     echo "[entrypoint] WARNING: chown on $dir reported errors: $(head -n 3 "$ERR_FILE" | tr '\n' ' ')" >&2
