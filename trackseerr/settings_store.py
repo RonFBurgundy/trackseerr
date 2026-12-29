@@ -635,6 +635,17 @@ class SettingsStoreMixin:
             ).fetchall()
         return {str(r["task_id"]): dict(r) for r in rows}
 
+    def latest_schedulable_task_runs(self) -> dict[str, dict[str, Any]]:
+        """The newest finished run row of every task, excluding runs interrupted by a restart."""
+        with self.reader() as conn:
+            rows = conn.execute(
+                "SELECT * FROM task_runs WHERE id IN "
+                "(SELECT MAX(id) FROM task_runs WHERE status != 'running' "
+                "AND COALESCE(message, '') != ? GROUP BY task_id)",
+                (INTERRUPTED_RUN_MESSAGE,),
+            ).fetchall()
+        return {str(r["task_id"]): dict(r) for r in rows}
+
     def list_running_task_runs(self) -> list[dict[str, Any]]:
         with self.reader() as conn:
             rows = conn.execute(
@@ -701,7 +712,7 @@ class SettingsStoreMixin:
         with self.reader() as conn:
             row = conn.execute(
                 "SELECT * FROM task_runs WHERE task_id = ? AND status != 'running' "
-                "AND NOT (status = 'failed' AND COALESCE(message, '') = ?) "
+                "AND COALESCE(message, '') != ? "
                 "ORDER BY id DESC LIMIT 1",
                 (str(task_id), INTERRUPTED_RUN_MESSAGE),
             ).fetchone()

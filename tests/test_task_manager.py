@@ -1548,13 +1548,13 @@ def test_interrupted_run_does_not_delay_schedule(db):
 
     now = datetime.now(timezone.utc)
     two_days_ago = (now - timedelta(days=2)).isoformat()
-    run_id = db.start_task_run("art_cache_cleanup", "scheduled", two_days_ago)
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
     db.finish_task_run(run_id, "success", two_days_ago)
 
-    db.start_task_run("art_cache_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
+    db.start_task_run("unowned_art_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
     db.fail_interrupted_task_runs(now.isoformat())
 
-    due = task_manager.seconds_until_due(db, "art_cache_cleanup", 7 * 86400)
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400)
     assert 5 * 86400 - 60 <= due <= 5 * 86400 + 60
 
 
@@ -1562,10 +1562,10 @@ def test_only_interrupted_run_means_due_now(db):
     from datetime import datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
-    db.start_task_run("art_cache_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
+    db.start_task_run("unowned_art_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
     db.fail_interrupted_task_runs(now.isoformat())
 
-    assert task_manager.seconds_until_due(db, "art_cache_cleanup", 7 * 86400) == 0.0
+    assert task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400) == 0.0
 
 
 def test_real_failure_still_counts(db):
@@ -1573,13 +1573,101 @@ def test_real_failure_still_counts(db):
 
     now = datetime.now(timezone.utc)
     one_hour_ago = (now - timedelta(hours=1)).isoformat()
-    run_id = db.start_task_run("art_cache_cleanup", "scheduled", one_hour_ago)
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", one_hour_ago)
     db.finish_task_run(run_id, "failed", one_hour_ago, message="disk full")
 
     interval = 7 * 86400
-    due = task_manager.seconds_until_due(db, "art_cache_cleanup", interval)
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", interval)
     expected = interval - 3600
     assert expected - 60 <= due <= expected + 60
+
+
+def test_cancelled_shutdown_run_does_not_delay_schedule(db):
+    from datetime import datetime, timedelta, timezone
+    from trackseerr.settings_store import INTERRUPTED_RUN_MESSAGE
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
+    db.finish_task_run(run_id, "success", two_days_ago)
+
+    five_min_ago = (now - timedelta(minutes=5)).isoformat()
+    cancel_id = db.start_task_run("unowned_art_cleanup", "scheduled", five_min_ago)
+    db.finish_task_run(cancel_id, "cancelled", now.isoformat(), message=INTERRUPTED_RUN_MESSAGE)
+
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", 7 * 86400)
+    assert 5 * 86400 - 60 <= due <= 5 * 86400 + 60
+
+
+def test_user_cancel_still_counts(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    one_hour_ago = (now - timedelta(hours=1)).isoformat()
+    run_id = db.start_task_run("unowned_art_cleanup", "scheduled", one_hour_ago)
+    db.finish_task_run(run_id, "cancelled", one_hour_ago, message="interrupted; will resume")
+
+    interval = 7 * 86400
+    due = task_manager.seconds_until_due(db, "unowned_art_cleanup", interval)
+    expected = interval - 3600
+    assert expected - 60 <= due <= expected + 60
+
+
+def test_tasks_next_run_matches_scheduler(app_and_client, test_db, test_config, seeded_users):
+    from datetime import datetime, timedelta, timezone
+    from trackseerr.settings_store import INTERRUPTED_RUN_MESSAGE
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = test_db.start_task_run("unowned_art_cleanup", "scheduled", two_days_ago)
+    test_db.finish_task_run(run_id, "success", two_days_ago)
+
+    five_min_ago = (now - timedelta(minutes=5)).isoformat()
+    cancel_id = test_db.start_task_run("unowned_art_cleanup", "scheduled", five_min_ago)
+    test_db.finish_task_run(cancel_id, "cancelled", now.isoformat(), message=INTERRUPTED_RUN_MESSAGE)
+
+    tasks = client.get("/api/system/tasks", headers=h).json()
+    cleanup_task = next(t for t in tasks if t["id"] == "unowned_art_cleanup")
+    assert cleanup_task["last_run_status"] == "cancelled"
+    next_run = datetime.fromisoformat(cleanup_task["next_run_at"])
+    delta_seconds = (next_run - now).total_seconds()
+    assert 5 * 86400 - 120 <= delta_seconds <= 5 * 86400 + 120
+
+
+def test_manual_run_does_not_steal_running_handle(app_and_client, test_db, test_config, seeded_users):
+    import time
+    from unittest.mock import patch
+    from trackseerr import art_pipeline
+    from tests.test_art_pipeline import _auth_headers
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+    original_handle = task_manager.RunHandle()
+    original_handle.set_progress(3, 10)
+    original_handle.message = "original running"
+    task_manager.register_manual_run("art_thumbnail_backfill", original_handle)
+    try:
+        with patch.object(art_pipeline, "run_backfill_task", return_value=None) as mock_run:
+            r = client.post("/api/system/tasks/art_thumbnail_backfill/run", headers=h)
+            assert r.status_code == 200
+            for _ in range(100):
+                if mock_run.called:
+                    break
+                time.sleep(0.02)
+            assert mock_run.called
+            # Give the thread's finally block a moment to finish
+            time.sleep(0.05)
+
+        prog = task_manager.manual_run_progress("art_thumbnail_backfill")
+        assert prog == (3, 10, None)
+        assert task_manager.is_cancellable("art_thumbnail_backfill") is True
+    finally:
+        task_manager.unregister_manual_run("art_thumbnail_backfill", original_handle)
 
 
 
