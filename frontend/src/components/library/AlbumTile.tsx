@@ -47,7 +47,7 @@ export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState
     <div className="relative aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
       <CoverImage
         src={album.cover_url ? tileArtSources(album.cover_url).src : null}
-        srcSet={album.cover_url ? tileArtSources(album.cover_url).srcSet : undefined}
+        srcSet={album.cover_url ? tileArtSources(album.cover_url).srcSet || undefined : undefined}
         alt=""
         width={160}
         height={160}
