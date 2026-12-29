@@ -114,11 +114,15 @@ def test_changed_original_regenerates_and_prunes(app_and_client, test_db, test_c
     r = _get(client, h, alb["id"], size=250)
     assert r.headers["etag"] != e1
     assert max(Image.open(io.BytesIO(r.content)).size) == 250
-    # Request path leaves stale derivatives in place; background pregenerate prunes them on regeneration.
+    # Request path leaves stale derivatives in place; stale derivatives are removed by the post-backfill orphan prune.
     assert len(list(thumbs_dir.glob("*-250.jpg"))) == 2
     _big_jpeg(original, 1600, 1000)
     art_thumbs.pregenerate(original, thumbs_dir)
-    assert len(list(thumbs_dir.glob("*-250.jpg"))) == 1
+    assert len(list(thumbs_dir.glob("*-250.jpg"))) == 3
+    art_thumbs.prune_orphans(thumbs_dir, {art_thumbs.thumb_source_key(original)}, 0)
+    remaining = list(thumbs_dir.glob("*-250.jpg"))
+    assert len(remaining) == 1
+    assert remaining[0].name == f"{art_thumbs.thumb_key(original, 250)[0]}.jpg"
 
 
 def test_corrupt_original_falls_back_to_original(app_and_client, test_db, test_config, seeded_users, tmp_path):
