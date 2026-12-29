@@ -244,7 +244,7 @@ def test_backfill_progress_visible_in_tasks_api_while_running(test_db):
     from trackseerr import task_manager
     from trackseerr.api.routes.system.tasks import _task_progress
 
-    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None, paused=None):
         assert handle is not None
         handle.set_progress(3, 10)
         progress = _task_progress("art_thumbnail_backfill", True)
@@ -262,7 +262,7 @@ def test_backfill_progress_visible_in_tasks_api_while_running(test_db):
 def test_cancel_button_stops_backfill(test_db):
     from trackseerr import task_manager
 
-    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None, paused=None):
         assert should_stop is not None
         assert task_manager.request_cancel("art_thumbnail_backfill") is True
         assert should_stop() is True
@@ -428,7 +428,7 @@ def test_backfill_job_message_reaches_queue(test_db):
 
     observed: list[str | None] = []
 
-    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None, paused=None):
         assert on_progress is not None
         on_progress({"scanned": 4, "generated": 2, "versioned": 1}, 10, "Albums")
         observed.append(job_tracker.running_message("art_thumbnail_backfill"))
@@ -1104,7 +1104,7 @@ def test_stop_startup_backfill_joins_thread(test_db):
 def test_shutdown_cancel_records_interrupted_by_restart(test_db):
     from trackseerr import settings_store, task_manager
 
-    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None, paused=None):
         assert should_stop is not None
         task_manager.begin_shutdown()
         task_manager.cancel_all_manual_runs()
@@ -1186,4 +1186,180 @@ def test_backfill_versions_batched(test_db):
     assert single_spy.call_count == 0
     for i in range(3):
         assert test_db.get_library_album(f"alb-bv-{i}")["art_version"] is not None
+
+
+# ------------------------------------------------------------------------------------------------ backfill scope & pause
+
+
+def _seed_owned_track(db: Database, artist_id: str, album_id: str, track_id: str) -> None:
+    db.upsert_library_track({"id": track_id, "album_id": album_id, "artist_id": artist_id, "title": "Owned Track"})
+    with db._lock:
+        db.conn.execute("UPDATE library_tracks SET has_file = 1 WHERE id = ?", (track_id,))
+        db.conn.commit()
+
+
+def test_list_library_art_rows_wanted_flag(test_db):
+    test_db.upsert_library_artist({"id": "art-w", "name": "Unmonitored Artist", "monitored": 0})
+    test_db.upsert_library_album({"id": "alb-w-mon", "artist_id": "art-w", "title": "Monitored", "monitored": 1})
+    test_db.upsert_library_album({"id": "alb-w-own", "artist_id": "art-w", "title": "Owned", "monitored": 0})
+    _seed_owned_track(test_db, "art-w", "alb-w-own", "trk-w-own")
+    test_db.upsert_library_album({"id": "alb-w-skip", "artist_id": "art-w", "title": "Neither", "monitored": 0})
+
+    artists = {r["id"]: r["wanted"] for r in test_db.list_library_art_rows("artist")}
+    albums = {r["id"]: r["wanted"] for r in test_db.list_library_art_rows("album")}
+
+    assert artists["art-w"] == 1
+    assert albums["alb-w-mon"] == 1
+    assert albums["alb-w-own"] == 1
+    assert albums["alb-w-skip"] == 0
+
+
+def test_backfill_skips_unowned_unmonitored_albums(test_db):
+    test_db.upsert_library_artist({"id": "art-scope", "name": "Scope Artist", "monitored": 0})
+    test_db.upsert_library_album({"id": "alb-mon", "artist_id": "art-scope", "title": "Monitored", "monitored": 1})
+    test_db.upsert_library_album({"id": "alb-own", "artist_id": "art-scope", "title": "Owned", "monitored": 0})
+    _seed_owned_track(test_db, "art-scope", "alb-own", "trk-own")
+    test_db.upsert_library_album({"id": "alb-skip", "artist_id": "art-scope", "title": "Unwanted", "monitored": 0})
+
+    mon_cover = art_pipeline.cached_art_path("album", "alb-mon")
+    own_cover = art_pipeline.cached_art_path("album", "alb-own")
+    skip_cover = art_pipeline.cached_art_path("album", "alb-skip")
+    for path in (mon_cover, own_cover, skip_cover):
+        _jpeg(path)
+
+    resized_sources: list[Path] = []
+    orig_resize = art_thumbs._resize
+
+    def spy_resize(src: Path, *args, **kwargs):
+        resized_sources.append(Path(src))
+        return orig_resize(src, *args, **kwargs)
+
+    with patch.object(art_thumbs, "_resize", side_effect=spy_resize):
+        stats = art_pipeline.backfill(test_db, delay=0)
+
+    assert stats["skipped_unwanted"] == 1
+    assert stats["generated"] == 2
+    assert skip_cover not in resized_sources
+    assert not art_thumbs.has_all_thumbs(skip_cover, art_pipeline.thumb_dir())
+    assert art_thumbs.has_all_thumbs(mon_cover, art_pipeline.thumb_dir())
+    assert art_thumbs.has_all_thumbs(own_cover, art_pipeline.thumb_dir())
+    assert test_db.get_library_album("alb-skip")["art_version"] is None
+    assert test_db.get_library_album("alb-mon")["art_version"] is not None
+    assert test_db.get_library_album("alb-own")["art_version"] is not None
+
+    msg = art_pipeline._format_backfill_message(stats, user_cancelled=False, shutdown_stopped=False)
+    assert ", skipped 1 albums you don't have" in msg
+
+
+def test_unwanted_album_thumbs_kept_from_prune(test_db, tmp_path):
+    test_db.upsert_library_artist({"id": "art-keep", "name": "Keep Artist", "monitored": 0})
+    test_db.upsert_library_album({"id": "alb-keep", "artist_id": "art-keep", "title": "On Demand", "monitored": 0})
+    cover = art_pipeline.cached_art_path("album", "alb-keep")
+    _jpeg(cover)
+    art_thumbs.pregenerate(cover, art_pipeline.thumb_dir())
+
+    thumbs = _thumb_files(tmp_path)
+    assert len(thumbs) == len(art_thumbs.THUMB_SIZES)
+    old = time.time() - 30 * 24 * 3600
+    for thumb in thumbs:
+        os.utime(thumb, (old, old))
+
+    stats = art_pipeline.backfill(test_db, delay=0)
+
+    assert stats["pruned"] == 0
+    assert stats["skipped_unwanted"] == 1
+    assert _thumb_files(tmp_path) == thumbs
+
+
+def test_unwanted_album_version_published_only_with_all_thumbs(test_db):
+    test_db.upsert_library_artist({"id": "art-ver", "name": "Ver Artist", "monitored": 0})
+    test_db.upsert_library_album({"id": "alb-no-thumbs", "artist_id": "art-ver", "title": "None", "monitored": 0})
+    test_db.upsert_library_album({"id": "alb-partial", "artist_id": "art-ver", "title": "Partial", "monitored": 0})
+    test_db.upsert_library_album({"id": "alb-all", "artist_id": "art-ver", "title": "All", "monitored": 0})
+
+    no_thumbs_cover = art_pipeline.cached_art_path("album", "alb-no-thumbs")
+    partial_cover = art_pipeline.cached_art_path("album", "alb-partial")
+    all_cover = art_pipeline.cached_art_path("album", "alb-all")
+    for path in (no_thumbs_cover, partial_cover, all_cover):
+        _jpeg(path)
+
+    # Partial: generate then delete one derivative so has_all_thumbs is False.
+    art_thumbs.pregenerate(partial_cover, art_pipeline.thumb_dir())
+    partial_key = art_thumbs.thumb_key(partial_cover, art_thumbs.THUMB_SIZES[0])
+    assert partial_key is not None
+    (art_pipeline.thumb_dir() / f"{partial_key[0]}.jpg").unlink()
+    # Complete: all derivatives exist on disk.
+    art_thumbs.pregenerate(all_cover, art_pipeline.thumb_dir())
+
+    stats = art_pipeline.backfill(test_db, delay=0)
+
+    assert stats["skipped_unwanted"] == 3
+    assert stats["generated"] == 0
+    assert stats["versioned"] == 1
+    assert test_db.get_library_album("alb-no-thumbs")["art_version"] is None
+    assert test_db.get_library_album("alb-partial")["art_version"] is None
+    assert test_db.get_library_album("alb-all")["art_version"] == art_thumbs.art_version(all_cover)
+
+
+def test_startup_backfill_respects_pause(test_db):
+    from trackseerr import task_manager
+
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    task_manager.set_paused(test_db, "art_thumbnail_backfill", True)
+
+    thread = art_pipeline.start_startup_backfill(test_db)
+
+    assert thread is None
+    assert art_pipeline.backfill_needed(test_db) is True
+
+
+def test_pause_mid_run_stops_between_pages(test_db):
+    from trackseerr import task_manager
+
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    task_manager.set_paused(test_db, "art_thumbnail_backfill", False)
+    test_db.upsert_library_artist({"id": "art-pm", "name": "Pause Artist"})
+    for i in range(4):
+        alb_id = f"alb-pm-{i}"
+        test_db.upsert_library_album({"id": alb_id, "artist_id": "art-pm", "title": f"Album {i}", "monitored": 1})
+        _jpeg(art_pipeline.cached_art_path("album", alb_id))
+
+    orphan = art_pipeline.thumb_dir() / ("d" * 20 + "-1-2-250.jpg")
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_bytes(b"orphan-bytes")
+    old = time.time() - 8 * 24 * 3600
+    os.utime(orphan, (old, old))
+
+    orig_backfill = art_pipeline.backfill
+    orig_list = test_db.list_library_art_rows
+    album_pages = 0
+
+    def spy_list(kind: str, after_id: str = "", limit: int = 200):
+        nonlocal album_pages
+        rows = orig_list(kind, after_id, limit)
+        if kind == "album" and rows:
+            album_pages += 1
+            if album_pages == 1:
+                task_manager.set_paused(test_db, "art_thumbnail_backfill", True)
+        return rows
+
+    with (
+        patch.object(test_db, "list_library_art_rows", side_effect=spy_list),
+        patch.object(art_pipeline, "backfill", lambda db, **kw: orig_backfill(db, delay=0, batch=2, **kw)),
+    ):
+        thread = art_pipeline.start_startup_backfill(test_db)
+        assert thread is not None
+        thread.join(5)
+
+    assert album_pages == 1
+    assert orphan.exists()
+    assert art_pipeline.backfill_needed(test_db) is True
+    assert test_db.get_library_album("alb-pm-0")["art_version"] is not None
+    assert test_db.get_library_album("alb-pm-1")["art_version"] is not None
+    assert test_db.get_library_album("alb-pm-2")["art_version"] is None
+    assert test_db.get_library_album("alb-pm-3")["art_version"] is None
+
+    runs = test_db.list_task_runs("art_thumbnail_backfill", "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+    assert runs[0]["message"] == "paused; will resume"
 

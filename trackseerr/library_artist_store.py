@@ -379,13 +379,22 @@ class LibraryArtistStoreMixin:
             return {str(r[0]) for r in cur.fetchall()}
 
     def list_library_art_rows(self, kind: str, after_id: str = "", limit: int = 200) -> list[dict[str, Any]]:
-        """Keyset page (by id) of ``id``, ``path``, ``art_version``, ``art_last_served_at`` and ``url`` (the row's
-        ``image_url`` for artists, ``cover_url`` for albums, aliased to ``url``) for the art backfill and art resolver."""
+        """Keyset page (by id) of ``id``, ``path``, ``art_version``, ``art_last_served_at``, ``url`` (the row's
+        ``image_url`` for artists, ``cover_url`` for albums, aliased to ``url``), and ``wanted`` (1 for artists and
+        for monitored or owned albums, 0 for unmonitored fileless albums) for the art backfill and art resolver."""
         table = self._ART_TABLES[kind]
         url_col = "image_url" if kind == "artist" else "cover_url"
+        if kind == "artist":
+            wanted_expr = "1 AS wanted"
+        else:
+            wanted_expr = (
+                "(monitored = 1 OR EXISTS ("
+                "SELECT 1 FROM library_tracks t "
+                "WHERE t.album_id = library_albums.id AND t.has_file = 1)) AS wanted"
+            )
         with self.reader() as conn:
             cur = conn.execute(
-                f"SELECT id, path, {url_col} AS url, art_version, art_last_served_at "
+                f"SELECT id, path, {url_col} AS url, art_version, art_last_served_at, {wanted_expr} "
                 f"FROM {table} WHERE id > ? ORDER BY id LIMIT ?",
                 (str(after_id), int(limit)),
             )

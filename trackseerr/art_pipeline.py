@@ -329,13 +329,16 @@ def _backfill_row(
     keep: Optional[set[str]] = None,
     pending_versions: Optional[list[tuple[str, Optional[str]]]] = None,
 ) -> None:
+    wanted = bool(row.get("wanted", 1))
+    if not wanted:
+        stats["skipped_unwanted"] = stats.get("skipped_unwanted", 0) + 1
     src = resolve_served_art(kind, row, settings, db)
     if src is None:
         return
     did_work = False
     tdir = thumb_dir()
     thumbs_ready = art_thumbs.has_all_thumbs(src, tdir)
-    if not thumbs_ready:
+    if wanted and not thumbs_ready:
         t0 = time.monotonic()
         art_thumbs.pregenerate(src, tdir)
         stats["generate_ms"] = stats.get("generate_ms", 0) + int((time.monotonic() - t0) * 1000)
@@ -383,6 +386,50 @@ def _prune_after_pass(
         logger.info("Art backfill removed %d unused thumbnails (%.1f MB)", pruned, pruned_bytes / (1024 * 1024))
 
 
+def _backfill_kind(
+    kind: str,
+    db: Database,
+    settings: Any,
+    stats: dict[str, int],
+    keep: set[str],
+    total: int,
+    delay: float,
+    batch: int,
+    should_stop: Optional[Callable[[], bool]],
+    handle: Optional[RunHandle],
+    on_progress: Optional[Callable[[dict[str, int], int, str], None]],
+    paused: Optional[Callable[[], bool]],
+) -> bool:
+    """Walk one art kind (artist or album) in keyset pages. Returns False if stopped or paused early."""
+    stage = "Artists" if kind == "artist" else "Albums"
+    if handle is not None:
+        handle.stage = stage
+    after = ""
+    while True:
+        if paused is not None and paused():
+            stats["paused"] = 1
+            return False
+        rows = db.list_library_art_rows(kind, after, batch)
+        if not rows:
+            break
+        pending_versions: list[tuple[str, Optional[str]]] = []
+        for row in rows:
+            if should_stop is not None and should_stop():
+                _flush_backfill_versions(db, kind, pending_versions)
+                return False
+            after = str(row["id"])
+            stats["scanned"] += 1
+            _backfill_row(kind, row, settings, db, stats, delay, keep=keep, pending_versions=pending_versions)
+            if handle is not None:
+                handle.set_progress(stats["scanned"], total)
+            if on_progress is not None and stats["scanned"] % 500 == 0:
+                on_progress(stats, total, stage)
+        _flush_backfill_versions(db, kind, pending_versions)
+    if on_progress is not None:
+        on_progress(stats, total, stage)
+    return True
+
+
 def backfill(
     db: Database,
     delay: float = 0.02,
@@ -391,15 +438,27 @@ def backfill(
     handle: Optional[RunHandle] = None,
     on_progress: Optional[Callable[[dict[str, int], int, str], None]] = None,
     prune_orphans: bool = True,
+    paused: Optional[Callable[[], bool]] = None,
 ) -> dict[str, int]:
-    """One-off pass over art that already exists locally (folder art and the mediacover cache): generates missing
-    derivatives and records missing/changed version tokens.
+    """Pass over art that already exists locally (folder art and the mediacover cache): generates missing derivatives
+    for artists and for owned/monitored albums, records missing/changed version tokens, and prunes unused thumbnails.
+    Unowned, unmonitored albums are skipped for thumbnail generation (their existing on-demand thumbnails are kept from
+    pruning, and their version is published only if all thumbnails already exist).
 
     Idempotent and resumable: finished items cost two ``stat`` calls and no sleep, so re-running (or restarting after
-    an interruption) just skips ahead. Rows are walked by id keyset, so memory stays flat on huge libraries. ``delay``
-    throttles only items that needed work.
+    an interruption or pause) just skips ahead. Rows are walked by id keyset, so memory stays flat on huge libraries.
+    ``paused`` is checked between pages; stopping early skips orphan pruning. ``delay`` throttles only items that
+    needed work.
     """
-    stats = {"scanned": 0, "generated": 0, "versioned": 0, "pruned": 0, "pruned_bytes": 0, "generate_ms": 0}
+    stats = {
+        "scanned": 0,
+        "generated": 0,
+        "versioned": 0,
+        "skipped_unwanted": 0,
+        "pruned": 0,
+        "pruned_bytes": 0,
+        "generate_ms": 0,
+    }
     keep: set[str] = set()
     settings = db.get_media_management_settings()
     total = 0
@@ -408,29 +467,10 @@ def backfill(
     if handle is not None:
         handle.set_progress(0, total)
     for kind in ("artist", "album"):
-        stage = "Artists" if kind == "artist" else "Albums"
-        if handle is not None:
-            handle.stage = stage
-        after = ""
-        while True:
-            rows = db.list_library_art_rows(kind, after, batch)
-            if not rows:
-                break
-            pending_versions: list[tuple[str, Optional[str]]] = []
-            for row in rows:
-                if should_stop is not None and should_stop():
-                    _flush_backfill_versions(db, kind, pending_versions)
-                    return stats
-                after = str(row["id"])
-                stats["scanned"] += 1
-                _backfill_row(kind, row, settings, db, stats, delay, keep=keep, pending_versions=pending_versions)
-                if handle is not None:
-                    handle.set_progress(stats["scanned"], total)
-                if on_progress is not None and stats["scanned"] % 500 == 0:
-                    on_progress(stats, total, stage)
-            _flush_backfill_versions(db, kind, pending_versions)
-        if on_progress is not None:
-            on_progress(stats, total, stage)
+        if not _backfill_kind(
+            kind, db, settings, stats, keep, total, delay, batch, should_stop, handle, on_progress, paused
+        ):
+            return stats
     if prune_orphans:
         _prune_after_pass(handle, keep, stats, should_stop=should_stop)
     return stats
@@ -457,15 +497,25 @@ _event_rerun = False  # an event arrived while a maintenance pass was running: g
 _backfill_running = False
 
 
-def _format_backfill_message(stats: dict[str, int], user_cancelled: bool, shutdown_stopped: bool) -> str:
+def _format_backfill_message(
+    stats: dict[str, int],
+    user_cancelled: bool,
+    shutdown_stopped: bool,
+    paused_stopped: bool = False,
+) -> str:
     if shutdown_stopped and not user_cancelled:
         return settings_store.INTERRUPTED_RUN_MESSAGE
     if user_cancelled:
         return "interrupted; will resume"
+    if paused_stopped:
+        return "paused; will resume"
     message = (
         f"scanned {stats['scanned']}, generated {stats['generated']}, "
         f"versioned {stats['versioned']}, removed {stats.get('pruned', 0)} unused thumbnails"
     )
+    skipped_unwanted = stats.get("skipped_unwanted", 0)
+    if skipped_unwanted > 0:
+        message += f", skipped {skipped_unwanted} albums you don't have"
     if stats["generated"] > 0 and stats.get("generate_ms"):
         avg = stats["generate_ms"] // max(stats["generated"], 1)
         message += f", {avg} ms per generated item"
@@ -511,17 +561,23 @@ def run_backfill_task(
                 def _stop() -> bool:
                     return run.stop_event.is_set() or _shutdown_requested() or task_manager.is_shutting_down()
 
+                def _paused() -> bool:
+                    return task_manager.is_paused(db, _BACKFILL_TASK)
+
                 try:
-                    stats = backfill(db, should_stop=_stop, handle=run, on_progress=_update_job)
+                    stats = backfill(db, should_stop=_stop, handle=run, on_progress=_update_job, paused=_paused)
                 finally:
                     unregister_manual_run(_BACKFILL_TASK, run)
                 shutdown_stopped = _shutdown_requested() or task_manager.is_shutting_down()
                 user_cancelled = run.stop_event.is_set() and not task_manager.is_shutting_down()
-                interrupted = user_cancelled or shutdown_stopped
+                paused_stopped = bool(stats.get("paused")) and not shutdown_stopped and not user_cancelled
+                interrupted = user_cancelled or shutdown_stopped or paused_stopped
                 if interrupted:
                     stats["interrupted"] = 1
                 cancelled = interrupted
-                run.message = job.message = _format_backfill_message(stats, user_cancelled, shutdown_stopped)
+                run.message = job.message = _format_backfill_message(
+                    stats, user_cancelled, shutdown_stopped, paused_stopped=paused_stopped
+                )
                 run.cancelled = job.cancelled = interrupted
         finally:
             with _event_lock:
@@ -589,12 +645,16 @@ def drain_event_rerun(db: Database) -> Optional[threading.Thread]:
 def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
     """Runs the art backfill once in the background after an upgrade; never blocks the caller.
 
-    The marker is written only when a pass finishes uncancelled, so an interrupted run (crash, shutdown) is simply
-    started again on the next boot; ``backfill`` is idempotent and skips finished items cheaply. Returns the thread,
-    or None when the marker says it is already done or a run is in flight.
+    The marker is written only when a pass finishes uncancelled (and unpaused), so an interrupted or paused run is
+    retried later; ``backfill`` is idempotent and skips finished items cheaply. Returns the thread, or None when the
+    marker says it is already done, the backfill task is paused, or a run is in flight.
     """
+    from trackseerr import task_manager
+
     global _startup_thread
     if not backfill_needed(db):
+        return None
+    if task_manager.is_paused(db, _BACKFILL_TASK):
         return None
     if _startup_thread is not None and _startup_thread.is_alive():
         return None
