@@ -333,6 +333,13 @@ class LibraryArtistStoreMixin:
             )
             return [dict(r) for r in cur.fetchall()]
 
+    def count_library_art_rows(self, kind: str) -> int:
+        """Return total number of rows in the artist or album library table."""
+        table = self._ART_TABLES[kind]
+        with self.reader() as conn:
+            row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+            return int(row[0]) if row else 0
+
     _artist_key_cache: dict[str, str] | None = None
 
     def _clear_artist_key_cache(self) -> None:
