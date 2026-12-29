@@ -20,6 +20,7 @@ TrackSeerr runs from one image. The `ROLE` variable decides what each container 
 |---|---|---|
 | Single container | `all-in-one` (default) | TrackSeerr is only reachable on your LAN, a VPN, or Tailscale |
 | Two containers | `gateway` + `core` | TrackSeerr is reachable from the internet through a reverse proxy, tunnel, or port forward |
+| Behind Home Lobby | `all-in-one` | Your users already use [Home Lobby](https://github.com/RonFBurgundy/homelobby), and only Home Lobby is on the internet. See [Use Home Lobby as the front door](#use-home-lobby-as-the-front-door) |
 
 A single container holds everything: the web app, your media server token, download client passwords, and write access to your music. If someone breaks into the web app, they reach all of that.
 
@@ -238,6 +239,28 @@ Your existing container becomes the core. The image, `/config`, and database sta
 6. Users sign in again on the gateway. The Plex webhook URL does not change.
 
 To go back, set `ROLE=all-in-one` on the core and remove the gateway.
+
+## Use Home Lobby as the front door
+
+[Home Lobby](https://github.com/RonFBurgundy/homelobby) is a sister project: one site where your users sign in and request movies, TV, music and books. If you run it, it can take the place of the TrackSeerr gateway. Home Lobby is the only thing on the internet, and TrackSeerr stays a single container on your LAN.
+
+1. Run TrackSeerr as a single container (`ROLE=all-in-one`). Don't publish it through your reverse proxy or tunnel.
+2. Set `INTERNAL_CORE_SECRET` on TrackSeerr to a long random value: `openssl rand -hex 32`.
+3. In Home Lobby, set:
+
+   ```env
+   TRACKSEERR_URL=http://<trackseerr LAN address>:5250
+   TRACKSEERR_API_KEY=<from TrackSeerr Settings > API>
+   TRACKSEERR_INTERNAL_SECRET=<the same value as INTERNAL_CORE_SECRET>
+   ```
+
+4. Make sure Home Lobby can reach TrackSeerr, for example by putting both on the same Docker network.
+
+Home Lobby signs every call with the shared secret, so TrackSeerr knows which user made each request and treats them as a normal user, never an admin. Without the secret, Home Lobby can still browse and request, but users can't manage their playlists or scrobble settings there.
+
+You keep using the TrackSeerr web UI yourself on your LAN, a VPN, or Tailscale for admin work. Full Home Lobby steps: [Setting up TrackSeerr in Home Lobby](https://github.com/RonFBurgundy/homelobby/blob/main/docs/INTEGRATIONS_SETUP.md#trackseerr-requests--music).
+
+Already running two containers? Set `ROLE=all-in-one` on the core, keep its `INTERNAL_CORE_SECRET`, and remove the gateway.
 
 ## Generate the two-container files with init-dmz
 

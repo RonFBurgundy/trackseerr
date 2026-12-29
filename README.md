@@ -263,6 +263,8 @@ With Lidarr as the library manager, Lidarr does steps 3 to 5 and TrackSeerr is t
 
 **Using TrackSeerr:** [Discover and the taste map](docs/DISCOVER.md) · [Bring your listening history](docs/LISTENING_HISTORY.md) (Spotify, YouTube Music) · [Users and requests](docs/USERS_AND_REQUESTS.md) · [Playlists](docs/PLAYLISTS.md) · [Downloading music](docs/ACQUISITION.md) (clients, indexers, profiles, seeding, Lidarr) · [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md) · [Upcoming shows near you](docs/CONCERTS.md) · [Library management](docs/LIBRARY.md) (scanning, importing, tagging, renaming, MusicBrainz linking, quality, cleanup) · [Webhooks for scripts and tools](docs/WEBHOOKS.md)
 
+**Sister project:** [Home Lobby](https://github.com/RonFBurgundy/homelobby) is one site where your users request movies, TV, music and books, with TrackSeerr handling the music. It can also be your secure front door instead of the TrackSeerr gateway: see [Use Home Lobby as the front door](docs/INSTALL.md#use-home-lobby-as-the-front-door).
+
 **Reference:** [Architecture and security](docs/ARCHITECTURE_AND_SECURITY.md) · [External services](docs/EXTERNAL_SERVICES.md) (every outside service, the MusicBrainz mirror, using your own) · [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 ## Acknowledgments
