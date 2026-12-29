@@ -135,6 +135,7 @@ class MigrationsMixin:
                 (143, self._migration_v143),
                 (144, self._migration_v144),
                 (145, self._migration_v145),
+                (146, self._migration_v146),
             ]
 
             applied = 0
@@ -1037,6 +1038,12 @@ class MigrationsMixin:
             cur.execute(f"PRAGMA table_info({table})")
             if "art_last_served_at" not in {row[1] for row in cur.fetchall()}:
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN art_last_served_at TEXT")
+
+    def _migration_v146(self, cur: sqlite3.Cursor) -> None:
+        """v146: Partial/composite indexes for unowned-art cleanup and precache queries."""
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_tracks_owned_album ON library_tracks(album_id) WHERE has_file = 1")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_albums_monitored_id ON library_albums(monitored, id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_artists_monitored_id ON library_artists(monitored, id)")
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {

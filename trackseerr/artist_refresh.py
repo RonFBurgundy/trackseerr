@@ -423,9 +423,7 @@ def _upsert_album_for_release_group(st: _RefreshState, rg: dict[str, Any]) -> tu
     return album_id, alb_monitored
 
 
-def _deezer_fallback_tracks(
-    st: _RefreshState, rg: dict[str, Any], title: str, album_id: Optional[str] = None
-) -> list[dict[str, Any]]:
+def _deezer_fallback_tracks(st: _RefreshState, title: str) -> list[dict[str, Any]]:
     """Query Deezer discovery client as fallback for release group tracks."""
     if not st.discovery_client:
         return []
@@ -449,8 +447,6 @@ def _deezer_fallback_tracks(
                             }
                             for t in dz_alb_details["tracks"]
                         ]
-                        if dz_alb_details.get("cover_url") and not rg.get("cover_url") and album_id:
-                            mediacover_service.ensure_artwork("album_cover", album_id, dz_alb_details["cover_url"])
                         break
     except Exception as dz_err:
         logger.debug("Deezer track fallback failed for %s - %s: %s", st.artist_name, title, dz_err)
@@ -651,7 +647,7 @@ def _hydrate_release_group_tracks(
             if not st.enricher.source_available():
                 st.source_unavailable = True
         if not tracks and st.discovery_client:
-            tracks = _deezer_fallback_tracks(st, rg, title, album_id=album_id)
+            tracks = _deezer_fallback_tracks(st, title)
 
     if tracks:
         _store_total_tracks(st.db, album_id, len(tracks), authoritative=bool(pinned_release_id))
@@ -680,14 +676,6 @@ def _sync_mb_discography(st: _RefreshState) -> None:
             album_id, alb_monitored = _upsert_album_for_release_group(st, rg)
             if not album_id:
                 continue
-
-            # Cache cover artwork via mediacover
-            cov_url = rg.get("cover_url")
-            if cov_url:
-                try:
-                    mediacover_service.ensure_artwork("album_cover", album_id, cov_url)
-                except Exception as c_err:
-                    logger.debug("Error caching cover for album %s: %s", album_id, c_err)
 
             rg_id = rg.get("id")
             title = rg.get("title") or "Unknown Album"
@@ -1084,15 +1072,7 @@ def _sync_deezer_discography(st: _RefreshState) -> None:
                     upsert_res = _upsert_deezer_album(st, section_name, album, seen_album_ids)
                     if not upsert_res:
                         continue
-                    album_id, alb_monitored, existing_alb = upsert_res
-
-                    # Cache album cover
-                    cov = album.get("cover_url") or (existing_alb.get("cover_url") if existing_alb else None)
-                    if cov:
-                        try:
-                            mediacover_service.ensure_artwork("album_cover", album_id, cov)
-                        except Exception as exc:
-                            logger.debug("Error caching cover for album %s: %s", album_id, exc)
+                    album_id, alb_monitored, _ = upsert_res
 
                     foreign_album_id = album.get("id")
                     if alb_monitored and foreign_album_id:

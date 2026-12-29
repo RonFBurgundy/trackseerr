@@ -321,18 +321,62 @@ class LibraryArtistStoreMixin:
             self.conn.commit()
             return cur.rowcount > 0
 
+    def set_library_art_versions(self, kind: str, items: list[tuple[str, Optional[str]]]) -> int:
+        """Batch-record art version tokens in one transaction without touching ``updated_at``."""
+        table = self._ART_TABLES[kind]
+        if not items:
+            return 0
+        params = [(version, str(item_id), version) for item_id, version in items]
+        with self._lock:
+            cur = self.conn.executemany(
+                f"UPDATE {table} SET art_version = ? WHERE id = ? AND COALESCE(art_version, '') != COALESCE(?, '')",
+                params,
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
+
+    @staticmethod
+    def _parse_served_utc(raw: Optional[str]) -> Optional[datetime]:
+        if not raw:
+            return None
+        try:
+            dt = datetime.fromisoformat(str(raw))
+        except ValueError:
+            return None
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
     def mark_library_art_served(self, kind: str, item_id: str, now_iso: str) -> bool:
         """Record when an artist or album's art was last served, at most once per day. True if a row changed."""
         table = self._ART_TABLES[kind]
-        cutoff_iso = (datetime.fromisoformat(now_iso) - timedelta(days=1)).isoformat()
+        now_dt = self._parse_served_utc(now_iso)
+        if now_dt is None:
+            raise ValueError(f"Invalid now_iso timestamp: {now_iso!r}")
+        cutoff_dt = now_dt - timedelta(days=1)
+        item_key = str(item_id)
         with self._lock:
+            row = self.conn.execute(
+                f"SELECT art_last_served_at FROM {table} WHERE id = ?",
+                (item_key,),
+            ).fetchone()
+            if row is None:
+                return False
+            raw_val = row[0]
+            served_dt = self._parse_served_utc(raw_val)
+            if served_dt is not None and served_dt >= cutoff_dt:
+                return False
             cur = self.conn.execute(
-                f"UPDATE {table} SET art_last_served_at = ? "
-                "WHERE id = ? AND (art_last_served_at IS NULL OR art_last_served_at < ?)",
-                (now_iso, str(item_id), cutoff_iso),
+                f"UPDATE {table} SET art_last_served_at = ? WHERE id = ? AND art_last_served_at IS ?",
+                (now_iso, item_key, raw_val),
             )
             self.conn.commit()
             return cur.rowcount > 0
+
+    def list_library_art_ids(self, kind: str) -> set[str]:
+        """Return all row IDs in the artist or album library table."""
+        table = self._ART_TABLES[kind]
+        with self.reader() as conn:
+            cur = conn.execute(f"SELECT id FROM {table}")
+            return {str(r[0]) for r in cur.fetchall()}
 
     def list_library_art_rows(self, kind: str, after_id: str = "", limit: int = 200) -> list[dict[str, Any]]:
         """Keyset page (by id) of ``id``, ``path``, ``art_version``, ``art_last_served_at`` and ``url`` (the row's
@@ -360,8 +404,8 @@ class LibraryArtistStoreMixin:
             return (
                 "monitored = 0 AND NOT EXISTS ("
                 "SELECT 1 FROM library_albums a "
-                "JOIN library_tracks t ON t.album_id = a.id "
-                "WHERE a.artist_id = library_artists.id AND t.has_file = 1)"
+                "WHERE a.artist_id = library_artists.id "
+                "AND EXISTS (SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1))"
             )
         if kind == "album":
             return (
@@ -405,15 +449,17 @@ class LibraryArtistStoreMixin:
             )
             return [dict(r) for r in cur.fetchall()]
 
-    def stamp_art_served_if_null(self, kind: str, item_ids: list[str], stamp_iso: str) -> int:
-        """Stamp art_last_served_at for items that have never been stamped, in one transaction."""
+    def stamp_art_served_if_null(
+        self, kind: str, items: list[tuple[str, Optional[str]]], stamp_iso: str
+    ) -> int:
+        """Stamp art_last_served_at for items whose column still matches the raw value seen, in one transaction."""
         table = self._ART_TABLES[kind]
-        if not item_ids:
+        if not items:
             return 0
-        params = [(stamp_iso, str(item_id)) for item_id in item_ids]
+        params = [(stamp_iso, str(item_id), raw_seen) for item_id, raw_seen in items]
         with self._lock:
             cur = self.conn.executemany(
-                f"UPDATE {table} SET art_last_served_at = ? WHERE id = ? AND art_last_served_at IS NULL",
+                f"UPDATE {table} SET art_last_served_at = ? WHERE id = ? AND art_last_served_at IS ?",
                 params,
             )
             self.conn.commit()

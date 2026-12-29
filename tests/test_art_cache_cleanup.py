@@ -186,7 +186,7 @@ def test_stamps_are_batched_per_page(test_db):
     seen_batches: list[int] = []
     orig_stamp = test_db.stamp_art_served_if_null
 
-    def spy_stamp(kind: str, item_ids: list[str], stamp_iso: str) -> int:
+    def spy_stamp(kind: str, item_ids: list[tuple[str, str | None]], stamp_iso: str) -> int:
         seen_batches.append(len(item_ids))
         return orig_stamp(kind, item_ids, stamp_iso)
 
@@ -209,7 +209,7 @@ def test_stamp_art_served_if_null_skips_set_rows(test_db):
     stamp_iso = NOW.isoformat()
     assert test_db.stamp_art_served_if_null("album", [], stamp_iso) == 0
     changed = test_db.stamp_art_served_if_null(
-        "album", ["alb-set", "alb-unset-1", "alb-unset-2"], stamp_iso
+        "album", [("alb-set", None), ("alb-unset-1", None), ("alb-unset-2", None)], stamp_iso
     )
     assert changed == 2
     assert test_db.get_library_album("alb-set")["art_last_served_at"] == RECENT_ISO
@@ -292,3 +292,89 @@ def test_unlink_error_is_logged_and_skipped(test_db, caplog):
     assert stats["removed"] == 0
     assert cover.exists()
     assert any("denied" in rec.message and str(cover) in rec.message for rec in caplog.records)
+
+
+def test_stamp_replaces_garbled_value(test_db):
+    _seed_album(test_db, "alb-empty", monitored=0, last_served_at="")
+    _seed_album(test_db, "alb-bad", monitored=0, last_served_at="not-a-date")
+    _seed_album(test_db, "alb-raced", monitored=0, last_served_at=RECENT_ISO)
+
+    stamp_iso = NOW.isoformat()
+    changed = test_db.stamp_art_served_if_null(
+        "album",
+        [("alb-empty", ""), ("alb-bad", "not-a-date"), ("alb-raced", "not-a-date")],
+        stamp_iso,
+    )
+    assert changed == 2
+    assert test_db.get_library_album("alb-empty")["art_last_served_at"] == stamp_iso
+    assert test_db.get_library_album("alb-bad")["art_last_served_at"] == stamp_iso
+    assert test_db.get_library_album("alb-raced")["art_last_served_at"] == RECENT_ISO
+
+
+def test_mark_served_heals_garbled_value(test_db):
+    _seed_album(test_db, "alb-mark-empty", monitored=0, last_served_at="")
+    _seed_album(test_db, "alb-mark-bad", monitored=0, last_served_at="not-a-date")
+
+    now_iso = NOW.isoformat()
+    assert test_db.mark_library_art_served("album", "alb-mark-empty", now_iso) is True
+    assert test_db.mark_library_art_served("album", "alb-mark-bad", now_iso) is True
+    assert test_db.get_library_album("alb-mark-empty")["art_last_served_at"] == now_iso
+    assert test_db.get_library_album("alb-mark-bad")["art_last_served_at"] == now_iso
+
+
+def test_mark_served_skips_recent(test_db):
+    recent = (NOW - timedelta(hours=12)).isoformat()
+    _seed_album(test_db, "alb-mark-recent", monitored=0, last_served_at=recent)
+
+    assert test_db.mark_library_art_served("album", "alb-mark-recent", NOW.isoformat()) is False
+    assert test_db.get_library_album("alb-mark-recent")["art_last_served_at"] == recent
+
+
+def test_set_library_art_versions_batch(test_db):
+    _seed_album(test_db, "alb-ver-1", monitored=0, last_served_at=RECENT_ISO)
+    _seed_album(test_db, "alb-ver-2", monitored=0, last_served_at=RECENT_ISO)
+    before_u1 = test_db.get_library_album("alb-ver-1")["updated_at"]
+    before_u2 = test_db.get_library_album("alb-ver-2")["updated_at"]
+
+    changed = test_db.set_library_art_versions("album", [("alb-ver-1", "v-new-1"), ("alb-ver-2", None)])
+    assert changed == 2
+    alb1 = test_db.get_library_album("alb-ver-1")
+    alb2 = test_db.get_library_album("alb-ver-2")
+    assert alb1["art_version"] == "v-new-1"
+    assert alb2["art_version"] is None
+    assert alb1["updated_at"] == before_u1
+    assert alb2["updated_at"] == before_u2
+
+
+def test_list_library_art_ids(test_db):
+    _seed_album(test_db, "alb-ids-1", artist_id="art-ids-1", monitored=0, artist_monitored=0)
+    _seed_album(test_db, "alb-ids-2", artist_id="art-ids-2", monitored=0, artist_monitored=0)
+
+    assert test_db.list_library_art_ids("artist") == {"art-ids-1", "art-ids-2"}
+    assert test_db.list_library_art_ids("album") == {"alb-ids-1", "alb-ids-2"}
+
+
+def test_unowned_artist_query_excludes_artist_with_owned_album(test_db):
+    _seed_artist(test_db, "art-has-owned", monitored=0, last_served_at=OLD_ISO)
+    _seed_album(
+        test_db,
+        "alb-owned-trk",
+        artist_id="art-has-owned",
+        monitored=0,
+        artist_monitored=0,
+        has_file=True,
+    )
+    _seed_artist(test_db, "art-no-owned", monitored=0, last_served_at=OLD_ISO)
+    _seed_album(
+        test_db,
+        "alb-unowned-trk",
+        artist_id="art-no-owned",
+        monitored=0,
+        artist_monitored=0,
+        has_file=False,
+    )
+
+    unowned_ids = {r["id"] for r in test_db.list_unowned_art_rows("artist")}
+    assert "art-has-owned" not in unowned_ids
+    assert "art-no-owned" in unowned_ids
+    assert test_db.count_unowned_art_rows("artist") == 1
