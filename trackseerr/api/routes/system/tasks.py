@@ -286,9 +286,10 @@ def get_all_scheduled_tasks(
     try:
         latest = db.latest_task_runs()
         finished = db.latest_finished_task_runs()
+        schedulable = db.latest_schedulable_task_runs()
     except sqlite3.Error as exc:
         logger.warning("Could not read the task run history: %s", safe_exc(exc))
-        latest, finished = {}, {}
+        latest, finished, schedulable = {}, {}, {}
 
     # Worker-owned state, each read once. These are in-memory except the three that read the database.
     scan_stat = library_scanner.get_status()
@@ -471,7 +472,8 @@ def get_all_scheduled_tasks(
             if latest_row
             else worker_last
         )
-        last_finished = (finished_row or {}).get("finished_at") if latest_row else worker_last
+        schedulable_row = schedulable.get(spec.id)
+        last_schedulable = (schedulable_row or {}).get("finished_at") if latest_row else worker_last
         effective = effective_interval_seconds(db, config, spec.id)
         unscheduled = schedule_disabled(config, spec.id)
         if unscheduled:
@@ -519,7 +521,7 @@ def get_all_scheduled_tasks(
                 editable=spec.editable and not unscheduled,
                 next_run_at=None
                 if (status_val in ("running", "paused") or unscheduled)
-                else next_run_at(spec, effective, last_finished),
+                else next_run_at(spec, effective, last_schedulable),
                 last_run_status=(finished_row or {}).get("status"),
                 last_duration_ms=(finished_row or {}).get("duration_ms"),
                 current_run_started_at=(latest_row or {}).get("started_at") if db_running else None,
@@ -949,15 +951,12 @@ def run_scheduled_task(  # noqa: C901, PLR0915
             _running_tasks.add("art_thumbnail_backfill")
 
         def _art_backfill_thread():
-            handle = RunHandle()
-            task_manager.register_manual_run("art_thumbnail_backfill", handle)
             try:
                 # Records its own run (trigger manual) and refuses to overlap another backfill.
-                art_pipeline.run_backfill_task(db, TRIGGER_MANUAL, should_stop=handle.should_stop)
+                art_pipeline.run_backfill_task(db, TRIGGER_MANUAL)
             except Exception as exc:  # the run is recorded as failed; keep the thread from dying silently
                 logger.error("Artwork thumbnail backfill failed: %s", safe_exc(exc))
             finally:
-                task_manager.unregister_manual_run("art_thumbnail_backfill", handle)
                 with _tasks_lock:
                     _running_tasks.discard("art_thumbnail_backfill")
 
@@ -970,14 +969,11 @@ def run_scheduled_task(  # noqa: C901, PLR0915
             _running_tasks.add("unowned_art_cleanup")
 
         def _art_cleanup_thread():
-            handle = RunHandle()
-            task_manager.register_manual_run("unowned_art_cleanup", handle)
             try:
-                art_cache_cleanup.run_cleanup_task(db, TRIGGER_MANUAL, should_stop=handle.should_stop)
+                art_cache_cleanup.run_cleanup_task(db, TRIGGER_MANUAL)
             except Exception as exc:  # the run is recorded as failed; keep the thread from dying silently
                 logger.error("Unowned artwork cleanup failed: %s", safe_exc(exc))
             finally:
-                task_manager.unregister_manual_run("unowned_art_cleanup", handle)
                 with _tasks_lock:
                     _running_tasks.discard("unowned_art_cleanup")
 
