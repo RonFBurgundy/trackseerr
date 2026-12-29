@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 if TYPE_CHECKING:
     from trackseerr.task_manager import RunHandle
 
-from trackseerr import art_thumbs, read_only, settings_store
+from trackseerr import art_thumbs, library_manager, read_only, settings_store
 from trackseerr.library import find_folder_art
 from trackseerr.mediacover import mediacover_service
 from trackseerr.storage import Database
@@ -536,7 +536,7 @@ def run_backfill_task(
     from trackseerr.task_manager import record_task_run, register_manual_run, unregister_manual_run
 
     global _event_rerun, _backfill_running
-    if read_only.is_read_only():
+    if read_only.is_read_only() or library_manager.get_library_mode(db) == library_manager.MODE_LIDARR:
         return None
     stats: Optional[dict[str, int]] = None
     while True:
@@ -565,7 +565,13 @@ def run_backfill_task(
                     return task_manager.is_paused(db, _BACKFILL_TASK)
 
                 try:
-                    stats = backfill(db, should_stop=_stop, handle=run, on_progress=_update_job, paused=_paused)
+                    stats = backfill(
+                        db,
+                        should_stop=_stop,
+                        handle=run,
+                        on_progress=_update_job,
+                        paused=None if trigger == "manual" else _paused,
+                    )
                 finally:
                     unregister_manual_run(_BACKFILL_TASK, run)
                 shutdown_stopped = _shutdown_requested() or task_manager.is_shutting_down()
@@ -579,6 +585,8 @@ def run_backfill_task(
                     stats, user_cancelled, shutdown_stopped, paused_stopped=paused_stopped
                 )
                 run.cancelled = job.cancelled = interrupted
+                if not interrupted:
+                    db.set_kv(BACKFILL_MARKER_KEY, str(ART_PIPELINE_VERSION))
         finally:
             with _event_lock:
                 _backfill_running = False
@@ -613,7 +621,11 @@ def request_backfill_after_event(db: Database, source: str) -> Optional[threadin
     is already running the request is folded into one extra pass after it. Returns the thread, or None when nothing
     was started.
     """
+    from trackseerr import task_manager
+
     global _event_last_started, _event_rerun
+    if task_manager.is_paused(db, _BACKFILL_TASK):
+        return None
     with _event_lock:
         if _backfill_running:
             _event_rerun = True
@@ -633,8 +645,13 @@ def request_backfill_after_event(db: Database, source: str) -> Optional[threadin
 
 def drain_event_rerun(db: Database) -> Optional[threading.Thread]:
     """Starts a queued event-triggered backfill if one arrived while another maintenance pass held the lock."""
+    from trackseerr import task_manager
+
     global _event_last_started, _event_rerun
     with _event_lock:
+        if task_manager.is_paused(db, _BACKFILL_TASK):
+            _event_rerun = False
+            return None
         if not _event_rerun or ART_MAINTENANCE_LOCK.locked():
             return None
         _event_rerun = False
@@ -652,6 +669,8 @@ def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
     from trackseerr import task_manager
 
     global _startup_thread
+    if library_manager.get_library_mode(db) == library_manager.MODE_LIDARR:
+        return None
     if not backfill_needed(db):
         return None
     if task_manager.is_paused(db, _BACKFILL_TASK):
