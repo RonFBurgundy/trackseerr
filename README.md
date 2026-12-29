@@ -103,7 +103,7 @@ Run `docker compose up -d` and open `http://<server-ip>:5250`. Media servers (se
 
 ## Status
 
-1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, the last thing 1.0.0 was waiting on. The newest tagged release is 0.12.0, and the `:dev` image has what is coming next.
+1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, the last thing 1.0.0 was waiting on. The newest tagged release is 0.13.7 ("Discovery"), and the `:dev` image has what is coming next.
 
 Settings and the API have held steady since 0.7.7, but until 1.0.0 that is not a promise. Updates only play forward: you can't roll back to an older version, so take a backup before you update.
 

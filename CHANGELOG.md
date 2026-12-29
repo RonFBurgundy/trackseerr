@@ -11,6 +11,8 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.13.7] - 2026-12-29 "Discovery"
+
 ### Added
 - **Discover, rebuilt around your taste.** New rows built from your genres ("Because you listen to post-punk"), a Further out row, What's hot and Hot songs from Apple Music's charts (for the country of your concert city), and a reason on every card ("Like Radiohead", "Member of Radiohead"). Rows start close to your taste and explore further as you scroll; artists you keep scrolling past rest for two weeks.
 - **Hidden gems**: lesser-known artists with a small ListenBrainz audience that fit your genres. It starts from your least-known favourites, follows what small audiences share, keeps a few slots for new artists and one wildcard from a neighbouring genre, and learns from the gems you open, request or hide. Only real artists you have never heard.
