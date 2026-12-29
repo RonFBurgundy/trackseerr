@@ -392,6 +392,33 @@ class LibraryArtistStoreMixin:
             row = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()
             return int(row[0]) if row else 0
 
+    def list_precache_album_covers(self, artist_id: str, limit: int = 1000) -> list[dict[str, Any]]:
+        """Return id and cover_url for an artist's monitored or owned albums, ordered by id."""
+        with self.reader() as conn:
+            cur = conn.execute(
+                "SELECT a.id, a.cover_url FROM library_albums a "
+                "WHERE a.artist_id = ? "
+                "AND (a.monitored = 1 OR EXISTS ("
+                "SELECT 1 FROM library_tracks t WHERE t.album_id = a.id AND t.has_file = 1)) "
+                "ORDER BY a.id LIMIT ?",
+                (str(artist_id), int(limit)),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def stamp_art_served_if_null(self, kind: str, item_ids: list[str], stamp_iso: str) -> int:
+        """Stamp art_last_served_at for items that have never been stamped, in one transaction."""
+        table = self._ART_TABLES[kind]
+        if not item_ids:
+            return 0
+        params = [(stamp_iso, str(item_id)) for item_id in item_ids]
+        with self._lock:
+            cur = self.conn.executemany(
+                f"UPDATE {table} SET art_last_served_at = ? WHERE id = ? AND art_last_served_at IS NULL",
+                params,
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
+
     _artist_key_cache: dict[str, str] | None = None
 
     def _clear_artist_key_cache(self) -> None:

@@ -358,7 +358,7 @@ def ingest_artist_native(
         # artist, but a re-added folder may already own some).
         db.bulk_edit_library_artists([artist_id], apply_monitor_to_albums=True)
 
-    # Pre-cache the artist image and every album cover (throttled, background) so the first view is local.
+    # Pre-cache the artist image and the covers of owned/monitored albums.
     art_pipeline.schedule_precache(db, artist_id)
 
     result = db.get_library_artist(artist_id) or artist_dict

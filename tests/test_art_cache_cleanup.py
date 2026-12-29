@@ -146,7 +146,75 @@ def test_null_last_served_is_stamped_not_deleted(test_db):
     assert stats["removed"] == 0
     assert stats["stamped"] == 1
     assert cover.exists()
-    assert test_db.get_library_album("alb-null")["art_last_served_at"] == NOW.isoformat()
+    stamped_raw = test_db.get_library_album("alb-null")["art_last_served_at"]
+    assert stamped_raw is not None
+    expected = NOW - timedelta(days=76)
+    assert abs((datetime.fromisoformat(stamped_raw) - expected).total_seconds()) <= 60
+
+
+def test_never_viewed_cover_removed_after_grace(test_db):
+    cover = _seed_album(test_db, "alb-grace", monitored=0, last_served_at=None)
+
+    first = art_cache_cleanup.cleanup(test_db, now=NOW)
+    assert first["stamped"] == 1
+    assert cover.exists()
+
+    early = art_cache_cleanup.cleanup(test_db, now=NOW + timedelta(days=13))
+    assert early["removed"] == 0
+    assert cover.exists()
+
+    expired = art_cache_cleanup.cleanup(test_db, now=NOW + timedelta(days=15))
+    assert expired["removed"] == 1
+    assert not cover.exists()
+
+
+def test_viewed_after_stamp_is_kept(test_db):
+    cover = _seed_album(test_db, "alb-viewed", monitored=0, last_served_at=None)
+
+    art_cache_cleanup.cleanup(test_db, now=NOW)
+    assert test_db.mark_library_art_served("album", "alb-viewed", (NOW + timedelta(days=10)).isoformat())
+
+    stats = art_cache_cleanup.cleanup(test_db, now=NOW + timedelta(days=15))
+    assert stats["removed"] == 0
+    assert cover.exists()
+
+
+def test_stamps_are_batched_per_page(test_db):
+    for i in range(3):
+        _seed_album(test_db, f"alb-batch-{i}", monitored=0, last_served_at=None)
+
+    seen_batches: list[int] = []
+    orig_stamp = test_db.stamp_art_served_if_null
+
+    def spy_stamp(kind: str, item_ids: list[str], stamp_iso: str) -> int:
+        seen_batches.append(len(item_ids))
+        return orig_stamp(kind, item_ids, stamp_iso)
+
+    with (
+        patch.object(test_db, "stamp_art_served_if_null", side_effect=spy_stamp),
+        patch.object(test_db, "mark_library_art_served", wraps=test_db.mark_library_art_served) as mark_spy,
+    ):
+        stats = art_cache_cleanup.cleanup(test_db, now=NOW, batch=2)
+
+    assert stats["stamped"] == 3
+    assert seen_batches == [2, 1]
+    assert mark_spy.call_count == 0
+
+
+def test_stamp_art_served_if_null_skips_set_rows(test_db):
+    _seed_album(test_db, "alb-set", monitored=0, last_served_at=RECENT_ISO)
+    _seed_album(test_db, "alb-unset-1", monitored=0, last_served_at=None)
+    _seed_album(test_db, "alb-unset-2", monitored=0, last_served_at=None)
+
+    stamp_iso = NOW.isoformat()
+    assert test_db.stamp_art_served_if_null("album", [], stamp_iso) == 0
+    changed = test_db.stamp_art_served_if_null(
+        "album", ["alb-set", "alb-unset-1", "alb-unset-2"], stamp_iso
+    )
+    assert changed == 2
+    assert test_db.get_library_album("alb-set")["art_last_served_at"] == RECENT_ISO
+    assert test_db.get_library_album("alb-unset-1")["art_last_served_at"] == stamp_iso
+    assert test_db.get_library_album("alb-unset-2")["art_last_served_at"] == stamp_iso
 
 
 def test_artist_with_owned_album_kept(test_db):
