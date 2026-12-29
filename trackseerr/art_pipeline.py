@@ -319,6 +319,7 @@ def _backfill_row(
     db: Database,
     stats: dict[str, int],
     delay: float,
+    keep: Optional[set[str]] = None,
 ) -> None:
     src = resolve_served_art(kind, row, settings, db)
     if src is None:
@@ -328,6 +329,10 @@ def _backfill_row(
         art_thumbs.pregenerate(src, thumb_dir())
         stats["generated"] += 1
         did_work = True
+    if keep is not None:
+        source_key = art_thumbs.thumb_source_key(src)
+        if source_key is not None:
+            keep.add(source_key)
     version = art_thumbs.art_version(src)
     if version and version != (row.get("art_version") or None):
         db.set_library_art_version(kind, str(row["id"]), version)
@@ -337,6 +342,20 @@ def _backfill_row(
         time.sleep(delay)
 
 
+def _prune_after_pass(
+    handle: Optional[RunHandle],
+    keep: set[str],
+    stats: dict[str, int],
+) -> None:
+    if handle is not None:
+        handle.stage = "Removing unused thumbnails"
+    pruned, pruned_bytes = art_thumbs.prune_orphans(thumb_dir(), keep, ORPHAN_THUMB_MIN_AGE_SECONDS)
+    stats["pruned"] = pruned
+    stats["pruned_bytes"] = pruned_bytes
+    if pruned > 0:
+        logger.info("Art backfill removed %d unused thumbnails (%.1f MB)", pruned, pruned_bytes / (1024 * 1024))
+
+
 def backfill(
     db: Database,
     delay: float = 0.02,
@@ -344,6 +363,7 @@ def backfill(
     should_stop: Optional[Callable[[], bool]] = None,
     handle: Optional[RunHandle] = None,
     on_progress: Optional[Callable[[dict[str, int], int, str], None]] = None,
+    prune_orphans: bool = True,
 ) -> dict[str, int]:
     """One-off pass over art that already exists locally (folder art and the mediacover cache): generates missing
     derivatives and records missing/changed version tokens.
@@ -352,7 +372,8 @@ def backfill(
     an interruption) just skips ahead. Rows are walked by id keyset, so memory stays flat on huge libraries. ``delay``
     throttles only items that needed work.
     """
-    stats = {"scanned": 0, "generated": 0, "versioned": 0}
+    stats = {"scanned": 0, "generated": 0, "versioned": 0, "pruned": 0, "pruned_bytes": 0}
+    keep: set[str] = set()
     settings = db.get_media_management_settings()
     total = 0
     if handle is not None or on_progress is not None:
@@ -373,13 +394,15 @@ def backfill(
                     return stats
                 after = str(row["id"])
                 stats["scanned"] += 1
-                _backfill_row(kind, row, settings, db, stats, delay)
+                _backfill_row(kind, row, settings, db, stats, delay, keep=keep)
                 if handle is not None:
                     handle.set_progress(stats["scanned"], total)
                 if on_progress is not None and stats["scanned"] % 500 == 0:
                     on_progress(stats, total, stage)
         if on_progress is not None:
             on_progress(stats, total, stage)
+    if prune_orphans:
+        _prune_after_pass(handle, keep, stats)
     return stats
 
 
@@ -396,6 +419,7 @@ def backfill_needed(db: Database) -> bool:
 
 _BACKFILL_TASK = "art_thumbnail_backfill"
 EVENT_DEBOUNCE_SECONDS = 300.0
+ORPHAN_THUMB_MIN_AGE_SECONDS = 7 * 24 * 3600
 _backfill_lock = threading.Lock()  # held for the duration of a backfill: never two at once, whatever started them
 _event_lock = threading.Lock()
 _event_last_started: Optional[float] = None
@@ -443,7 +467,10 @@ def run_backfill_task(
                 message = (
                     "interrupted; will resume"
                     if interrupted
-                    else f"scanned {stats['scanned']}, generated {stats['generated']}, versioned {stats['versioned']}"
+                    else (
+                        f"scanned {stats['scanned']}, generated {stats['generated']}, "
+                        f"versioned {stats['versioned']}, removed {stats.get('pruned', 0)} unused thumbnails"
+                    )
                 )
                 run.message = job.message = message
                 run.cancelled = job.cancelled = interrupted

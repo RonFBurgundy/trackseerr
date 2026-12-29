@@ -137,6 +137,60 @@ def test_backfill_is_idempotent_and_resumable(test_db, album, tmp_path):
     assert len(_thumb_files(tmp_path)) == 2 * len(art_thumbs.THUMB_SIZES)
 
 
+def test_backfill_prunes_thumbs_of_moved_art(test_db, album, tmp_path):
+    _jpeg(mediacover_service.get_artist_poster_path("art-p"))
+    art_pipeline.backfill(test_db, delay=0)
+    expected_thumbs = set(_thumb_files(tmp_path))
+    assert len(expected_thumbs) == 2 * len(art_thumbs.THUMB_SIZES)
+
+    orphan = art_pipeline.thumb_dir() / ("a" * 20 + "-1-2-250.jpg")
+    orphan.write_bytes(b"orphan-bytes")
+    old = time.time() - 8 * 24 * 3600
+    os.utime(orphan, (old, old))
+
+    stats = art_pipeline.backfill(test_db, delay=0)
+    assert stats["pruned"] == 1
+    assert stats["pruned_bytes"] == len(b"orphan-bytes")
+    assert not orphan.exists()
+    assert set(_thumb_files(tmp_path)) == expected_thumbs
+
+
+def test_backfill_keeps_current_thumbs_even_if_old(test_db, album, tmp_path):
+    art_pipeline.backfill(test_db, delay=0)
+    thumbs = _thumb_files(tmp_path)
+    assert thumbs
+    old = time.time() - 30 * 24 * 3600
+    for thumb in thumbs:
+        os.utime(thumb, (old, old))
+
+    stats = art_pipeline.backfill(test_db, delay=0)
+    assert stats["pruned"] == 0
+    assert _thumb_files(tmp_path) == thumbs
+
+
+def test_interrupted_backfill_does_not_prune(test_db, album, tmp_path):
+    orphan = art_pipeline.thumb_dir() / ("b" * 20 + "-1-2-250.jpg")
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_bytes(b"orphan-bytes")
+    old = time.time() - 8 * 24 * 3600
+    os.utime(orphan, (old, old))
+
+    art_pipeline.backfill(test_db, delay=0, should_stop=lambda: True)
+    assert orphan.exists()
+
+
+def test_backfill_prune_disabled(test_db, album, tmp_path):
+    orphan = art_pipeline.thumb_dir() / ("c" * 20 + "-1-2-250.jpg")
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_bytes(b"orphan-bytes")
+    old = time.time() - 8 * 24 * 3600
+    os.utime(orphan, (old, old))
+
+    stats = art_pipeline.backfill(test_db, delay=0, prune_orphans=False)
+    assert stats["pruned"] == 0
+    assert orphan.exists()
+
+
 def test_backfill_stops_when_asked(test_db, album):
     assert art_pipeline.backfill(test_db, delay=0, should_stop=lambda: True)["scanned"] == 0
 
@@ -155,7 +209,7 @@ def test_backfill_reports_progress_on_handle(test_db, album):
     expected_total = test_db.count_library_art_rows("artist") + test_db.count_library_art_rows("album")
     assert handle.progress_total == expected_total
     assert handle.progress_current == expected_total
-    assert handle.stage == "Albums"
+    assert handle.stage == "Removing unused thumbnails"
 
 
 def test_backfill_progress_visible_in_tasks_api_while_running(test_db):
