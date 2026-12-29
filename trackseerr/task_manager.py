@@ -214,7 +214,7 @@ TASKS: dict[str, TaskSpec] = {
         TaskSpec(
             "art_thumbnail_backfill",
             "Artwork Thumbnail Backfill",
-            "Generates missing 250/500px thumbnails and version tokens for artwork already on disk. Skips finished items, so it is safe to re-run.",
+            "Makes missing thumbnails for the artwork of artists and of albums you own or monitor (other albums get theirs when opened) and removes thumbnails nothing uses. Skips finished items, so it is safe to re-run.",
             KIND_INTERVAL,
             _DAY,
             _presets(_HOUR),
