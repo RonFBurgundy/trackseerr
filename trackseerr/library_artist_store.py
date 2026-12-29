@@ -9,7 +9,7 @@ import json
 import logging
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Union
 
 from trackseerr.exclusions import find_exclusion
@@ -321,14 +321,28 @@ class LibraryArtistStoreMixin:
             self.conn.commit()
             return cur.rowcount > 0
 
+    def mark_library_art_served(self, kind: str, item_id: str, now_iso: str) -> bool:
+        """Record when an artist or album's art was last served, at most once per day. True if a row changed."""
+        table = self._ART_TABLES[kind]
+        cutoff_iso = (datetime.fromisoformat(now_iso) - timedelta(days=1)).isoformat()
+        with self._lock:
+            cur = self.conn.execute(
+                f"UPDATE {table} SET art_last_served_at = ? "
+                "WHERE id = ? AND (art_last_served_at IS NULL OR art_last_served_at < ?)",
+                (now_iso, str(item_id), cutoff_iso),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
     def list_library_art_rows(self, kind: str, after_id: str = "", limit: int = 200) -> list[dict[str, Any]]:
-        """Keyset page (by id) of ``id``, ``path``, ``art_version`` and ``url`` (the row's ``image_url`` for artists,
-        ``cover_url`` for albums, aliased to ``url``) for the art backfill and art resolver."""
+        """Keyset page (by id) of ``id``, ``path``, ``art_version``, ``art_last_served_at`` and ``url`` (the row's
+        ``image_url`` for artists, ``cover_url`` for albums, aliased to ``url``) for the art backfill and art resolver."""
         table = self._ART_TABLES[kind]
         url_col = "image_url" if kind == "artist" else "cover_url"
         with self.reader() as conn:
             cur = conn.execute(
-                f"SELECT id, path, {url_col} AS url, art_version FROM {table} WHERE id > ? ORDER BY id LIMIT ?",
+                f"SELECT id, path, {url_col} AS url, art_version, art_last_served_at "
+                f"FROM {table} WHERE id > ? ORDER BY id LIMIT ?",
                 (str(after_id), int(limit)),
             )
             return [dict(r) for r in cur.fetchall()]

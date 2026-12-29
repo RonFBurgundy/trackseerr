@@ -437,7 +437,7 @@ CREATE TABLE library_artists (
                 metadata_json TEXT,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            , mbid TEXT, image_url TEXT, banner_url TEXT, bio TEXT, genres TEXT, country TEXT, monitor_option TEXT NOT NULL DEFAULT 'all', sort_name TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', metadata_profile_id INTEGER REFERENCES "native_metadata_profiles"(id) ON DELETE SET NULL, pending_profile_recompute INTEGER NOT NULL DEFAULT 0, art_version TEXT, artist_type TEXT, member_count INTEGER, begin_year INTEGER, end_year INTEGER, popularity INTEGER, fame INTEGER);
+            , mbid TEXT, image_url TEXT, banner_url TEXT, bio TEXT, genres TEXT, country TEXT, monitor_option TEXT NOT NULL DEFAULT 'all', sort_name TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', metadata_profile_id INTEGER REFERENCES "native_metadata_profiles"(id) ON DELETE SET NULL, pending_profile_recompute INTEGER NOT NULL DEFAULT 0, art_version TEXT, artist_type TEXT, member_count INTEGER, begin_year INTEGER, end_year INTEGER, popularity INTEGER, fame INTEGER, art_last_served_at TEXT);
 CREATE TABLE lastfm_auth_states (
                 state TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -621,7 +621,7 @@ CREATE TABLE library_albums (
                 total_tracks INTEGER,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            , mb_release_group_id TEXT, mb_release_id TEXT, genres TEXT, sort_title TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', secondary_types TEXT, art_version TEXT, monitored_by_hand INTEGER NOT NULL DEFAULT 0, compilation_artist TEXT, collecting_since TEXT, physical_plan TEXT, edition_pinned INTEGER NOT NULL DEFAULT 0);
+            , mb_release_group_id TEXT, mb_release_id TEXT, genres TEXT, sort_title TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', secondary_types TEXT, art_version TEXT, monitored_by_hand INTEGER NOT NULL DEFAULT 0, compilation_artist TEXT, collecting_since TEXT, physical_plan TEXT, edition_pinned INTEGER NOT NULL DEFAULT 0, art_last_served_at TEXT);
 CREATE TABLE media_issues (
                 id TEXT PRIMARY KEY,
                 request_id TEXT REFERENCES music_requests(id) ON DELETE SET NULL,

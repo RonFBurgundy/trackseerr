@@ -257,6 +257,7 @@ class LibraryAlbumRecord(ApiModel):
     sort_title: Optional[str] = None
     secondary_types: Optional[list[str]] = None
     art_version: Optional[str] = None
+    art_last_served_at: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     artist_name: Optional[str] = None
@@ -310,6 +311,7 @@ class LibraryArtistFields(ApiModel):
     sort_name: Optional[str] = None
     pending_profile_recompute: Optional[int] = None
     art_version: Optional[str] = None
+    art_last_served_at: Optional[str] = None
     tags: Optional[list[int]] = None
     album_count: Optional[int] = None
     owned_album_count: Optional[int] = None
