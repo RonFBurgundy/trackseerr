@@ -4,23 +4,29 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import logging
+import os
 from pathlib import Path
+import re
 import threading
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 if TYPE_CHECKING:
     from trackseerr.task_manager import RunHandle
 
-from trackseerr import art_pipeline, art_thumbs
+from trackseerr import art_pipeline, art_thumbs, library_manager, read_only, settings_store
+from trackseerr.mediacover import mediacover_service
 from trackseerr.storage import Database
 
 logger = logging.getLogger(__name__)
 
 UNOWNED_ART_MAX_AGE_DAYS = 90
 NEVER_VIEWED_GRACE_DAYS = 14
+ORPHAN_COVER_MIN_AGE_DAYS = 7
 TASK_ID = "unowned_art_cleanup"
 
-_cleanup_lock = threading.Lock()
+# Derived from MediaCoverService.get_album_cover_path / get_artist_poster_path / get_artist_banner_path.
+_ALBUM_COVER_NAME = re.compile(r"^(.+)_cover\.jpg$")
+_ARTIST_ART_NAME = re.compile(r"^(.+)_(?:poster|banner)\.jpg$")
 
 
 def _parse_served_at(raw: str) -> Optional[datetime]:
@@ -64,6 +70,7 @@ def _clean_row(
     settings: Optional[dict[str, Any]],
     cutoff: datetime,
     pending_stamps: list[tuple[str, Optional[str]]],
+    pending_versions: list[tuple[str, Optional[str]]],
     stats: dict[str, int],
 ) -> None:
     item_id = str(row["id"])
@@ -88,29 +95,99 @@ def _clean_row(
         return
 
     # Compute thumbnail keys before unlinking src because thumb_key depends on src.stat().
-    thumb_paths = _collect_thumb_paths(src, art_pipeline.thumb_dir())
-    freed = 0
+    thumb_dir = art_pipeline.thumb_dir()
+    thumb_paths = _collect_thumb_paths(src, thumb_dir)
+    cover_removed, cover_bytes = _unlink_file(src)
+    if not cover_removed:
+        return
+
+    freed = cover_bytes
     for thumb_path in thumb_paths:
         _, thumb_bytes = _unlink_file(thumb_path)
         freed += thumb_bytes
 
-    cover_removed, cover_bytes = _unlink_file(src)
-    freed += cover_bytes
-    if not cover_removed:
-        return
-
     stats["removed"] += 1
     stats["bytes_freed"] += freed
     new_src = art_pipeline.resolve_served_art(kind, row, settings, db)
-    db.set_library_art_version(kind, item_id, art_thumbs.art_version(new_src) if new_src else None)
+    new_version = (
+        art_thumbs.art_version(new_src)
+        if new_src is not None and art_thumbs.has_all_thumbs(new_src, thumb_dir)
+        else None
+    )
+    pending_versions.append((item_id, new_version))
 
 
-def _flush_stamps(
-    db: Database, kind: str, pending_stamps: list[tuple[str, Optional[str]]], stamp_iso: str
+def _flush_page(
+    db: Database,
+    kind: str,
+    pending_stamps: list[tuple[str, Optional[str]]],
+    pending_versions: list[tuple[str, Optional[str]]],
+    stamp_iso: str,
 ) -> None:
     if pending_stamps:
         db.stamp_art_served_if_null(kind, pending_stamps, stamp_iso)
         pending_stamps.clear()
+    if pending_versions:
+        db.set_library_art_versions(kind, pending_versions)
+        pending_versions.clear()
+
+
+def _prune_orphan_dir(
+    directory: Path,
+    pattern: re.Pattern[str],
+    live_ids: set[str],
+    cutoff_ts: float,
+    should_stop: Optional[Callable[[], bool]],
+    stats: dict[str, int],
+) -> None:
+    if not directory.is_dir():
+        return
+    thumb_dir = art_pipeline.thumb_dir()
+    try:
+        with os.scandir(directory) as entries:
+            for idx, entry in enumerate(entries):
+                if should_stop is not None and idx % 256 == 0 and should_stop():
+                    return
+                match = pattern.match(entry.name)
+                if match is None or match.group(1) in live_ids:
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                    if st.st_mtime >= cutoff_ts:
+                        continue
+                    path = Path(entry.path)
+                    thumb_paths = _collect_thumb_paths(path, thumb_dir)
+                    path.unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.warning("Failed to remove orphan cover %s: %s", entry.path, exc)
+                    continue
+                freed = st.st_size
+                for thumb_path in thumb_paths:
+                    _, thumb_bytes = _unlink_file(thumb_path)
+                    freed += thumb_bytes
+                stats["orphans_removed"] += 1
+                stats["bytes_freed"] += freed
+    except OSError as exc:
+        logger.warning("Failed to scan %s for orphan covers: %s", directory, exc)
+
+
+def _prune_orphan_covers(
+    db: Database,
+    ref_now: datetime,
+    should_stop: Optional[Callable[[], bool]],
+    stats: dict[str, int],
+) -> None:
+    cutoff_ts = (ref_now - timedelta(days=ORPHAN_COVER_MIN_AGE_DAYS)).timestamp()
+    for kind, directory, pattern in (
+        ("album", mediacover_service.albums_dir, _ALBUM_COVER_NAME),
+        ("artist", mediacover_service.artists_dir, _ARTIST_ART_NAME),
+    ):
+        if should_stop is not None and should_stop():
+            return
+        ids = db.list_library_art_ids(kind)
+        _prune_orphan_dir(directory, pattern, ids, cutoff_ts, should_stop, stats)
 
 
 def cleanup(
@@ -127,7 +204,7 @@ def cleanup(
     cutoff = ref_now - timedelta(days=UNOWNED_ART_MAX_AGE_DAYS)
     stamp_iso = (ref_now - timedelta(days=UNOWNED_ART_MAX_AGE_DAYS - NEVER_VIEWED_GRACE_DAYS)).isoformat()
 
-    stats = {"checked": 0, "removed": 0, "stamped": 0, "bytes_freed": 0}
+    stats = {"checked": 0, "removed": 0, "stamped": 0, "bytes_freed": 0, "orphans_removed": 0}
     settings = db.get_media_management_settings()
     total = 0
     if handle is not None:
@@ -143,49 +220,74 @@ def cleanup(
             if not rows:
                 break
             pending_stamps: list[tuple[str, Optional[str]]] = []
+            pending_versions: list[tuple[str, Optional[str]]] = []
             for row in rows:
                 if should_stop is not None and should_stop():
-                    _flush_stamps(db, kind, pending_stamps, stamp_iso)
+                    _flush_page(db, kind, pending_stamps, pending_versions, stamp_iso)
                     return stats
                 after = str(row["id"])
                 stats["checked"] += 1
-                _clean_row(db, kind, row, settings, cutoff, pending_stamps, stats)
+                _clean_row(db, kind, row, settings, cutoff, pending_stamps, pending_versions, stats)
                 if handle is not None:
                     handle.set_progress(stats["checked"], total)
-            _flush_stamps(db, kind, pending_stamps, stamp_iso)
+            _flush_page(db, kind, pending_stamps, pending_versions, stamp_iso)
+
+    if should_stop is None or not should_stop():
+        if handle is not None:
+            handle.stage = "Removing orphan covers"
+        _prune_orphan_covers(db, ref_now, should_stop, stats)
     return stats
+
+
+def _format_cleanup_message(stats: dict[str, int], user_cancelled: bool, shutdown_stopped: bool) -> str:
+    if shutdown_stopped and not user_cancelled:
+        return settings_store.INTERRUPTED_RUN_MESSAGE
+    removed = stats["removed"]
+    orphans = stats.get("orphans_removed", 0)
+    bytes_freed = stats["bytes_freed"]
+    checked = stats["checked"]
+    summary = f"removed {removed:,} covers, {orphans:,} orphans ({bytes_freed / 1e6:.1f} MB), checked {checked:,}"
+    if user_cancelled:
+        return f"interrupted; {summary}"
+    return summary
 
 
 def run_cleanup_task(
     db: Database, trigger: str, should_stop: Optional[Callable[[], bool]] = None
-) -> dict[str, int]:
+) -> Optional[dict[str, int]]:
     """Runs one recorded unowned artwork cleanup pass (task history + job queue)."""
     from trackseerr.job_tracker import track_job
     from trackseerr.task_manager import record_task_run, register_manual_run, unregister_manual_run
 
-    with _cleanup_lock:
+    if read_only.is_read_only() or library_manager.get_library_mode(db) == library_manager.MODE_LIDARR:
+        return None
+    if not art_pipeline.ART_MAINTENANCE_LOCK.acquire(blocking=False):
+        return None
+    try:
         with record_task_run(db, TASK_ID, trigger) as run, track_job(
             TASK_ID, "Unowned Artwork Cleanup"
         ) as job:
             register_manual_run(TASK_ID, run)
 
+            def _shutdown_requested() -> bool:
+                return bool(should_stop is not None and should_stop())
+
             def _stop() -> bool:
-                return run.stop_event.is_set() or bool(should_stop is not None and should_stop())
+                return run.stop_event.is_set() or _shutdown_requested()
 
             try:
                 stats = cleanup(db, should_stop=_stop, handle=run)
             finally:
                 unregister_manual_run(TASK_ID, run)
 
-            interrupted = _stop()
-            removed = stats["removed"]
-            bytes_freed = stats["bytes_freed"]
-            checked = stats["checked"]
-            run.message = job.message = (
-                f"removed {removed:,} covers ({bytes_freed / 1e6:.1f} MB), checked {checked:,}"
-            )
+            user_cancelled = run.stop_event.is_set()
+            shutdown_stopped = _shutdown_requested()
+            interrupted = user_cancelled or shutdown_stopped
+            run.message = job.message = _format_cleanup_message(stats, user_cancelled, shutdown_stopped)
             run.cancelled = job.cancelled = interrupted
             return stats
+    finally:
+        art_pipeline.ART_MAINTENANCE_LOCK.release()
 
 
 class ArtCacheCleanupScheduler:

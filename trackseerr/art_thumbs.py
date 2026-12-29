@@ -167,6 +167,9 @@ def pregenerate(src: Path, cache_dir: Path, stop: Optional[threading.Event] = No
         if stop is not None and stop.is_set():
             break
         result = ensure_thumb(src, size, cache_dir, from_path=larger_path)
+        if result is None and larger_path is not None:
+            larger_path = None
+            result = ensure_thumb(src, size, cache_dir, from_path=None)
         if result is not None:
             done += 1
             if larger_path is None:
@@ -184,6 +187,7 @@ def prune_orphans(
     keep: set[str],
     min_age_seconds: float,
     now: Optional[float] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> tuple[int, int]:
     """Removes thumbnail files in ``cache_dir`` whose source key is not in ``keep`` and whose mtime is older than
     ``min_age_seconds``. Returns ``(files_removed, bytes_freed)``.
@@ -195,7 +199,9 @@ def prune_orphans(
     bytes_freed = 0
     try:
         with os.scandir(cache_dir) as entries:
-            for entry in entries:
+            for idx, entry in enumerate(entries):
+                if should_stop is not None and idx % 256 == 0 and should_stop():
+                    return files_removed, bytes_freed
                 match = _THUMB_NAME.match(entry.name)
                 if match is None or match.group(1) in keep:
                     continue

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 if TYPE_CHECKING:
     from trackseerr.task_manager import RunHandle
 
-from trackseerr import art_thumbs
+from trackseerr import art_thumbs, read_only, settings_store
 from trackseerr.library import find_folder_art
 from trackseerr.mediacover import mediacover_service
 from trackseerr.storage import Database
@@ -195,6 +195,8 @@ def _is_serve_stale(last_served: Any, now: datetime) -> bool:
 
 def _note_served(db: Database, kind: str, row: dict[str, Any]) -> None:
     """Record art_last_served_at at most once per day; never let bookkeeping errors break serving."""
+    if read_only.is_read_only():
+        return
     now = datetime.now(timezone.utc)
     if not _is_serve_stale(row.get("art_last_served_at"), now):
         return
@@ -211,18 +213,23 @@ def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[d
     served = resolve_served_art(kind, row, settings, db)
     cache_missing = art_thumbs.art_version(cached_art_path(kind, str(row["id"]))) is None
     prefers_cache = kind == "album" and not bool(settings.get("prefer_local_artwork", True))
+    triggered_cache = False
     if cache_missing and _is_remote(_row_url(kind, row)) and (served is None or prefers_cache):
         cache_remote_art(db, kind, row, settings)
+        triggered_cache = True
         served = resolve_served_art(kind, row, settings, db)
     if served is not None:
         register_served_art(db, kind, row, settings)
         _note_served(db, kind, row)
-    elif kind in ("album", "artist"):
-        url = _row_url(kind, row)
-        if not _is_remote(url) or mediacover_service.is_known_bad(url):
-            from trackseerr.art_fallback import request_album_cover_fallback, request_artist_image_fallback
+    else:
+        if triggered_cache:
+            _note_served(db, kind, row)
+        if kind in ("album", "artist"):
+            url = _row_url(kind, row)
+            if not _is_remote(url) or mediacover_service.is_known_bad(url):
+                from trackseerr.art_fallback import request_album_cover_fallback, request_artist_image_fallback
 
-            (request_album_cover_fallback if kind == "album" else request_artist_image_fallback)(db, row)
+                (request_album_cover_fallback if kind == "album" else request_artist_image_fallback)(db, row)
     return served
 
 
@@ -348,10 +355,13 @@ def _prune_after_pass(
     handle: Optional[RunHandle],
     keep: set[str],
     stats: dict[str, int],
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> None:
     if handle is not None:
         handle.stage = "Removing unused thumbnails"
-    pruned, pruned_bytes = art_thumbs.prune_orphans(thumb_dir(), keep, ORPHAN_THUMB_MIN_AGE_SECONDS)
+    pruned, pruned_bytes = art_thumbs.prune_orphans(
+        thumb_dir(), keep, ORPHAN_THUMB_MIN_AGE_SECONDS, should_stop=should_stop
+    )
     stats["pruned"] = pruned
     stats["pruned_bytes"] = pruned_bytes
     if pruned > 0:
@@ -404,7 +414,7 @@ def backfill(
         if on_progress is not None:
             on_progress(stats, total, stage)
     if prune_orphans:
-        _prune_after_pass(handle, keep, stats)
+        _prune_after_pass(handle, keep, stats, should_stop=should_stop)
     return stats
 
 
@@ -422,10 +432,25 @@ def backfill_needed(db: Database) -> bool:
 _BACKFILL_TASK = "art_thumbnail_backfill"
 EVENT_DEBOUNCE_SECONDS = 300.0
 ORPHAN_THUMB_MIN_AGE_SECONDS = 7 * 24 * 3600
-_backfill_lock = threading.Lock()  # held for the duration of a backfill: never two at once, whatever started them
+ART_MAINTENANCE_LOCK = threading.Lock()  # shared by art backfill and cleanup: never two maintenance passes at once
 _event_lock = threading.Lock()
 _event_last_started: Optional[float] = None
 _event_rerun = False  # an event arrived while a backfill was running: go once more afterwards (new art may exist)
+
+
+def _format_backfill_message(stats: dict[str, int], user_cancelled: bool, shutdown_stopped: bool) -> str:
+    if shutdown_stopped and not user_cancelled:
+        return settings_store.INTERRUPTED_RUN_MESSAGE
+    if user_cancelled:
+        return "interrupted; will resume"
+    message = (
+        f"scanned {stats['scanned']}, generated {stats['generated']}, "
+        f"versioned {stats['versioned']}, removed {stats.get('pruned', 0)} unused thumbnails"
+    )
+    if stats["generated"] > 0 and stats.get("generate_ms"):
+        avg = stats["generate_ms"] // max(stats["generated"], 1)
+        message += f", {avg} ms per generated item"
+    return message
 
 
 def run_backfill_task(
@@ -433,17 +458,19 @@ def run_backfill_task(
 ) -> Optional[dict[str, int]]:
     """Runs one recorded backfill pass (task history + job queue). Missing-only: finished items cost two stats.
 
-    Returns the stats, or None when another backfill is already running (the caller is not counted as a run). A
-    request that arrived through ``request_backfill_after_event`` while this one ran triggers one more pass.
+    Returns the stats, or None when read-only or another maintenance pass is already running (not counted as a run).
+    A request that arrived through ``request_backfill_after_event`` while this one ran triggers one more pass.
     Exceptions propagate after being recorded as a failed run.
     """
     from trackseerr.job_tracker import track_job
     from trackseerr.task_manager import record_task_run, register_manual_run, unregister_manual_run
 
     global _event_rerun
+    if read_only.is_read_only():
+        return None
     stats: Optional[dict[str, int]] = None
     while True:
-        if not _backfill_lock.acquire(blocking=False):
+        if not ART_MAINTENANCE_LOCK.acquire(blocking=False):
             return stats
         try:
             with record_task_run(db, _BACKFILL_TASK, trigger) as run, track_job(
@@ -455,32 +482,27 @@ def run_backfill_task(
 
                 register_manual_run(_BACKFILL_TASK, run)
 
+                def _shutdown_requested() -> bool:
+                    return bool(should_stop is not None and should_stop())
+
                 def _stop() -> bool:
-                    return run.stop_event.is_set() or bool(should_stop is not None and should_stop())
+                    return run.stop_event.is_set() or _shutdown_requested()
 
                 try:
                     stats = backfill(db, should_stop=_stop, handle=run, on_progress=_update_job)
                 finally:
                     unregister_manual_run(_BACKFILL_TASK, run)
-                interrupted = _stop()
+                user_cancelled = run.stop_event.is_set()
+                shutdown_stopped = _shutdown_requested()
+                interrupted = user_cancelled or shutdown_stopped
                 if interrupted:
                     stats["interrupted"] = 1
                 cancelled = interrupted
-                if interrupted:
-                    message = "interrupted; will resume"
-                else:
-                    message = (
-                        f"scanned {stats['scanned']}, generated {stats['generated']}, "
-                        f"versioned {stats['versioned']}, removed {stats.get('pruned', 0)} unused thumbnails"
-                    )
-                    if stats["generated"] > 0 and stats.get("generate_ms"):
-                        avg = stats["generate_ms"] // max(stats["generated"], 1)
-                        message += f", {avg} ms per generated item"
-                run.message = job.message = message
+                run.message = job.message = _format_backfill_message(stats, user_cancelled, shutdown_stopped)
                 run.cancelled = job.cancelled = interrupted
         finally:
             with _event_lock:
-                _backfill_lock.release()
+                ART_MAINTENANCE_LOCK.release()
                 again = _event_rerun
                 _event_rerun = False
         if not again or cancelled:
@@ -497,7 +519,7 @@ def request_backfill_after_event(db: Database, source: str) -> Optional[threadin
     """
     global _event_last_started, _event_rerun
     with _event_lock:
-        if _backfill_lock.locked():
+        if ART_MAINTENANCE_LOCK.locked():
             _event_rerun = True
             logger.debug("Art backfill already running; one more pass queued after %s", source)
             return None
@@ -555,6 +577,9 @@ def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
 
 def stop_startup_backfill() -> None:
     _startup_stop.set()
+    thread = _startup_thread
+    if thread is not None and thread is not threading.current_thread() and thread.is_alive():
+        thread.join(timeout=5.0)
 
 
 class ArtBackfillScheduler:
