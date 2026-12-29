@@ -1040,12 +1040,15 @@ CREATE INDEX idx_download_history_event_album ON download_history(event, album_i
 CREATE INDEX idx_active_downloads_created ON active_downloads(created_at);
 CREATE INDEX idx_blocklist_created ON download_blocklist(created_at);
 CREATE INDEX idx_lib_tracks_monitored ON library_tracks(monitored);
+CREATE INDEX idx_lib_tracks_owned_album ON library_tracks(album_id) WHERE has_file = 1;
 CREATE INDEX idx_lib_artists_sort_name ON library_artists(sort_name, id);
+CREATE INDEX idx_lib_artists_monitored_id ON library_artists(monitored, id);
 CREATE INDEX idx_lib_albums_sort_title ON library_albums(sort_title, id);
 CREATE INDEX idx_lib_tracks_sort_title ON library_tracks(sort_title, id);
 CREATE INDEX idx_lib_artists_created ON library_artists(created_at);
 CREATE INDEX idx_lib_albums_created ON library_albums(created_at);
 CREATE INDEX idx_lib_albums_monitored ON library_albums(monitored);
+CREATE INDEX idx_lib_albums_monitored_id ON library_albums(monitored, id);
 CREATE INDEX idx_lib_albums_date_key ON library_albums(NULLIF(COALESCE(NULLIF(release_date, ''), CAST(year AS TEXT)), ''));
 CREATE INDEX idx_lib_tracks_created ON library_tracks(created_at);
 CREATE INDEX idx_import_list_items_list_status ON import_list_items(list_id, status);
