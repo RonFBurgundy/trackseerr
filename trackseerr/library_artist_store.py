@@ -354,6 +354,44 @@ class LibraryArtistStoreMixin:
             row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
             return int(row[0]) if row else 0
 
+    @staticmethod
+    def _unowned_art_where(kind: str) -> str:
+        if kind == "artist":
+            return (
+                "monitored = 0 AND NOT EXISTS ("
+                "SELECT 1 FROM library_albums a "
+                "JOIN library_tracks t ON t.album_id = a.id "
+                "WHERE a.artist_id = library_artists.id AND t.has_file = 1)"
+            )
+        if kind == "album":
+            return (
+                "monitored = 0 AND NOT EXISTS ("
+                "SELECT 1 FROM library_tracks t "
+                "WHERE t.album_id = library_albums.id AND t.has_file = 1)"
+            )
+        raise KeyError(kind)
+
+    def list_unowned_art_rows(self, kind: str, after_id: str = "", limit: int = 500) -> list[dict[str, Any]]:
+        """Keyset page (by id) of unmonitored, fileless artist or album rows for cached art cleanup."""
+        table = self._ART_TABLES[kind]
+        url_col = "image_url" if kind == "artist" else "cover_url"
+        where = self._unowned_art_where(kind)
+        with self.reader() as conn:
+            cur = conn.execute(
+                f"SELECT id, path, {url_col} AS url, art_version, art_last_served_at "
+                f"FROM {table} WHERE {where} AND id > ? ORDER BY id LIMIT ?",
+                (str(after_id), int(limit)),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def count_unowned_art_rows(self, kind: str) -> int:
+        """Return total number of unmonitored, fileless artist or album rows."""
+        table = self._ART_TABLES[kind]
+        where = self._unowned_art_where(kind)
+        with self.reader() as conn:
+            row = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()
+            return int(row[0]) if row else 0
+
     _artist_key_cache: dict[str, str] | None = None
 
     def _clear_artist_key_cache(self) -> None:

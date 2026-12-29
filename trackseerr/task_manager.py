@@ -220,6 +220,15 @@ TASKS: dict[str, TaskSpec] = {
             _presets(_HOUR),
             group=GROUP_METADATA,
         ),
+        TaskSpec(
+            "unowned_art_cleanup",
+            "Unowned Artwork Cleanup",
+            "Deletes saved cover art for albums and artists you don't have and haven't monitored when nobody has viewed it in 90 days. It downloads again if someone opens it.",
+            KIND_INTERVAL,
+            7 * _DAY,
+            _presets(_DAY),
+            group=GROUP_METADATA,
+        ),
         # Talks to download clients and deletes files: >=1h is plenty frequent.
         TaskSpec(
             "seed_cleanup",
@@ -509,6 +518,8 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "ArtStartupBackfill": "art_thumbnail_backfill",
     "ArtBackfillScheduler": "art_thumbnail_backfill",
     "ArtBackfillEvent": "art_thumbnail_backfill",
+    "ArtCacheCleanupScheduler": "unowned_art_cleanup",
+    "ManualArtCacheCleanupTask": "unowned_art_cleanup",
     "ManualScanTask": "filesystem_scan",
     "ManualSyncTask": "playlist_sync",
     "ManualBacklogTask": "wanted_backlog_sweep",
@@ -841,6 +852,7 @@ PAUSABLE_TASKS: frozenset[str] = frozenset({
     "indexer_rss_sync",
     "artist_metadata_refresh",
     "art_thumbnail_backfill",
+    "unowned_art_cleanup",
     "mix_generation",
     "seed_cleanup",
     "pack_index",
