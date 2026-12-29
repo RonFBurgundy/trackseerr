@@ -1543,3 +1543,43 @@ def test_activity_shows_playlist_sync_progress(app_and_client, seeded_users, sec
     }
 
 
+def test_interrupted_run_does_not_delay_schedule(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    two_days_ago = (now - timedelta(days=2)).isoformat()
+    run_id = db.start_task_run("art_cache_cleanup", "scheduled", two_days_ago)
+    db.finish_task_run(run_id, "success", two_days_ago)
+
+    db.start_task_run("art_cache_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
+    db.fail_interrupted_task_runs(now.isoformat())
+
+    due = task_manager.seconds_until_due(db, "art_cache_cleanup", 7 * 86400)
+    assert 5 * 86400 - 60 <= due <= 5 * 86400 + 60
+
+
+def test_only_interrupted_run_means_due_now(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    db.start_task_run("art_cache_cleanup", "scheduled", (now - timedelta(minutes=5)).isoformat())
+    db.fail_interrupted_task_runs(now.isoformat())
+
+    assert task_manager.seconds_until_due(db, "art_cache_cleanup", 7 * 86400) == 0.0
+
+
+def test_real_failure_still_counts(db):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    one_hour_ago = (now - timedelta(hours=1)).isoformat()
+    run_id = db.start_task_run("art_cache_cleanup", "scheduled", one_hour_ago)
+    db.finish_task_run(run_id, "failed", one_hour_ago, message="disk full")
+
+    interval = 7 * 86400
+    due = task_manager.seconds_until_due(db, "art_cache_cleanup", interval)
+    expected = interval - 3600
+    assert expected - 60 <= due <= expected + 60
+
+
+

@@ -1023,9 +1023,12 @@ def parse_iso(value: Any) -> Optional[datetime]:
 
 
 def seconds_until_due(db: Any, task_id: str, interval_seconds: float) -> float:
-    """Seconds until the next run: last finished run's end + interval. 0 when it never ran."""
+    """Seconds until the next run: last finished run's end + interval. 0 when it never ran.
+
+    Runs closed as interrupted by a restart do not count, so the task runs again soon after boot.
+    """
     try:
-        last = db.get_last_finished_task_run(task_id)
+        last = db.get_last_schedulable_task_run(task_id)
     except sqlite3.Error as exc:
         logger.warning("Could not read the last run of '%s': %s", task_id, safe_exc(exc))
         return 0.0

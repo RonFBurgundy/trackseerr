@@ -43,6 +43,7 @@ from trackseerr.track_credits import (
 )
 
 COMPILATION_ALBUM_ARTIST_MODES = ("various", "series_label")
+INTERRUPTED_RUN_MESSAGE = "interrupted by restart"
 IMPORT_FINGERPRINT_MODES = ("off", "unsure", "all")
 
 _TAG_OPTION_CHOICES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -649,7 +650,7 @@ class SettingsStoreMixin:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def fail_interrupted_task_runs(self, finished_at: str, message: str = "interrupted by restart") -> int:
+    def fail_interrupted_task_runs(self, finished_at: str, message: str = INTERRUPTED_RUN_MESSAGE) -> int:
         """Startup cleanup: any run still ``running`` belongs to a dead process. Returns how many were closed."""
         with self._lock:
             cur = self.conn.execute(
@@ -692,6 +693,17 @@ class SettingsStoreMixin:
             row = conn.execute(
                 "SELECT * FROM task_runs WHERE task_id = ? AND status != 'running' ORDER BY id DESC LIMIT 1",
                 (str(task_id),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_last_schedulable_task_run(self, task_id: str) -> Optional[dict[str, Any]]:
+        """Newest finished run excluding runs closed as interrupted by a restart."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT * FROM task_runs WHERE task_id = ? AND status != 'running' "
+                "AND NOT (status = 'failed' AND COALESCE(message, '') = ?) "
+                "ORDER BY id DESC LIMIT 1",
+                (str(task_id), INTERRUPTED_RUN_MESSAGE),
             ).fetchone()
         return dict(row) if row else None
 
