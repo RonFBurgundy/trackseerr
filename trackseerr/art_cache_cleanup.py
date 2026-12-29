@@ -17,6 +17,7 @@ from trackseerr.storage import Database
 logger = logging.getLogger(__name__)
 
 UNOWNED_ART_MAX_AGE_DAYS = 90
+NEVER_VIEWED_GRACE_DAYS = 14
 TASK_ID = "unowned_art_cleanup"
 
 _cleanup_lock = threading.Lock()
@@ -62,7 +63,7 @@ def _clean_row(
     row: dict[str, Any],
     settings: Optional[dict[str, Any]],
     cutoff: datetime,
-    now_iso: str,
+    pending_stamps: list[str],
     stats: dict[str, int],
 ) -> None:
     item_id = str(row["id"])
@@ -72,14 +73,14 @@ def _clean_row(
 
     raw_served = row.get("art_last_served_at")
     if not raw_served:
-        db.mark_library_art_served(kind, item_id, now_iso)
+        pending_stamps.append(item_id)
         stats["stamped"] += 1
         return
 
     served_at = _parse_served_at(str(raw_served))
     if served_at is None:
-        logger.warning("Invalid art_last_served_at %r for %s %s; re-stamping", raw_served, kind, item_id)
-        db.mark_library_art_served(kind, item_id, now_iso)
+        logger.warning("Invalid art_last_served_at %r for %s %s; queueing stamp", raw_served, kind, item_id)
+        pending_stamps.append(item_id)
         stats["stamped"] += 1
         return
 
@@ -104,6 +105,12 @@ def _clean_row(
     db.set_library_art_version(kind, item_id, art_thumbs.art_version(new_src) if new_src else None)
 
 
+def _flush_stamps(db: Database, kind: str, pending_stamps: list[str], stamp_iso: str) -> None:
+    if pending_stamps:
+        db.stamp_art_served_if_null(kind, pending_stamps, stamp_iso)
+        pending_stamps.clear()
+
+
 def cleanup(
     db: Database,
     now: Optional[datetime] = None,
@@ -116,7 +123,7 @@ def cleanup(
     if ref_now.tzinfo is None:
         ref_now = ref_now.replace(tzinfo=timezone.utc)
     cutoff = ref_now - timedelta(days=UNOWNED_ART_MAX_AGE_DAYS)
-    now_iso = ref_now.isoformat()
+    stamp_iso = (ref_now - timedelta(days=UNOWNED_ART_MAX_AGE_DAYS - NEVER_VIEWED_GRACE_DAYS)).isoformat()
 
     stats = {"checked": 0, "removed": 0, "stamped": 0, "bytes_freed": 0}
     settings = db.get_media_management_settings()
@@ -133,14 +140,17 @@ def cleanup(
             rows = db.list_unowned_art_rows(kind, after, batch)
             if not rows:
                 break
+            pending_stamps: list[str] = []
             for row in rows:
                 if should_stop is not None and should_stop():
+                    _flush_stamps(db, kind, pending_stamps, stamp_iso)
                     return stats
                 after = str(row["id"])
                 stats["checked"] += 1
-                _clean_row(db, kind, row, settings, cutoff, now_iso, stats)
+                _clean_row(db, kind, row, settings, cutoff, pending_stamps, stats)
                 if handle is not None:
                     handle.set_progress(stats["checked"], total)
+            _flush_stamps(db, kind, pending_stamps, stamp_iso)
     return stats
 
 

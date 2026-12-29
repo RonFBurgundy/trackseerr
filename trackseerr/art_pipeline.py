@@ -227,7 +227,7 @@ def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[d
 
 
 def _precache_artist(db: Database, artist_id: str, delay: float, stop: Optional[threading.Event] = None) -> int:
-    """Downloads the artist image and every album cover that is remote and not yet local; returns how many fetched."""
+    """Downloads the artist image plus covers of albums that are monitored or have files; other covers download when first viewed."""
     fetched = 0
     jobs: list[tuple[str, str, str]] = []
     artist = db.get_library_artist(artist_id)
@@ -235,7 +235,7 @@ def _precache_artist(db: Database, artist_id: str, delay: float, stop: Optional[
         return 0
     if _is_remote(artist.get("image_url")):
         jobs.append(("artist", artist_id, artist["image_url"]))
-    for alb in db.list_library_albums(artist_id=artist_id, limit=1000):
+    for alb in db.list_precache_album_covers(artist_id):
         if _is_remote(alb.get("cover_url")):
             jobs.append(("album", str(alb["id"]), alb["cover_url"]))
     for kind, item_id, url in jobs:
@@ -451,7 +451,7 @@ def run_backfill_task(
             ) as job:
 
                 def _update_job(s: dict[str, int], total: int, stage: str) -> None:
-                    job.message = f"{stage}: {s['scanned']:,} of {total:,} checked, {s['generated']:,} made"
+                    job.update_message(f"{stage}: {s['scanned']:,} of {total:,} checked, {s['generated']:,} made")
 
                 register_manual_run(_BACKFILL_TASK, run)
 

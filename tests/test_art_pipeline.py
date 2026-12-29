@@ -332,9 +332,17 @@ def test_precache_downloads_artist_image_and_every_album_cover(test_db, tmp_path
     test_db.upsert_library_artist({"id": "pa", "name": "P", "image_url": "https://img.example/a.jpg"})
     for i in range(3):
         test_db.upsert_library_album(
-            {"id": f"pb{i}", "artist_id": "pa", "title": f"T{i}", "cover_url": f"https://img.example/{i}.jpg"}
+            {
+                "id": f"pb{i}",
+                "artist_id": "pa",
+                "title": f"T{i}",
+                "monitored": 1,
+                "cover_url": f"https://img.example/{i}.jpg",
+            }
         )
-    test_db.upsert_library_album({"id": "local", "artist_id": "pa", "title": "L", "cover_url": "/api/library/albums/local/cover"})
+    test_db.upsert_library_album(
+        {"id": "local", "artist_id": "pa", "title": "L", "monitored": 1, "cover_url": "/api/library/albums/local/cover"}
+    )
     seen: list[str] = []
 
     def fake_cache(self, target, url, *a, **kw):
@@ -352,6 +360,75 @@ def test_precache_downloads_artist_image_and_every_album_cover(test_db, tmp_path
     assert test_db.get_library_artist("pa")["art_version"]
     assert all(test_db.get_library_album(f"pb{i}")["art_version"] for i in range(3))
     assert art_thumbs.wait_idle(5) and len(_thumb_files(tmp_path)) == 4 * len(art_thumbs.THUMB_SIZES)
+
+
+def test_precache_only_owned_or_monitored_albums(test_db):
+    test_db.upsert_library_artist({"id": "pa-scope", "name": "Scoped", "image_url": "https://img.example/artist.jpg"})
+    test_db.upsert_library_album(
+        {
+            "id": "alb-mon",
+            "artist_id": "pa-scope",
+            "title": "Monitored",
+            "monitored": 1,
+            "cover_url": "https://img.example/mon.jpg",
+        }
+    )
+    test_db.upsert_library_album(
+        {
+            "id": "alb-owned",
+            "artist_id": "pa-scope",
+            "title": "Owned",
+            "monitored": 0,
+            "cover_url": "https://img.example/owned.jpg",
+        }
+    )
+    test_db.upsert_library_track(
+        {"id": "trk-owned", "album_id": "alb-owned", "artist_id": "pa-scope", "title": "T1"}
+    )
+    with test_db._lock:
+        test_db.conn.execute("UPDATE library_tracks SET has_file = 1 WHERE id = 'trk-owned'")
+        test_db.conn.commit()
+    test_db.upsert_library_album(
+        {
+            "id": "alb-skip",
+            "artist_id": "pa-scope",
+            "title": "Unmonitored",
+            "monitored": 0,
+            "cover_url": "https://img.example/skip.jpg",
+        }
+    )
+
+    seen: list[str] = []
+
+    def fake_cache(target, url, *a, **kw):
+        seen.append(url)
+        _jpeg(target)
+        return True
+
+    with patch.object(mediacover_service, "cache_image", side_effect=fake_cache):
+        fetched = art_pipeline._precache_artist(test_db, "pa-scope", delay=0)
+
+    assert fetched == 3
+    assert sorted(seen) == sorted(
+        ["https://img.example/artist.jpg", "https://img.example/mon.jpg", "https://img.example/owned.jpg"]
+    )
+
+
+def test_backfill_job_message_reaches_queue(test_db):
+    from trackseerr.job_tracker import job_tracker
+
+    observed: list[str | None] = []
+
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+        assert on_progress is not None
+        on_progress({"scanned": 4, "generated": 2, "versioned": 1}, 10, "Albums")
+        observed.append(job_tracker.running_message("art_thumbnail_backfill"))
+        return {"scanned": 10, "generated": 2, "versioned": 1}
+
+    with patch.object(art_pipeline, "backfill", side_effect=fake_backfill):
+        art_pipeline.run_backfill_task(test_db, "manual")
+
+    assert observed == ["Albums: 4 of 10 checked, 2 made"]
 
 
 def test_ingest_and_refresh_schedule_precache(app_and_client, test_db, test_config, seeded_users):
