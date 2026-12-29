@@ -12,9 +12,11 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import re
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import threading
+import time
 from typing import Callable, Optional
 
 from PIL import Image, ImageOps
@@ -22,6 +24,7 @@ from PIL import Image, ImageOps
 logger = logging.getLogger(__name__)
 
 THUMB_SIZES = (64, 250, 500)
+_THUMB_NAME = re.compile(r"^([0-9a-f]{20}-[0-9a-f]+-[0-9a-f]+)-(\d+)\.jpg$")
 _JPEG_QUALITY = 85
 # Resizing is CPU bound; a fast scroll must not fan out into dozens of simultaneous decodes.
 _RESIZE_SLOTS = threading.BoundedSemaphore(4)
@@ -34,13 +37,21 @@ def normalize_size(size: Optional[int]) -> Optional[int]:
 
 def thumb_key(src: Path, size: int) -> Optional[tuple[str, str]]:
     """Returns ``(file_stem, etag)`` for the derivative of ``src``, or None if ``src`` cannot be stat'ed."""
+    source_key = thumb_source_key(src)
+    if source_key is None:
+        return None
+    stem = f"{source_key}-{size}"
+    return stem, f'"{stem}"'
+
+
+def thumb_source_key(src: Path) -> Optional[str]:
+    """Returns the stem prefix ``<path_hash>-<mtime_ns>-<size>`` for ``src``, from one ``stat``; None if unreadable."""
     try:
         st = src.stat()
     except OSError:
         return None
     path_hash = hashlib.sha1(str(src).encode("utf-8", "surrogateescape")).hexdigest()[:20]
-    stem = f"{path_hash}-{st.st_mtime_ns:x}-{st.st_size:x}-{size}"
-    return stem, f'"{stem}"'
+    return f"{path_hash}-{st.st_mtime_ns:x}-{st.st_size:x}"
 
 
 def original_etag(src: Path) -> Optional[str]:
@@ -154,6 +165,42 @@ def pregenerate(src: Path, cache_dir: Path, stop: Optional[threading.Event] = No
 def has_all_thumbs(src: Path, cache_dir: Path) -> bool:
     """True when every derivative of ``src`` already exists (stat only, no decode)."""
     return all(existing_thumb(src, size, cache_dir) is not None for size in THUMB_SIZES)
+
+
+def prune_orphans(
+    cache_dir: Path,
+    keep: set[str],
+    min_age_seconds: float,
+    now: Optional[float] = None,
+) -> tuple[int, int]:
+    """Removes thumbnail files in ``cache_dir`` whose source key is not in ``keep`` and whose mtime is older than
+    ``min_age_seconds``. Returns ``(files_removed, bytes_freed)``.
+    """
+    if not cache_dir.is_dir():
+        return 0, 0
+    cutoff = (time.time() if now is None else now) - min_age_seconds
+    files_removed = 0
+    bytes_freed = 0
+    try:
+        with os.scandir(cache_dir) as entries:
+            for entry in entries:
+                match = _THUMB_NAME.match(entry.name)
+                if match is None or match.group(1) in keep:
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                    if st.st_mtime > cutoff:
+                        continue
+                    Path(entry.path).unlink(missing_ok=True)
+                    files_removed += 1
+                    bytes_freed += st.st_size
+                except OSError as exc:
+                    logger.warning("Failed to prune orphan thumbnail %s: %s", entry.path, exc)
+    except OSError as exc:
+        logger.warning("Failed to scan thumbnail cache %s: %s", cache_dir, exc)
+    return files_removed, bytes_freed
 
 
 # Background pre-generation: two workers and a bounded backlog; anything dropped is generated lazily on first request
