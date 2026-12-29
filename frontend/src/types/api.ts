@@ -11525,6 +11525,8 @@ export interface components {
             albums_ingested: number;
             /** Already Existed */
             already_existed?: boolean | null;
+            /** Art Last Served At */
+            art_last_served_at?: string | null;
             /** Art Version */
             art_version?: string | null;
             /** Artist Name */
@@ -12072,6 +12074,8 @@ export interface components {
             added_at?: string | null;
             /** Album Type */
             album_type?: string | null;
+            /** Art Last Served At */
+            art_last_served_at?: string | null;
             /** Art Version */
             art_version?: string | null;
             /** Artist Id */
@@ -12168,6 +12172,8 @@ export interface components {
             album_count?: number | null;
             /** Albums */
             albums?: components["schemas"]["LibraryAlbumRecord"][] | null;
+            /** Art Last Served At */
+            art_last_served_at?: string | null;
             /** Art Version */
             art_version?: string | null;
             /** Artist Type */

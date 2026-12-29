@@ -517,6 +517,10 @@ def _start_local_workers(db: Database, config: Config) -> None:
     # Daily (editable) missing-only pass; the last run is read from the task history so a restart does not repeat it.
     art_pipeline.art_backfill_scheduler.start(db, interval_fn(db, config, "art_thumbnail_backfill"))
 
+    from .art_cache_cleanup import art_cache_cleanup_scheduler
+
+    art_cache_cleanup_scheduler.start(db, interval_fn(db, config, "unowned_art_cleanup"))
+
     if config.enable_import_lists:
         from .import_list_worker import import_list_worker
 
@@ -983,6 +987,10 @@ def _serve(
             art_pipeline.stop_startup_backfill()
             art_pipeline.art_backfill_scheduler.stop()
             art_pipeline.shutdown()  # cancel queued pre-cache/thumbnail work so exit never drains it
+
+            from .art_cache_cleanup import art_cache_cleanup_scheduler
+
+            art_cache_cleanup_scheduler.stop()
             try:
                 from .backlog_worker import backlog_worker, rss_worker
 

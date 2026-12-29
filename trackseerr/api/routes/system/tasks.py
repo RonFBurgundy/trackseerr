@@ -25,7 +25,7 @@ from trackseerr.api.schemas.system import (
     TaskProgress,
     TaskRunItem,
 )
-from trackseerr import art_pipeline, artist_genre_rebuild, concert_refresh, discover_warm, discovery_relink, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
+from trackseerr import art_cache_cleanup, art_pipeline, artist_genre_rebuild, concert_refresh, discover_warm, discovery_relink, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
 from trackseerr.acquisition_worker import acquisition_worker
 from trackseerr.update_check import (
     run_update_check,
@@ -168,6 +168,7 @@ _MANUAL_RUNNABLE = {
     "download_queue_monitor",
     "artist_metadata_refresh",
     "art_thumbnail_backfill",
+    "unowned_art_cleanup",
     "seed_cleanup",
     "pack_index",
     "library_health",
@@ -363,6 +364,7 @@ def get_all_scheduled_tasks(
             False,
         ),
         "art_thumbnail_backfill": ("running" if "art_thumbnail_backfill" in _running_tasks else "idle", None, False),
+        "unowned_art_cleanup": ("running" if "unowned_art_cleanup" in _running_tasks else "idle", None, False),
         "track_credits_backfill": ("running" if "track_credits_backfill" in _running_tasks else "idle", None, False),
         "acoustid_contribute": ("running" if "acoustid_contribute" in _running_tasks else "idle", None, False),
         "mb_release_match": ("running" if "mb_release_match" in _running_tasks else "idle", None, False),
@@ -960,6 +962,26 @@ def run_scheduled_task(  # noqa: C901, PLR0915
                     _running_tasks.discard("art_thumbnail_backfill")
 
         threading.Thread(target=_art_backfill_thread, daemon=True, name="ArtBackfillTask").start()
+
+    elif task_id == "unowned_art_cleanup":
+        with _tasks_lock:
+            if "unowned_art_cleanup" in _running_tasks:
+                return {"success": True, "message": "Task 'unowned_art_cleanup' is already running"}
+            _running_tasks.add("unowned_art_cleanup")
+
+        def _art_cleanup_thread():
+            handle = RunHandle()
+            task_manager.register_manual_run("unowned_art_cleanup", handle)
+            try:
+                art_cache_cleanup.run_cleanup_task(db, TRIGGER_MANUAL, should_stop=handle.should_stop)
+            except Exception as exc:  # the run is recorded as failed; keep the thread from dying silently
+                logger.error("Unowned artwork cleanup failed: %s", safe_exc(exc))
+            finally:
+                task_manager.unregister_manual_run("unowned_art_cleanup", handle)
+                with _tasks_lock:
+                    _running_tasks.discard("unowned_art_cleanup")
+
+        threading.Thread(target=_art_cleanup_thread, daemon=True, name="ManualArtCacheCleanupTask").start()
 
     elif task_id == "scrobble_sync":
         def _scrobble(run: RunHandle) -> None:

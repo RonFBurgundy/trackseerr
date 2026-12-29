@@ -276,6 +276,7 @@ def test_pausable_tasks_are_interval_tasks():
         "indexer_rss_sync",
         "artist_metadata_refresh",
         "art_thumbnail_backfill",
+        "unowned_art_cleanup",
         "mix_generation",
         "seed_cleanup",
         "pack_index",
