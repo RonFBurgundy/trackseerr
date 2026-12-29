@@ -54,11 +54,13 @@ if [ "$(id -u)" = "0" ]; then
         echo "[entrypoint] full recursive ownership fix to $PUID:$PGID ($FULL_CHOWN_REASON; can be slow on large volumes)..."
         FULL_CHOWN_OK=1
         for dir in /config /data; do
-            if chown -R "$PUID:$PGID" "$dir" 2>"$ERR_FILE"; then
+            COUNT=$(find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print 2>/dev/null | wc -l)
+            echo "[entrypoint] fixing ownership of $COUNT entries in $dir to $PUID:$PGID..."
+            if find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print0 2>"$ERR_FILE" | xargs -0 -r chown -h "$PUID:$PGID" 2>>"$ERR_FILE"; then
                 echo "[entrypoint] ownership of $dir done"
             else
                 FULL_CHOWN_OK=0
-                echo "[entrypoint] WARNING: chown -R on $dir reported errors: $(head -n 3 "$ERR_FILE" | tr '\n' ' ')" >&2
+                echo "[entrypoint] WARNING: chown on $dir reported errors: $(head -n 3 "$ERR_FILE" | tr '\n' ' ')" >&2
             fi
         done
         if [ "$FULL_CHOWN_OK" = "1" ]; then
@@ -77,11 +79,14 @@ if [ "$(id -u)" = "0" ]; then
                 echo "[entrypoint] WARNING: ownership check on $dir reported errors: $(head -n 3 "$ERR_FILE" | tr '\n' ' ')" >&2
             fi
             if [ -n "$MISOWNED" ]; then
-                echo "[entrypoint] fixing ownership of $dir to $PUID:$PGID (mis-owned files found, can be slow on large volumes)..."
-                if chown -R "$PUID:$PGID" "$dir" 2>"$ERR_FILE"; then
+                echo "[entrypoint] mis-owned entry in $dir: $(stat -c '%u:%g %y %n' "$MISOWNED" 2>/dev/null || echo "$MISOWNED")"
+                COUNT=$(find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print 2>/dev/null | wc -l)
+                FIRST_FIVE=$(find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print 2>/dev/null | head -n 5 | tr '\n' ' ')
+                echo "[entrypoint] fixing ownership of $COUNT entries in $dir to $PUID:$PGID (first: $FIRST_FIVE)"
+                if find "$dir" -xdev \( ! -uid "$PUID" -o ! -gid "$PGID" \) -print0 2>"$ERR_FILE" | xargs -0 -r chown -h "$PUID:$PGID" 2>>"$ERR_FILE"; then
                     echo "[entrypoint] ownership of $dir done"
                 else
-                    echo "[entrypoint] WARNING: chown -R on $dir reported errors: $(head -n 3 "$ERR_FILE" | tr '\n' ' ')" >&2
+                    echo "[entrypoint] WARNING: chown on $dir reported errors: $(head -n 3 "$ERR_FILE" | tr '\n' ' ')" >&2
                 fi
             fi
         done
