@@ -1243,7 +1243,7 @@ class TestTrackAlbumOrder:
             for r in _get(api, admin_h, "/api/library/tracks/paged", page_size=50)["records"]
         }
         assert recs["t-art"]["album_cover_url"] == "/api/library/albums/al-art/cover?v=abc"
-        assert recs["t-none"]["album_cover_url"] == "/api/library/albums/al-none/cover"
+        assert recs["t-none"]["album_cover_url"] is None
 
     def test_same_title_albums_do_not_interleave(self, api, admin_h, test_db):
         for a_idx in (1, 2):

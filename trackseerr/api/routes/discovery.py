@@ -1246,7 +1246,7 @@ def _library_album_detail(
     cover_url = (
         album.get("cover_url")
         if user.get("forwarded")
-        else album_cover_url(lib_id, album.get("art_version"))
+        else album_cover_url(lib_id, album.get("art_version"), album.get("cover_url"))
     )
 
     artist_discovery_id: Optional[str] = None

@@ -275,6 +275,28 @@ def test_uncached_album_payload_uses_cover_route(app_and_client, test_db, test_c
     assert detail.json()["cover_url"] == "/api/library/albums/alb-uncached/cover"
 
 
+def test_album_without_any_cover_has_none_cover_url(app_and_client, test_db, test_config, seeded_users):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    art = test_db.upsert_library_artist({"id": "art-no-cover", "name": "No Cover Band"})
+    test_db.upsert_library_album(
+        {
+            "id": "alb-no-cover",
+            "artist_id": art["id"],
+            "title": "No Cover Album",
+        }
+    )
+
+    listed = client.get("/api/library/albums", headers=h)
+    assert listed.status_code == 200
+    item = next(a for a in listed.json() if a["id"] == "alb-no-cover")
+    assert item["cover_url"] is None
+
+    detail = client.get("/api/library/albums/alb-no-cover", headers=h)
+    assert detail.status_code == 200
+    assert detail.json()["cover_url"] is None
+
+
 def test_cover_route_redirects_and_queues_on_miss(app_and_client, test_db, test_config, seeded_users):
     _, client = app_and_client
     h = _auth_headers(seeded_users["admin"], test_db, test_config)

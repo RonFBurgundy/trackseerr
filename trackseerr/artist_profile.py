@@ -124,7 +124,7 @@ class LibrarySource:
                 "title": alb.get("title") or "",
                 "year": alb.get("year") or _year(alb.get("release_date")),
                 "release_date": alb.get("release_date"),
-                "cover_url": album_cover_url(alb["id"], alb.get("art_version")),
+                "cover_url": album_cover_url(alb["id"], alb.get("art_version"), alb.get("cover_url")),
                 "track_count": int(alb.get("total_tracks") or stored.get(alb["id"], 0) or 0),
                 "track_file_count": with_files.get(alb["id"], 0),
                 "monitored": bool(alb.get("monitored", True)),

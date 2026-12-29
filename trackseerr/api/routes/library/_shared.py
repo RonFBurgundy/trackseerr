@@ -280,10 +280,10 @@ def artist_tile_image_url(artist: dict[str, Any]) -> str:
     return _versioned_art_url("artist", artist_id, artist.get("art_version"), fallback) or fallback
 
 
-def album_cover_url(album_id: Any, version: Optional[str]) -> str:
-    """Returns the cover URL for a native album: versioned local URL when cached, else the proxy route."""
-    fallback = f"/api/library/albums/{album_id}/cover"
-    return _versioned_art_url("album", album_id, version, fallback) or fallback
+def album_cover_url(album_id: Any, version: Optional[str], cover_url: Optional[str]) -> Optional[str]:
+    """Returns the cover URL for a native album: versioned local URL when cached, proxy route when a remote URL exists, else None."""
+    fallback = f"/api/library/albums/{album_id}/cover" if cover_url else None
+    return _versioned_art_url("album", album_id, version, fallback)
 
 
 def _art_media_type(path: Path) -> str:
@@ -845,7 +845,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
         a_dict["missing_track_count"] = missing_counts.get(str(album["id"]), 0)
         a_dict["collecting_missing_track_count"] = collecting_counts.get(str(album["id"]), 0)
-        a_dict["cover_url"] = album_cover_url(album["id"], a_dict.get("art_version"))
+        a_dict["cover_url"] = album_cover_url(album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
     _attach_album_at_home(db, results)
     return results
@@ -907,7 +907,7 @@ def _batch_load_track_enrichment(
                     yr = rd[:4] if len(rd) >= 4 and rd[:4].isdigit() else (str(r[4]) if r[4] else None)
                     cleaned = tag_options.clean_genres(r[5], limit=1)
                     album_meta[str(r[0])] = (yr, cleaned[0] if cleaned else None)
-                    album_covers[str(r[0])] = album_cover_url(r[0], r[7])
+                    album_covers[str(r[0])] = album_cover_url(r[0], r[7], r[6])
 
         if track_ids:
             for chunk in _chunked(track_ids, 500):

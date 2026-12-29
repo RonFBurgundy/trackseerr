@@ -131,7 +131,7 @@ def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any
     art = db.get_library_artist(result["artist_id"]) if result.get("artist_id") else None
     artist_name = art["name"] if art else None
     result["artist_name"] = artist_name
-    result["cover_url"] = album_cover_url(album_id, album.get("art_version"))
+    result["cover_url"] = album_cover_url(album_id, album.get("art_version"), album.get("cover_url"))
     tracks = db.list_library_tracks(album_id=album_id, limit=500)
     for t in tracks:
         t["file"] = db.get_library_file_for_track(t["id"])
