@@ -14390,6 +14390,8 @@ export interface components {
             name: string;
             /** Password */
             password: string;
+            /** Rating Issue Albums */
+            rating_issue_albums: boolean;
             /** Rating Issue Clear On Fix */
             rating_issue_clear_on_fix: boolean;
             /** Rating Issue Existing */
@@ -14484,6 +14486,12 @@ export interface components {
              * @default
              */
             password: string;
+            /**
+             * Rating Issue Albums
+             * @description Also turn low album ratings into album issues
+             * @default false
+             */
+            rating_issue_albums: boolean;
             /**
              * Rating Issue Clear On Fix
              * @default true
