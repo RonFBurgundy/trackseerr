@@ -168,7 +168,7 @@ export function useMediaServerList(): MediaServerListState {
       use_users: useUsers,
       use_scrobbles: useScrobbles,
       use_ratings: useRatings,
-      use_rating_issues: kind === 'plex' ? useRatingIssues : false,
+      use_rating_issues: kind === 'plex' || kind === 'subsonic' ? useRatingIssues : false,
       rating_issue_max_stars: ratingIssueMaxStars,
       rating_issue_existing: ratingIssueExisting,
       rating_issue_clear_on_fix: ratingIssueClearOnFix,
