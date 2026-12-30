@@ -294,6 +294,121 @@ def _match_plex_webhook_record(
     return None
 
 
+def _fetch_plex_track_path(config: Config, matched_rec: Any, rating_key: Any) -> str:
+    """Best-effort lookup of a Plex track's first media part file path."""
+    if rating_key in (None, ""):
+        return ""
+    import requests
+    from plexapi.exceptions import NotFound, PlexApiException
+
+    from trackseerr.media_servers import registry
+
+    adapter = next(
+        (
+            ad
+            for rec, ad in registry.media_servers(registry.ROLE_RATING_ISSUES, config)
+            if rec.id == matched_rec.id
+        ),
+        None,
+    )
+    if adapter is None:
+        return ""
+    try:
+        item = adapter.plex_extras().server.fetchItem(int(rating_key))
+        media = getattr(item, "media", None) or []
+        parts = (getattr(media[0], "parts", None) or []) if media else []
+        return str(getattr(parts[0], "file", "") or "") if parts else ""
+    except (NotFound, PlexApiException, requests.RequestException, ValueError) as exc:
+        logger.debug("Failed to fetch Plex item path: %s", type(exc).__name__)
+        return ""
+
+
+def _handle_plex_rate(
+    db: Database,
+    config: Config,
+    matched_rec: Any,
+    plex_records: list[Any],
+    installed: bool,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Handle a Plex ``media.rate`` webhook event for low-rating issue reporting."""
+    from trackseerr.media_servers import registry
+    from trackseerr.rating_issues import RatedTrack, flag_rating
+
+    meta = payload.get("Metadata") if isinstance(payload.get("Metadata"), dict) else {}
+    if (
+        matched_rec is None
+        or matched_rec.kind != "plex"
+        or registry.ROLE_RATING_ISSUES not in matched_rec.roles
+        or meta.get("type") != "track"
+    ):
+        return {"status": "ignored"}
+
+    raw_rating = payload.get("rating")
+    if raw_rating is None:
+        return {"status": "ignored"}
+    try:
+        rating = float(raw_rating)
+    except (TypeError, ValueError):
+        return {"status": "ignored"}
+    if not (0 < rating <= matched_rec.rating_issue_max_stars * 2):
+        return {"status": "ignored"}
+
+    account = payload.get("Account") if isinstance(payload.get("Account"), dict) else {}
+    owner_is_admin = _resolve_owner_is_admin(matched_rec, plex_records, installed)
+    user = resolve_plex_user(
+        db,
+        account.get("id"),
+        account.get("title"),
+        admin_username=get_cached_admin_username(db) if owner_is_admin else None,
+        owner_is_admin=owner_is_admin,
+    )
+    if user is None:
+        return {"status": "ignored"}
+
+    rating_key = meta.get("ratingKey")
+    path = _fetch_plex_track_path(config, matched_rec, rating_key)
+    rt = RatedTrack(
+        item_id=str(rating_key or ""),
+        stars=rating / 2,
+        title=str(meta.get("title") or ""),
+        artist=str(meta.get("originalTitle") or meta.get("grandparentTitle") or ""),
+        album=str(meta.get("parentTitle") or ""),
+        path=path,
+    )
+    issue_id = flag_rating(db, matched_rec, user, rt, create_issue=True)
+    if issue_id is None:
+        return {"status": "known"}
+    return {"status": "flagged", "issue_id": issue_id}
+
+
+async def _read_webhook_body(request: Request) -> bytes:
+    """Read and size-cap the incoming Plex webhook request body."""
+    too_large = HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Payload too large")
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            if int(declared) > MAX_WEBHOOK_BYTES:
+                raise too_large
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Content-Length") from exc
+    chunks: list[bytes] = []
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > MAX_WEBHOOK_BYTES:
+            raise too_large
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _has_webhook_role(rec: Any) -> bool:
+    """Return True if the server record accepts Plex webhook events."""
+    from trackseerr.media_servers import registry
+
+    return registry.ROLE_SCROBBLES in rec.roles or registry.ROLE_RATING_ISSUES in rec.roles
+
+
 def _resolve_owner_is_admin(
     matched_rec: Any,
     plex_records: list[Any],
@@ -330,25 +445,10 @@ async def plex_webhook(
         if installed
         else []
     )
-    if installed and not any(registry.ROLE_SCROBBLES in rec.roles for rec in plex_records):
+    if installed and not any(_has_webhook_role(rec) for rec in plex_records):
         return {"status": "ignored"}
 
-    too_large = HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Payload too large")
-    declared = request.headers.get("content-length")
-    if declared is not None:
-        try:
-            if int(declared) > MAX_WEBHOOK_BYTES:
-                raise too_large
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Content-Length") from exc
-    chunks: list[bytes] = []
-    received = 0
-    async for chunk in request.stream():
-        received += len(chunk)
-        if received > MAX_WEBHOOK_BYTES:
-            raise too_large
-        chunks.append(chunk)
-    body = b"".join(chunks)
+    body = await _read_webhook_body(request)
     try:
         payload = _extract_webhook_payload(request.headers.get("content-type", ""), body)
     except ValueError as exc:
@@ -356,6 +456,8 @@ async def plex_webhook(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed webhook payload") from exc
 
     matched_rec = _match_plex_webhook_record(plex_records, payload) if installed else None
+    if payload.get("event") == "media.rate":
+        return _handle_plex_rate(db, config, matched_rec, plex_records, installed, payload)
     if matched_rec is not None and registry.ROLE_SCROBBLES not in matched_rec.roles:
         return {"status": "ignored"}
 

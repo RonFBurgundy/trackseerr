@@ -12,6 +12,7 @@ from trackseerr.api.response_models import ApiModel
 
 class WebhookStatus(ApiModel):
     status: str
+    issue_id: Optional[str] = None
 
 
 class WebhookUrl(ApiModel):
