@@ -60,7 +60,7 @@ ACTION_REMATCH = "rematch"
 ACTION_LABELS: dict[str, str] = {
     ACTION_RETRY_REQUEST: "Retry request",
     ACTION_RESEARCH: "Search again",
-    ACTION_BLOCKLIST_AND_RESEARCH: "Blocklist release and search again",
+    ACTION_BLOCKLIST_AND_RESEARCH: "Reject current release",
     ACTION_REMATCH: "Manual import (rematch)",
 }
 _RESEARCH_TYPES = frozenset(
@@ -767,17 +767,22 @@ def _queue_album_search(
 
 
 def _blocklist_current_release(db: Database, issue: dict[str, Any], album_id: str) -> dict[str, Any]:
-    """Blocklists the release behind the album's current files; 409 when the import history does not name one."""
+    """Blocklists the release behind the album's current files when known; otherwise logs and continues."""
     track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=album_id, limit=1000)]
     result = blocklist_current_release(
         db, album_id, track_ids, issue.get("request_id"), f"Wrong release reported in issue {issue['id']}"
     )
     if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The release that produced this album's files is not on record, so it cannot be blocklisted. "
-            "Use manual import to replace the files instead.",
-        )
+        logger.info("no imported release on record for album %s; searching anyway", album_id)
+        return {
+            "blocklisted": False,
+            "release": None,
+            "releases": [],
+            "message": (
+                "The release that produced these files could not be identified, "
+                "so nothing was blocklisted. Searching for a replacement."
+            ),
+        }
     return result
 
 
@@ -788,11 +793,18 @@ def _blocklist_and_research_album(
     track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=album_id, limit=1000)]
     sources = db.list_current_release_sources(album_id, track_ids)
     if not sources:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The release that produced this album's files is not on record, so it cannot be blocklisted. "
-            "Use manual import to replace the files instead.",
-        )
+        logger.info("no imported release on record for album %s; searching anyway", album_id)
+        search = backlog_worker.queue_album_replacement(db, album_id, actor_user_id)
+        return {
+            "blocklisted": False,
+            "release": None,
+            "releases": [],
+            "message": (
+                "The release that produced these files could not be identified, "
+                "so nothing was blocklisted. Searching for a replacement."
+            ),
+            "search": search,
+        }
     titles = blocklist_album_releases(
         db, album_id, track_ids, f"Wrong release reported in issue {issue['id']}", sources=sources
     )

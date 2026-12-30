@@ -271,6 +271,29 @@ _HISTORY_LOOKUPS: dict[str, str] = {
     "artist": "get_library_artist", "album": "get_library_album", "track": "get_library_track",
 }
 
+
+def _preexisting_file_origin(
+    db: Database, entity: Literal["artist", "album", "track"], entity_id: str
+) -> tuple[bool, Optional[str]]:
+    """Checks whether ``entity`` has indexed files on disk and returns the earliest ``date_added`` if any."""
+    if entity == "track":
+        f = db.get_library_file_for_track(entity_id)
+        if f is None:
+            return False, None
+        return True, f.get("date_added")
+    col = "album_id" if entity == "album" else "artist_id"
+    with db.reader() as conn:
+        row = conn.execute(
+            f"SELECT COUNT(*), MIN(lf.date_added) FROM library_tracks lt "
+            f"LEFT JOIN library_files lf ON lf.track_id = lt.id "
+            f"WHERE lt.{col} = ? AND lt.has_file = 1",
+            (entity_id,),
+        ).fetchone()
+    if row is None or not row[0]:
+        return False, None
+    return True, row[1]
+
+
 @router.get(
     "/{entity}/{entity_id}/history",
     dependencies=[Depends(require_core_tier)],
@@ -297,10 +320,17 @@ def get_item_history(
     presenter = HistoryPresenter(db, user, _is_admin_principal(user))
     rows = db.list_item_events(entity, entity_id, limit=limit + 1, before_id=before)
     page = rows[:limit]
+    earliest = db.earliest_item_event(entity, entity_id)
+    has_files = False
+    fallback_created_at: Optional[str] = None
+    if earliest is None:
+        has_files, fallback_created_at = _preexisting_file_origin(db, entity, entity_id)
     return {
         "entity": entity,
         "entity_id": entity_id,
-        "origin": presenter.present_origin(db.earliest_item_event(entity, entity_id)),
+        "origin": presenter.present_origin(
+            earliest, has_files=has_files, fallback_created_at=fallback_created_at
+        ),
         "events": [presenter.present(row) for row in page],
         "next_before": int(page[-1]["id"]) if len(rows) > limit and page else None,
     }
