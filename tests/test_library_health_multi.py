@@ -430,3 +430,69 @@ def test_weekly_runs_when_primary_down(db: Database, music: Path, tmp_path: Path
         client = TestClient(app)
         overview = client.get("/api/library-health", headers={"Authorization": f"Bearer {token}"}).json()
         assert overview["server"] == {"kind": "jellyfin", "file_paths": True}
+
+
+def test_two_servers_report_per_server_counts(db: Database, music: Path) -> None:
+    f1 = touch(music / "Art/Alb/1.flac")
+    f2 = touch(music / "Art/Alb/2.flac")
+    f3 = touch(music / "Art/Alb/3.flac")
+
+    r1 = _make_record("s1", "Plex", "plex", path_mapping={"server_prefix": "/s1", "local_prefix": str(music), "auto": False})
+    r2 = _make_record("s2", "Subsonic", "subsonic", path_mapping={"server_prefix": "/s2", "local_prefix": str(music), "auto": False})
+    s1 = FakeServer([ref("/s1", music, f1), ref("/s1", music, f2), ref("/s1", music, f3)], kind="plex")
+    s2 = FakeServer([ref("/s2", music, f1), ref("/s2", music, f2)], kind="subsonic")
+
+    registry.install([r1, r2])
+    with patch.object(registry, "build_adapter", side_effect=lambda r: s1 if r.id == "s1" else s2):
+        run = lh.run_check(db, None, music_root=music)
+
+    assert run["server_files"] == 3
+    assert run["server_counts"] == [
+        {"server": "Plex", "files": 3},
+        {"server": "Subsonic", "files": 2},
+    ]
+
+    latest = db.get_last_library_health_run()
+    assert latest is not None
+    assert latest["server_files"] == 3
+    assert latest["server_counts"] == [
+        {"server": "Plex", "files": 3},
+        {"server": "Subsonic", "files": 2},
+    ]
+
+
+def test_get_last_library_health_run_handles_bad_or_null_server_counts(db: Database) -> None:
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO library_health_runs (started_at, server_counts) VALUES (?, ?)",
+            ("2026-01-01T00:00:00+00:00", None),
+        )
+        db.conn.commit()
+    latest = db.get_last_library_health_run()
+    assert latest is not None
+    assert latest["server_counts"] == []
+
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO library_health_runs (started_at, server_counts) VALUES (?, ?)",
+            ("2026-01-01T00:01:00+00:00", "{not-json"),
+        )
+        db.conn.commit()
+    latest = db.get_last_library_health_run()
+    assert latest is not None
+    assert latest["server_counts"] == []
+
+
+def test_migration_v150_idempotent(db: Database) -> None:
+    from trackseerr.storage_common import SCHEMA_VERSION
+
+    assert SCHEMA_VERSION >= 150
+    with db._lock:
+        cur = db.conn.cursor()
+        db._migration_v150(cur)
+        db._migration_v150(cur)
+        db.conn.commit()
+        cols = {row[1] for row in cur.execute("PRAGMA table_info(library_health_runs)").fetchall()}
+
+    assert "server_counts" in cols
+

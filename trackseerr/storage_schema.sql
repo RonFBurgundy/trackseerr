@@ -172,7 +172,8 @@ CREATE TABLE library_health_runs (
                 server_files INTEGER NOT NULL DEFAULT 0,
                 unindexed INTEGER NOT NULL DEFAULT 0,
                 stale INTEGER NOT NULL DEFAULT 0,
-                error TEXT
+                error TEXT,
+                server_counts TEXT
             );
 CREATE TABLE lidarr_settings (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
