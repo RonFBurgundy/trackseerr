@@ -18,7 +18,7 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
-import { useDiscoverFeedback } from '@/hooks/useDiscoverFeedback';
+import { isHiddenByFeedback, useDiscoverFeedback } from '@/hooks/useDiscoverFeedback';
 import { useDiscoverViewMode, useTasteMap } from '@/hooks/useTasteMap';
 import { useTasteMapTimeline } from '@/hooks/useTasteMapTimeline';
 import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
@@ -456,21 +456,24 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
           {!discovery.isLoading && discovery.items.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-              {discovery.items.map((item) => {
-                const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
+              {discovery.items
+                .filter((item) => !isHiddenByFeedback(item, hiddenArtists, hiddenGenres))
+                .map((item) => {
+                  const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
 
-                return (
-                  <DiscoveryCard
-                    key={item.id}
-                    item={item}
-                    status={status}
-                    onOpen={handleOpenItem}
-                    onRequest={handleRequestClick}
-                    onOpenArtist={openArtist}
-                    isAdmin={isAdmin}
-                  />
-                );
-              })}
+                  return (
+                    <DiscoveryCard
+                      key={item.id}
+                      item={item}
+                      status={status}
+                      onOpen={handleOpenItem}
+                      onRequest={handleRequestClick}
+                      onOpenArtist={openArtist}
+                      onFeedback={(cardItem, kind, genre) => void sendFeedback(cardItem, kind, genre)}
+                      isAdmin={isAdmin}
+                    />
+                  );
+                })}
             </div>
           )}
         </>

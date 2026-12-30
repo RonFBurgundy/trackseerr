@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Disc, Library, Loader2, Plus, User } from 'lucide-react';
-import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader, MonitorLed } from '@/components/ui';
+import { Compass, Disc, Library, Loader2, Plus, User } from 'lucide-react';
+import { MachinedCard, OverflowMenu, type OverflowMenuItem, StatusMessage, TapeDeckButton, CassetteLoader, MonitorLed } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
+import { useArtistTaste, type UseArtistTasteReturn } from '@/hooks/useArtistTaste';
 import { useArtistShows } from '@/hooks/useConcerts';
 import { ShowsRow } from '@/components/concerts';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
@@ -121,16 +122,44 @@ interface HeroProps {
   nativeMode: boolean;
   missingCount: number;
   bulkBusy: boolean;
+  taste: UseArtistTasteReturn;
   onOpenLibrary: () => void;
   onRequestMissing: () => void;
   onAddArtist?: () => void;
 }
 
-const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeMode, missingCount, bulkBusy, onOpenLibrary, onRequestMissing, onAddArtist }) => {
+const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeMode, missingCount, bulkBusy, taste, onOpenLibrary, onRequestMissing, onAddArtist }) => {
   const { artist, library } = profile;
   const inLibrary = Boolean(artist.library_artist_id);
   const showLibrary = isAdmin && library !== null && inLibrary;
   const showAdd = isAdmin && !inLibrary;
+  const tasteLabel = taste.state === 'more' ? 'Favourite' : taste.state === 'hidden' ? 'Not for me' : 'More like this';
+  const tasteItems: OverflowMenuItem[] = [
+    {
+      key: 'more',
+      label: `More like ${artist.name}`,
+      checked: taste.state === 'more',
+      disabled: taste.busy,
+      onSelect: () => void taste.setMore(),
+    },
+    {
+      key: 'hide',
+      label: 'Not for me',
+      checked: taste.state === 'hidden',
+      disabled: taste.busy,
+      onSelect: () => void taste.setHidden(),
+    },
+    ...(taste.state !== 'none'
+      ? [
+          {
+            key: 'clear',
+            label: 'Clear',
+            disabled: taste.busy,
+            onSelect: () => void taste.clear(),
+          },
+        ]
+      : []),
+  ];
   return (
     <MachinedCard className="overflow-hidden">
       <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 p-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4 sm:p-4">
@@ -182,6 +211,13 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
                 Request {missingCount} missing
               </TapeDeckButton>
             )}
+            <OverflowMenu
+              label={`Taste feedback for ${artist.name}`}
+              triggerLabel={tasteLabel}
+              triggerIcon={<Compass className={`h-3.5 w-3.5 ${taste.state === 'more' ? 'text-[#e5a00d]' : ''}`} />}
+              items={tasteItems}
+              className="w-auto"
+            />
           </div>
         </div>
       </div>
@@ -239,6 +275,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   }, [canonicalId, discoveryId, onCanonicalId]);
 
   const artistName = profile?.artist.name ?? '';
+  const taste = useArtistTaste(artistName || null, onToast);
   const showsTarget = useMemo(() => (artistName ? { name: artistName } : null), [artistName]);
   const artistShows = useArtistShows(showsTarget, onToast);
   const artistImage = profile?.artist.image_url ?? undefined;
@@ -361,6 +398,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
           nativeMode={nativeMode}
           missingCount={missing.length}
           bulkBusy={requests.bulkBusy}
+          taste={taste}
           onOpenLibrary={openLibrary}
           onRequestMissing={handleRequestMissing}
           onAddArtist={() => setIsAddArtistOpen(true)}
