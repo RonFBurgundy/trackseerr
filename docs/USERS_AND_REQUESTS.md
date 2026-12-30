@@ -131,9 +131,26 @@ Users with **Report issues** can flag a problem with an album or track from its 
 - missing tracks
 - incorrect tags
 - request stuck
+- rated low (made for you from a low star rating, see below)
 - other
 
 Users follow their reports in **Requests > My issues**. Admins handle them in **Activity > Issues**. From an issue an admin can comment, resolve it, or blocklist the release and search for a new one. Users get a notice when their issue has new activity.
+
+### Report a song by rating it low
+
+With Plex, users can report a bad song without opening TrackSeerr: rate it low in Plexamp or Plex. An admin turns this on per server under **Settings > Media Management > Media Server > Turn low star ratings into issues** and picks the limit (1 to 5 stars; 1 star by default). Every hour the **Low Rating Check** task reads each user's star ratings and opens a **Rated low** issue in that user's name for every song at or under the limit, linked to the song in your library. If two people rate the same song low, the second one is added to the first issue as a comment.
+
+- **Include songs already rated** (on by default) also picks up songs rated before you turned it on. Turn it off to flag only new ratings.
+- A song is reported once. Closing its issue never brings it back while the rating stays the same. If someone raises the rating and lowers it again later, that is a new report.
+- **Clear the star when the issue is fixed** (on by default): once the issue is resolved, TrackSeerr removes the low rating from that person's Plex account, so the replaced song starts fresh.
+- Only users whose TrackSeerr account is their Plex account (signed in with Plex) are checked.
+- With Plex Pass, the Plex webhook (see [Media servers](MEDIA_SERVERS.md#plex)) reports a low rating the moment it is made. The hourly check still runs and catches anything the webhook missed.
+
+### Issues close themselves
+
+- When a new file replaces a song's file (a download or a manual import), that song's open issues about the file are resolved with a note: audio quality, corrupted file, wrong release, incorrect tags and rated low. An issue about the whole album gets a note and moves to In progress instead, since one new song doesn't fix an album.
+- Blocklisting a release or searching for a replacement from the album or song window updates the issues linked to it, the same as doing it from the issue: a note, and In progress.
+- After **Retag** or **Rename** on a song or album with open issues, TrackSeerr asks whether to close them, with an optional comment. Fixed tags can't be checked automatically, so it never closes these on its own.
 
 ## Account security
 
