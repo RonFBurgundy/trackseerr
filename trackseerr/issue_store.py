@@ -265,11 +265,13 @@ class IssueStoreMixin:
         return [dict(r) for r in rows]
 
     def record_library_health_run(self, run: dict[str, Any]) -> dict[str, Any]:
+        server_counts = run.get("server_counts")
+        server_counts_json = json.dumps(server_counts) if server_counts is not None else None
         with self._lock:
             cur = self.conn.execute(
                 "INSERT INTO library_health_runs "
-                "(started_at, finished_at, server_kind, disk_files, server_files, unindexed, stale, error) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "(started_at, finished_at, server_kind, disk_files, server_files, unindexed, stale, error, server_counts) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run["started_at"],
                     run.get("finished_at"),
@@ -279,6 +281,7 @@ class IssueStoreMixin:
                     int(run.get("unindexed") or 0),
                     int(run.get("stale") or 0),
                     run.get("error"),
+                    server_counts_json,
                 ),
             )
             self.conn.commit()
@@ -287,7 +290,20 @@ class IssueStoreMixin:
     def get_last_library_health_run(self) -> Optional[dict[str, Any]]:
         with self.reader() as conn:
             row = conn.execute("SELECT * FROM library_health_runs ORDER BY id DESC LIMIT 1").fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        d = dict(row)
+        raw_counts = d.get("server_counts")
+        if not raw_counts:
+            d["server_counts"] = []
+        else:
+            try:
+                parsed = json.loads(raw_counts)
+                d["server_counts"] = parsed if isinstance(parsed, list) else []
+            except json.JSONDecodeError as exc:
+                logger.warning("Invalid server_counts JSON in library_health_runs id=%s: %s", d.get("id"), exc)
+                d["server_counts"] = []
+        return d
 
     # -------------------------------------------------------------------------
     # Media Issues CRUD

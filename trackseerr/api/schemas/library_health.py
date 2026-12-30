@@ -26,6 +26,11 @@ class LibraryHealthGroup(ApiModel):
     suggestion: str
 
 
+class LibraryHealthServerCount(ApiModel):
+    server: str
+    files: int
+
+
 class LibraryHealthRun(ApiModel):
     id: int
     started_at: str
@@ -33,6 +38,7 @@ class LibraryHealthRun(ApiModel):
     server_kind: Optional[str] = None
     disk_files: int = 0
     server_files: int = 0
+    server_counts: list[LibraryHealthServerCount] = []
     unindexed: int = 0
     stale: int = 0
     error: Optional[str] = None
