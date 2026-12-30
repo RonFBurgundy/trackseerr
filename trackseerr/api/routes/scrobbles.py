@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from trackseerr.api.dependencies import (
     get_config,
@@ -39,6 +40,7 @@ from trackseerr import listenbrainz_auth, local_auth
 from trackseerr.config import Config
 from trackseerr.internal_auth import HEADER_SIGNATURE
 from trackseerr.models import UserListen, UserScrobbleConfig
+from trackseerr.redaction import safe_exc
 from trackseerr.scrobbling import (
     build_lastfm_client,
     forward_listen,
@@ -276,51 +278,88 @@ def _extract_webhook_payload(content_type: str, body: bytes) -> dict[str, Any]:
     return payload
 
 
+def _plex_client_for(rec: Any) -> Optional[Any]:
+    """Return the PlexClient for ``rec`` from cache or by building its adapter, or None."""
+    from trackseerr.media_servers import registry
+
+    adapter = registry.cached_adapter(rec)
+    if adapter is None:
+        adapter = registry.build_adapter(rec)
+    plex_extras = getattr(adapter, "plex_extras", None) if adapter is not None else None
+    return plex_extras() if callable(plex_extras) else None
+
+
 def _match_plex_webhook_record(
     plex_records: list[Any], payload: dict[str, Any]
 ) -> Optional[Any]:
-    """Match ``payload['Server']['uuid']`` to an already-built Plex adapter's record without connecting."""
-    from trackseerr.media_servers import registry
-
+    """Match ``payload['Server']['uuid']`` to a configured Plex adapter's record."""
     server_info = payload.get("Server") if isinstance(payload.get("Server"), dict) else {}
     server_uuid = str(server_info.get("uuid") or "").strip()
     if not server_uuid:
         return None
     for rec in plex_records:
-        adapter = registry.cached_adapter(rec)
-        plex_extras = getattr(adapter, "plex_extras", None) if adapter is not None else None
-        if callable(plex_extras) and plex_extras().machine_identifier == server_uuid:
+        client = _plex_client_for(rec)
+        if client is not None and client.machine_identifier == server_uuid:
             return rec
     return None
 
 
 def _fetch_plex_track_path(config: Config, matched_rec: Any, rating_key: Any) -> str:
     """Best-effort lookup of a Plex track's first media part file path."""
+    del config
     if rating_key in (None, ""):
         return ""
     import requests
-    from plexapi.exceptions import NotFound, PlexApiException
+    from plexapi.exceptions import PlexApiException
 
-    from trackseerr.media_servers import registry
-
-    adapter = next(
-        (
-            ad
-            for rec, ad in registry.media_servers(registry.ROLE_RATING_ISSUES, config)
-            if rec.id == matched_rec.id
-        ),
-        None,
-    )
-    if adapter is None:
+    client = _plex_client_for(matched_rec)
+    if client is None:
         return ""
     try:
-        item = adapter.plex_extras().server.fetchItem(int(rating_key))
+        item = client.server.fetchItem(int(rating_key))
         media = getattr(item, "media", None) or []
         parts = (getattr(media[0], "parts", None) or []) if media else []
         return str(getattr(parts[0], "file", "") or "") if parts else ""
-    except (NotFound, PlexApiException, requests.RequestException, ValueError) as exc:
-        logger.debug("Failed to fetch Plex item path: %s", type(exc).__name__)
+    except (PlexApiException, requests.RequestException, ValueError) as exc:
+        logger.debug("Failed to fetch Plex item path: %s", safe_exc(exc))
         return ""
+
+
+def _parse_webhook_rating(payload: dict[str, Any]) -> Optional[float]:
+    """Parse Plex webhook ``rating`` as a float (0.0 when cleared/missing), or None if invalid."""
+    raw = payload.get("rating")
+    if raw is None:
+        return 0.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_rate_user(
+    db: Database,
+    matched_rec: Any,
+    plex_records: list[Any],
+    installed: bool,
+    account: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Resolve the TrackSeerr user for a Plex ``media.rate`` webhook."""
+    title = str(account.get("title") or "").strip()
+    if title:
+        title_cf = title.casefold()
+        for link in db.list_server_user_links(server_id=matched_rec.id):
+            if str(link.get("server_username") or "").strip().casefold() == title_cf:
+                linked_user = db.get_user(str(link["user_id"]))
+                if linked_user is not None and not linked_user.get("disabled"):
+                    return linked_user
+    owner_is_admin = _resolve_owner_is_admin(matched_rec, plex_records, installed)
+    return resolve_plex_user(
+        db,
+        account.get("id"),
+        account.get("title"),
+        admin_username=get_cached_admin_username(db) if owner_is_admin else None,
+        owner_is_admin=owner_is_admin,
+    )
 
 
 def _handle_plex_rate(
@@ -344,32 +383,25 @@ def _handle_plex_rate(
     ):
         return {"status": "ignored"}
 
-    raw_rating = payload.get("rating")
-    if raw_rating is None:
-        return {"status": "ignored"}
-    try:
-        rating = float(raw_rating)
-    except (TypeError, ValueError):
-        return {"status": "ignored"}
-    if not (0 < rating <= matched_rec.rating_issue_max_stars * 2):
+    rating_key = str(meta.get("ratingKey") or "").strip()
+    rating = _parse_webhook_rating(payload)
+    if not rating_key or rating is None:
         return {"status": "ignored"}
 
     account = payload.get("Account") if isinstance(payload.get("Account"), dict) else {}
-    owner_is_admin = _resolve_owner_is_admin(matched_rec, plex_records, installed)
-    user = resolve_plex_user(
-        db,
-        account.get("id"),
-        account.get("title"),
-        admin_username=get_cached_admin_username(db) if owner_is_admin else None,
-        owner_is_admin=owner_is_admin,
-    )
+    user = _resolve_rate_user(db, matched_rec, plex_records, installed, account)
     if user is None:
         return {"status": "ignored"}
 
-    rating_key = meta.get("ratingKey")
+    if not (0 < rating <= matched_rec.rating_issue_max_stars * 2):
+        flag = db.get_rating_flag(matched_rec.id, user["id"], rating_key)
+        if flag is not None and not flag.get("clear_requested"):
+            db.delete_rating_flag(matched_rec.id, user["id"], rating_key)
+        return {"status": "ignored"}
+
     path = _fetch_plex_track_path(config, matched_rec, rating_key)
     rt = RatedTrack(
-        item_id=str(rating_key or ""),
+        item_id=rating_key,
         stars=rating / 2,
         title=str(meta.get("title") or ""),
         artist=str(meta.get("originalTitle") or meta.get("grandparentTitle") or ""),
@@ -384,7 +416,7 @@ def _handle_plex_rate(
 
 async def _read_webhook_body(request: Request) -> bytes:
     """Read and size-cap the incoming Plex webhook request body."""
-    too_large = HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Payload too large")
+    too_large = HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Payload too large")
     declared = request.headers.get("content-length")
     if declared is not None:
         try:
@@ -455,9 +487,15 @@ async def plex_webhook(
         logger.warning("Rejected malformed Plex webhook: %s", exc)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed webhook payload") from exc
 
-    matched_rec = _match_plex_webhook_record(plex_records, payload) if installed else None
+    matched_rec = (
+        await run_in_threadpool(_match_plex_webhook_record, plex_records, payload)
+        if installed
+        else None
+    )
     if payload.get("event") == "media.rate":
-        return _handle_plex_rate(db, config, matched_rec, plex_records, installed, payload)
+        return await run_in_threadpool(
+            _handle_plex_rate, db, config, matched_rec, plex_records, installed, payload
+        )
     if matched_rec is not None and registry.ROLE_SCROBBLES not in matched_rec.roles:
         return {"status": "ignored"}
 

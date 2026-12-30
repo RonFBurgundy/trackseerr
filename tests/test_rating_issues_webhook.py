@@ -154,10 +154,12 @@ def test_rate_event_creates_issue(db, config, users):
 
 def test_rate_above_threshold_ignored(db, config, users):
     rec = make_plex_record(rating_issue_max_stars=1)
+    adapter = make_mock_adapter(rec)
     tc = make_client(db, config)
     with (
         patch.object(registry, "is_installed", return_value=True),
         patch.object(registry, "records", return_value=[rec]),
+        patch.object(registry, "cached_adapter", return_value=adapter),
     ):
         r = _post_rate(tc, db, rate_payload(rating=6))
     assert r.status_code == 200
@@ -167,10 +169,12 @@ def test_rate_above_threshold_ignored(db, config, users):
 
 def test_rate_cleared_ignored(db, config, users):
     rec = make_plex_record(rating_issue_max_stars=1)
+    adapter = make_mock_adapter(rec)
     tc = make_client(db, config)
     with (
         patch.object(registry, "is_installed", return_value=True),
         patch.object(registry, "records", return_value=[rec]),
+        patch.object(registry, "cached_adapter", return_value=adapter),
     ):
         r_zero = _post_rate(tc, db, rate_payload(rating=0))
         r_missing = _post_rate(tc, db, rate_payload(rating=None))
@@ -181,10 +185,12 @@ def test_rate_cleared_ignored(db, config, users):
 
 def test_rate_role_off_ignored(db, config, users):
     rec = make_plex_record(roles=(registry.ROLE_SCROBBLES,))
+    adapter = make_mock_adapter(rec)
     tc = make_client(db, config)
     with (
         patch.object(registry, "is_installed", return_value=True),
         patch.object(registry, "records", return_value=[rec]),
+        patch.object(registry, "cached_adapter", return_value=adapter),
     ):
         r = _post_rate(tc, db, rate_payload(rating=2))
     assert r.status_code == 200
@@ -280,3 +286,126 @@ def test_rate_path_lookup_uses_registry_pairs(db, config, users):
     issues = db.list_issues(status="open")
     assert len(issues) == 1
     assert issues[0]["track_id"] == "trk-1"
+
+
+def test_blank_rating_key_ignored(db, config, users):
+    rec = make_plex_record(rating_issue_max_stars=1)
+    adapter = make_mock_adapter(rec)
+    tc = make_client(db, config)
+    missing_key_payload = rate_payload(rating=2)
+    missing_key_payload["Metadata"].pop("ratingKey")
+    with (
+        patch.object(registry, "is_installed", return_value=True),
+        patch.object(registry, "records", return_value=[rec]),
+        patch.object(registry, "cached_adapter", return_value=adapter),
+    ):
+        r_empty = _post_rate(tc, db, rate_payload(rating=2, ratingKey=""))
+        r_space = _post_rate(tc, db, rate_payload(rating=2, ratingKey="   "))
+        r_missing = _post_rate(tc, db, missing_key_payload)
+    assert r_empty.status_code == 200 and r_empty.json() == {"status": "ignored"}
+    assert r_space.status_code == 200 and r_space.json() == {"status": "ignored"}
+    assert r_missing.status_code == 200 and r_missing.json() == {"status": "ignored"}
+    assert db.list_issues(status="open") == []
+
+
+def test_linked_user_resolved_by_account_title(db, config, users):
+    db.upsert_user("u-linked", "trackseerr_bob", "local", is_admin=False)
+    rec = make_plex_record(rating_issue_max_stars=1)
+    db.insert_media_server_row(
+        {
+            "id": rec.id,
+            "kind": rec.kind,
+            "name": rec.name,
+            "url": rec.url,
+            "api_key": "tok",
+        }
+    )
+    db.link_server_user("u-linked", rec.id, "plex-999", "PlexBob", source="manual")
+    adapter = make_mock_adapter(rec)
+    tc = make_client(db, config)
+    with (
+        patch.object(registry, "is_installed", return_value=True),
+        patch.object(registry, "records", return_value=[rec]),
+        patch.object(registry, "cached_adapter", return_value=adapter),
+    ):
+        r = _post_rate(tc, db, rate_payload(rating=2, account_id=9999, title="plexbob"))
+    assert r.status_code == 200
+    assert r.json()["status"] == "flagged"
+    issues = db.list_issues(status="open")
+    assert len(issues) == 1
+    assert issues[0]["user_id"] == "u-linked"
+
+
+def test_cleared_rating_forgets_flag(db, config, users):
+    rec = make_plex_record(rating_issue_max_stars=1)
+    adapter = make_mock_adapter(rec)
+    tc = make_client(db, config)
+    with (
+        patch.object(registry, "is_installed", return_value=True),
+        patch.object(registry, "records", return_value=[rec]),
+        patch.object(registry, "cached_adapter", return_value=adapter),
+    ):
+        r1 = _post_rate(tc, db, rate_payload(rating=2, ratingKey="555"))
+        assert r1.status_code == 200 and r1.json()["status"] == "flagged"
+        assert db.get_rating_flag(rec.id, "1001", "555") is not None
+
+        # Clearing rating (0) removes unqueued flag.
+        r2 = _post_rate(tc, db, rate_payload(rating=0, ratingKey="555"))
+        assert r2.status_code == 200 and r2.json() == {"status": "ignored"}
+        assert db.get_rating_flag(rec.id, "1001", "555") is None
+
+        # Rating above limit also removes unqueued flag.
+        r3 = _post_rate(tc, db, rate_payload(rating=2, ratingKey="555"))
+        assert r3.status_code == 200 and r3.json()["status"] == "flagged"
+        r4 = _post_rate(tc, db, rate_payload(rating=8, ratingKey="555"))
+        assert r4.status_code == 200 and r4.json() == {"status": "ignored"}
+        assert db.get_rating_flag(rec.id, "1001", "555") is None
+
+        # Flag with clear_requested=1 is preserved.
+        r5 = _post_rate(tc, db, rate_payload(rating=2, ratingKey="556"))
+        issue_id = r5.json()["issue_id"]
+        db.request_rating_clear(issue_id)
+        r6 = _post_rate(tc, db, rate_payload(rating=0, ratingKey="556"))
+        assert r6.status_code == 200 and r6.json() == {"status": "ignored"}
+        pending = db.get_rating_flag(rec.id, "1001", "556")
+        assert pending is not None and pending["clear_requested"] == 1
+
+
+def test_uncached_adapter_still_fetches_path(db, config, users):
+    from trackseerr.models import LibraryAlbum, LibraryArtist, LibraryTrack
+
+    db.upsert_library_artist(LibraryArtist(id="artist-1", name="Artist", monitored=True))
+    db.upsert_library_album(LibraryAlbum(id="album-1", artist_id="artist-1", title="Album"))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-uncached",
+            album_id="album-1",
+            artist_id="artist-1",
+            title="Track",
+            track_number=1,
+        )
+    )
+    db.upsert_library_file(
+        {
+            "track_id": "trk-uncached",
+            "album_id": "album-1",
+            "artist_id": "artist-1",
+            "file_path": "/music/artist/uncached.flac",
+        }
+    )
+    rec = make_plex_record(rating_issue_max_stars=1)
+    adapter = make_mock_adapter(rec, file_path="/music/artist/uncached.flac")
+    tc = make_client(db, config)
+    with (
+        patch.object(registry, "is_installed", return_value=True),
+        patch.object(registry, "records", return_value=[rec]),
+        patch.object(registry, "cached_adapter", return_value=None),
+        patch.object(registry, "build_adapter", return_value=adapter) as build_mock,
+    ):
+        r = _post_rate(tc, db, rate_payload(rating=2))
+    assert r.status_code == 200
+    assert r.json()["status"] == "flagged"
+    assert build_mock.call_count >= 1
+    issues = db.list_issues(status="open")
+    assert len(issues) == 1
+    assert issues[0]["track_id"] == "trk-uncached"

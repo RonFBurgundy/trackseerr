@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Generator
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from trackseerr import rating_issues as ri
 from trackseerr import task_manager
 from trackseerr.config import Config
 from trackseerr.media_servers import registry
+from trackseerr.scrobbling import PLEX_ADMIN_USERNAME_KEY
 from trackseerr.storage import Database
 
 
@@ -40,6 +42,8 @@ def _make_record(
     max_stars: int = 1,
     existing: bool = True,
     clear_on_fix: bool = True,
+    is_login: bool = True,
+    music_section: str = "",
     path_mapping: dict[str, Any] | None = None,
 ) -> registry.ServerRecord:
     return registry.ServerRecord(
@@ -49,7 +53,9 @@ def _make_record(
         source="settings",
         url="http://plex:32400",
         api_key="tok",
+        music_section=music_section,
         roles=frozenset({registry.ROLE_RATING_ISSUES}),
+        is_login=is_login,
         rating_issue_max_stars=max_stars,
         rating_issue_existing=existing,
         rating_issue_clear_on_fix=clear_on_fix,
@@ -380,3 +386,265 @@ def test_task_registered() -> None:
     assert task_manager.WORKER_THREAD_TASKS["RatingIssueWorkerThread"] == "rating_issue_sweep"
     assert task_manager.WORKER_THREAD_TASKS["ManualRatingIssueTask"] == "rating_issue_sweep"
     assert "rating_issue_sweep" in task_manager.PAUSABLE_TASKS
+
+
+def _seed_server_row(db: Database, rec: registry.ServerRecord) -> None:
+    db.insert_media_server_row(
+        {
+            "id": rec.id,
+            "kind": rec.kind,
+            "name": rec.name,
+            "url": rec.url,
+            "api_key": rec.api_key,
+        }
+    )
+
+
+def test_linked_user_swept_by_server_username(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "local_alice", "alice@x.test", is_admin=False)
+    rec = _make_record(is_login=False)
+    _seed_server_row(db, rec)
+    db.link_server_user("u1", rec.id, "plex-uid-1", "plex_alice", source="manual")
+    handle = _plex_server([[_plex_track("rk-1", 2.0)]])
+    adapter = _make_plex_adapter({"plex_alice": handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
+    adapter.plex_extras().get_user_server.assert_called_once_with("plex_alice", "admin")
+    assert db.list_issues()[0]["user_id"] == "u1"
+
+
+def test_disabled_user_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    with db._lock:
+        db.conn.execute("UPDATE users SET disabled = 1 WHERE id = 'u1'")
+        db.conn.commit()
+    rec = _make_record()
+    adapter = _make_plex_adapter(
+        {
+            "alice": _plex_server([[_plex_track("rk-1", 2.0)]]),
+            "bob": _plex_server([[_plex_track("rk-2", 2.0)]]),
+        }
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["user_id"] == "u2"
+
+
+def test_two_users_same_plex_account_deduped(
+    db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    rec = _make_record()
+    _seed_server_row(db, rec)
+    db.link_server_user("u1", rec.id, "plex-1", "SharedPlex", source="manual")
+    db.link_server_user("u2", rec.id, "plex-1", "sharedplex", source="manual")
+    adapter = _make_plex_adapter({"SharedPlex": _plex_server([[_plex_track("rk-1", 2.0)]])})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    with caplog.at_level("INFO"):
+        res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
+    assert adapter.plex_extras().get_user_server.call_count == 1
+    assert db.list_issues()[0]["user_id"] == "u1"
+    assert any("duplicate Plex account" in msg for msg in caplog.messages)
+
+
+def test_owner_handle_only_once(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=True)
+    db.upsert_user("u3", "carol", "carol@x.test", is_admin=True)
+    rec = _make_record()
+    owner_handle = _plex_server([[_plex_track("rk-1", 2.0)]])
+
+    # Prefers the user matching admin_username.
+    adapter = _make_plex_adapter(
+        {"alice": owner_handle, "bob": owner_handle, "carol": owner_handle},
+        admin_username="carol",
+    )
+    adapter.plex_extras().server = owner_handle
+    handles, errors = ri.user_server_handles(db, adapter.plex_extras(), rec)
+    assert errors == 0
+    assert [u["username"] for u, _ in handles] == ["carol"]
+
+    # Without an admin_username match, prefers the first admin.
+    adapter_no_match = _make_plex_adapter(
+        {"alice": owner_handle, "bob": owner_handle, "carol": owner_handle},
+        admin_username="",
+    )
+    adapter_no_match.plex_extras().server = owner_handle
+    handles2, errors2 = ri.user_server_handles(db, adapter_no_match.plex_extras(), rec)
+    assert errors2 == 0
+    assert [u["username"] for u, _ in handles2] == ["bob"]
+
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+    res = ri.run_rating_issue_sweep(db, _cfg())
+    assert res["users"] == 1
+    assert res["issues"] == 1
+    assert db.list_issues()[0]["user_id"] == "u3"
+
+
+def test_non_login_server_needs_link(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    db.set_scrobble_state(PLEX_ADMIN_USERNAME_KEY, "cached_owner")
+    rec = _make_record(is_login=False)
+    _seed_server_row(db, rec)
+    db.link_server_user("u2", rec.id, "plex-bob-id", "plex_bob", source="manual")
+    adapter = _make_plex_adapter(
+        {"plex_bob": _plex_server([[_plex_track("rk-1", 2.0)]])},
+        admin_username="",
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
+    adapter.plex_extras().get_user_server.assert_called_once_with("plex_bob", None)
+    assert db.list_issues()[0]["user_id"] == "u2"
+
+
+def test_music_section_limits_scan() -> None:
+    music_calls: list[dict[str, Any]] = []
+    audio_calls: list[dict[str, Any]] = []
+
+    def _music_search(**kwargs: Any) -> list[Any]:
+        music_calls.append(kwargs)
+        return [_plex_track("rk-music", 2.0)]
+
+    def _audio_search(**kwargs: Any) -> list[Any]:
+        audio_calls.append(kwargs)
+        return [_plex_track("rk-audio", 2.0)]
+
+    sec_music = SimpleNamespace(type="artist", title="Music", search=_music_search)
+    sec_audio = SimpleNamespace(type="artist", title="Audiobooks", search=_audio_search)
+    server = SimpleNamespace(library=SimpleNamespace(sections=lambda: [sec_music, sec_audio]))
+
+    rated = ri.read_low_ratings(server, "music", max_stars=1)
+    assert [r.item_id for r in rated] == ["rk-music"]
+    assert len(music_calls) == 1
+    assert len(audio_calls) == 0
+
+    # Non-matching section falls back to the first music section only.
+    rated_fallback = ri.read_low_ratings(server, "Does Not Exist", max_stars=1)
+    assert [r.item_id for r in rated_fallback] == ["rk-music"]
+    assert len(audio_calls) == 0
+
+    # Blank section scans all music sections.
+    rated_all = ri.read_low_ratings(server, "", max_stars=1)
+    assert [r.item_id for r in rated_all] == ["rk-music", "rk-audio"]
+    assert len(audio_calls) == 1
+
+
+def test_sqlite_error_one_user_continues(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    rec = _make_record()
+    adapter = _make_plex_adapter(
+        {
+            "alice": _plex_server([[_plex_track("rk-1", 2.0)]]),
+            "bob": _plex_server([[_plex_track("rk-2", 2.0)]]),
+        }
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+    real_sweep = ri.sweep_user
+
+    def _flaky_sweep(
+        database: Database,
+        record: registry.ServerRecord,
+        user: dict[str, Any],
+        handle: Any,
+        now_iso: str,
+    ) -> dict[str, int]:
+        if user["username"] == "alice":
+            raise sqlite3.OperationalError("database is locked")
+        return real_sweep(database, record, user, handle, now_iso)
+
+    monkeypatch.setattr(ri, "sweep_user", _flaky_sweep)
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["errors"] == 1
+    assert res["users"] == 2
+    assert res["issues"] == 1
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["user_id"] == "u2"
+
+
+def test_handle_network_error_counted(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    db.upsert_user("u3", "carol", "carol@x.test", is_admin=False)
+    rec = _make_record()
+    adapter = _make_plex_adapter(
+        {
+            "alice": requests.ConnectionError("plex unreachable"),
+            "bob": _plex_server([[_plex_track("rk-1", 2.0)]]),
+            "carol": NotFound("no plex account"),
+        }
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 1}
+
+
+def test_unmatched_second_user_attaches(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    rec = _make_record()
+    track = _plex_track("rk-unmatched", 2.0, file_path="/unmatched/song.flac")
+    adapter = _make_plex_adapter(
+        {
+            "alice": _plex_server([[track]]),
+            "bob": _plex_server([[track]]),
+        }
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["issues"] == 2
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["track_id"] is None
+    assert issues[0]["user_id"] == "u1"
+    comments = db.list_issue_comments(issues[0]["id"])
+    assert len(comments) == 1
+    assert comments[0]["body"] == "Also rated 1 star by bob in Home Plex."
+    bob_flag = db.get_rating_flag(rec.id, "u2", "rk-unmatched")
+    assert bob_flag is not None
+    assert bob_flag["issue_id"] == issues[0]["id"]
+
+
+def test_also_rated_comment_keeps_reporter_unread(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    rec = _make_record(path_mapping={"server_prefix": "/data/music", "local_prefix": "/music"})
+    track = _plex_track("rk-1", 2.0, file_path="/data/music/Artist/Album/01.flac")
+    adapter = _make_plex_adapter(
+        {
+            "alice": _plex_server([[track]]),
+            "bob": _plex_server([[track]]),
+        }
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    ri.run_rating_issue_sweep(db, _cfg())
+
+    issue = db.list_issues()[0]
+    assert issue["reporter_seen_at"] is None
+    assert issue["last_staff_activity_at"] is not None

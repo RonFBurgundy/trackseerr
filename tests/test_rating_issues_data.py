@@ -220,3 +220,61 @@ def test_migration_v147_idempotent() -> None:
             db.conn.commit()
     finally:
         db.close()
+
+
+def test_pending_clear_survives_delete_except() -> None:
+    db = Database(":memory:")
+    try:
+        db.upsert_user("u1", "alice", "a@example.com")
+        db.upsert_rating_flag("s1", "u1", "item-1", stars=1.0, track_id=None, issue_id=None)
+        db.upsert_rating_flag("s1", "u1", "item-2", stars=1.0, track_id=None, issue_id="iss-2")
+        db.upsert_rating_flag("s1", "u1", "item-3", stars=1.0, track_id=None, issue_id=None)
+        db.request_rating_clear("iss-2")
+
+        # Non-empty keep set (<= 500 branch)
+        deleted = db.delete_rating_flags_except("s1", "u1", ["item-3"])
+        assert deleted == 1
+        assert db.get_rating_flag("s1", "u1", "item-1") is None
+        assert db.get_rating_flag("s1", "u1", "item-2") is not None
+        assert db.get_rating_flag("s1", "u1", "item-3") is not None
+
+        # Empty keep set branch
+        deleted_empty = db.delete_rating_flags_except("s1", "u1", [])
+        assert deleted_empty == 1
+        assert db.get_rating_flag("s1", "u1", "item-3") is None
+        assert db.get_rating_flag("s1", "u1", "item-2") is not None
+
+        # Large keep set (> 500 chunked branch)
+        db.upsert_rating_flag("s1", "u1", "item-4", stars=1.0, track_id=None, issue_id=None)
+        deleted_large = db.delete_rating_flags_except("s1", "u1", [f"keep-{i}" for i in range(505)])
+        assert deleted_large == 1
+        assert db.get_rating_flag("s1", "u1", "item-4") is None
+        pending = db.get_rating_flag("s1", "u1", "item-2")
+        assert pending is not None
+        assert pending["clear_requested"] == 1
+    finally:
+        db.close()
+
+
+def test_server_delete_removes_flags() -> None:
+    db = Database(":memory:")
+    try:
+        db.upsert_user("u1", "alice", "a@example.com")
+        s1 = db.insert_media_server_row(
+            {"kind": "plex", "name": "Plex 1", "url": "http://plex1:32400", "api_key": "t1"}
+        )
+        s2 = db.insert_media_server_row(
+            {"kind": "plex", "name": "Plex 2", "url": "http://plex2:32400", "api_key": "t2"}
+        )
+        db.upsert_rating_flag(s1["id"], "u1", "item-1", stars=1.0, track_id=None, issue_id=None)
+        db.mark_rating_sweep(s1["id"], "u1", "2026-01-01T00:00:00Z")
+        db.upsert_rating_flag(s2["id"], "u1", "item-1", stars=1.0, track_id=None, issue_id=None)
+        db.mark_rating_sweep(s2["id"], "u1", "2026-01-01T00:00:00Z")
+
+        assert db.delete_media_server_row(s1["id"]) is True
+        assert db.get_rating_flag(s1["id"], "u1", "item-1") is None
+        assert db.get_rating_sweep(s1["id"], "u1") is None
+        assert db.get_rating_flag(s2["id"], "u1", "item-1") is not None
+        assert db.get_rating_sweep(s2["id"], "u1") is not None
+    finally:
+        db.close()

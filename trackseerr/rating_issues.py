@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 import requests
-from plexapi.exceptions import BadRequest, NotFound, PlexApiException, Unauthorized
+from plexapi.exceptions import NotFound, PlexApiException
 
 from trackseerr import path_mapping
 from trackseerr.clients.plex import PlexCloudCallsBlocked, music_sections
@@ -25,7 +25,7 @@ from trackseerr.task_manager import TRIGGER_SCHEDULED, record_task_run, wait_for
 logger = logging.getLogger(__name__)
 
 _PAGE_SIZE = 500
-_SKIP_USER_ERRORS = (NotFound, BadRequest, Unauthorized, PlexCloudCallsBlocked, requests.RequestException)
+_NO_ACCOUNT_ERRORS = (NotFound, PlexCloudCallsBlocked)
 
 
 @dataclass
@@ -74,12 +74,22 @@ def _parse_rated_track(track: Any, max_stars: int) -> Optional[RatedTrack]:
     )
 
 
+def _target_music_sections(server_handle: Any, music_section: str) -> list[Any]:
+    """Return music sections to scan: case-insensitive match (or first) when ``music_section`` is set."""
+    sections = music_sections(server_handle, music_section or None)
+    pref = (music_section or "").strip().casefold()
+    if not pref or not sections:
+        return sections
+    matched = [s for s in sections if str(getattr(s, "title", "") or "").strip().casefold() == pref]
+    return matched if matched else [sections[0]]
+
+
 def read_low_ratings(server_handle: Any, music_section: str, max_stars: int) -> list[RatedTrack]:
     """Read tracks from Plex music sections rated at or below ``max_stars`` (1-5)."""
     results: list[RatedTrack] = []
     # Plex's >>= and <<= filter operators are strict (< / >), so widen the query and re-check in Python.
     filters = {"userRating>>=": 0, "userRating<<=": max_stars * 2 + 1}
-    for section in music_sections(server_handle, music_section or None):
+    for section in _target_music_sections(server_handle, music_section):
         start = 0
         while True:
             tracks = list(
@@ -115,24 +125,115 @@ def match_library_track(db: Database, record: registry.ServerRecord, path: str) 
     return str(row["track_id"]) if row and row.get("track_id") else None
 
 
-def user_server_handles(db: Database, plex_client: Any) -> list[tuple[dict[str, Any], Any]]:
-    """Resolve a Plex server handle for each TrackSeerr user who has a Plex account on it."""
-    admin_username = plex_client._get_admin_username() or db.get_scrobble_state(PLEX_ADMIN_USERNAME_KEY) or None
-    handles: list[tuple[dict[str, Any], Any]] = []
+def _resolve_plex_username(
+    db: Database, user: dict[str, Any], record: registry.ServerRecord
+) -> Optional[str]:
+    """Return the Plex username for ``user`` on ``record``, or None if disabled or unlinked."""
+    if user.get("disabled"):
+        return None
+    link = db.get_server_user_link(user["id"], record.id)
+    linked = str((link or {}).get("server_username") or "").strip()
+    if linked:
+        return linked
+    if record.is_login:
+        return str(user.get("username") or "").strip() or None
+    return None
+
+
+def _pick_owner_index(
+    resolved: list[tuple[dict[str, Any], str, Any]],
+    owner_indices: list[int],
+    admin_username: Optional[str],
+) -> int:
+    """Choose the single winning user index for the Plex owner handle."""
+    if admin_username:
+        admin_cf = admin_username.casefold()
+        for idx in owner_indices:
+            user, plex_username, _ = resolved[idx]
+            if plex_username.casefold() == admin_cf or str(user.get("username") or "").casefold() == admin_cf:
+                return idx
+    for idx in owner_indices:
+        if resolved[idx][0].get("is_admin"):
+            return idx
+    return owner_indices[0]
+
+
+def _dedupe_owner_handles(
+    resolved: list[tuple[dict[str, Any], str, Any]],
+    owner_server: Any,
+    admin_username: Optional[str],
+) -> list[tuple[dict[str, Any], Any]]:
+    """Keep at most one TrackSeerr user holding ``owner_server``, preferring admin_username then first admin."""
+    if owner_server is None:
+        return [(user, handle) for user, _, handle in resolved]
+    owner_indices = [i for i, (_, _, handle) in enumerate(resolved) if handle is owner_server]
+    if len(owner_indices) <= 1:
+        return [(user, handle) for user, _, handle in resolved]
+    winner_idx = _pick_owner_index(resolved, owner_indices, admin_username)
+    winner_name = resolved[winner_idx][0]["username"]
+    dropped = {i for i in owner_indices if i != winner_idx}
+    for idx in sorted(dropped):
+        logger.info(
+            "rating issues: skipping user %s (owner handle already assigned to %s)",
+            resolved[idx][0]["username"],
+            winner_name,
+        )
+    return [(user, handle) for i, (user, _, handle) in enumerate(resolved) if i not in dropped]
+
+
+def user_server_handles(
+    db: Database, plex_client: Any, record: registry.ServerRecord
+) -> tuple[list[tuple[dict[str, Any], Any]], int]:
+    """Resolve a Plex server handle for each eligible TrackSeerr user on ``record``."""
+    admin_username = (
+        plex_client._get_admin_username()
+        or (db.get_scrobble_state(PLEX_ADMIN_USERNAME_KEY) if record.is_login else None)
+        or None
+    )
+    seen_plex_names: set[str] = set()
+    resolved: list[tuple[dict[str, Any], str, Any]] = []
+    errors = 0
     for user in db.list_users():
+        plex_username = _resolve_plex_username(db, user, record)
+        if not plex_username:
+            continue
+        key = plex_username.casefold()
+        if key in seen_plex_names:
+            logger.info(
+                "rating issues: skipping user %s (duplicate Plex account %s)",
+                user["username"],
+                plex_username,
+            )
+            continue
+        seen_plex_names.add(key)
         try:
-            handle = plex_client.get_user_server(user["username"], admin_username)
-        except _SKIP_USER_ERRORS as exc:
+            handle = plex_client.get_user_server(plex_username, admin_username)
+        except _NO_ACCOUNT_ERRORS as exc:
             logger.info("rating issues: skipping user %s: %s", user["username"], safe_exc(exc))
             continue
-        handles.append((user, handle))
-    return handles
+        except (PlexApiException, requests.RequestException) as exc:
+            errors += 1
+            logger.warning("rating issues: failed resolving user %s: %s", user["username"], safe_exc(exc))
+            continue
+        resolved.append((user, plex_username, handle))
+    owner_server = getattr(plex_client, "server", None)
+    return _dedupe_owner_handles(resolved, owner_server, admin_username), errors
 
 
 def _format_stars(stars: float) -> str:
     """Format a 0.5-5.0 star rating as '1 star', '2 stars', or '1.5 stars'."""
     text = f"{stars:.1f}".rstrip("0").rstrip(".")
     return f"{text} star" if text == "1" else f"{text} stars"
+
+
+def _find_open_issue_id(
+    db: Database, record: registry.ServerRecord, item_id: str, track_id: Optional[str]
+) -> Optional[str]:
+    """Return an existing open/in-progress low-rating issue id for a track or unmatched server item."""
+    if track_id:
+        existing = db.find_open_rating_issue_for_track(track_id)
+        return str(existing["id"]) if existing is not None else None
+    return db.find_open_rating_issue_for_item(record.id, item_id)
 
 
 def flag_rating(
@@ -157,19 +258,18 @@ def flag_rating(
         return None
 
     stars_text = _format_stars(rt.stars)
-    if track_id:
-        existing = db.find_open_rating_issue_for_track(track_id)
-        if existing is not None:
-            issue_id = str(existing["id"])
-            db.add_issue_comment(
-                issue_id,
-                None,
-                f"Also rated {stars_text} by {user['username']} in {record.name}.",
-                is_admin=False,
-                is_system=True,
-            )
-            db.upsert_rating_flag(record.id, user["id"], rt.item_id, rt.stars, track_id, issue_id)
-            return issue_id
+    existing_issue_id = _find_open_issue_id(db, record, rt.item_id, track_id)
+    if existing_issue_id is not None:
+        db.add_issue_comment(
+            existing_issue_id,
+            None,
+            f"Also rated {stars_text} by {user['username']} in {record.name}.",
+            is_admin=False,
+            is_system=True,
+            staff=True,
+        )
+        db.upsert_rating_flag(record.id, user["id"], rt.item_id, rt.stars, track_id, existing_issue_id)
+        return existing_issue_id
 
     owner = db.library_track_owner_ids(track_id) if track_id else None
     album_id = owner[0] if owner else None
@@ -194,34 +294,48 @@ def flag_rating(
     return issue_id
 
 
+def _is_low_rating(raw_rating: Any, max_stars: int) -> bool:
+    """Return True when ``raw_rating`` is a numeric Plex rating within ``(0, max_stars * 2]``."""
+    if raw_rating is None:
+        return False
+    try:
+        rating_val = float(raw_rating)
+    except (TypeError, ValueError):
+        return False
+    return 0 < rating_val <= max_stars * 2
+
+
 def clear_fixed_ratings(
     db: Database,
     record: registry.ServerRecord,
     user: dict[str, Any],
     handle: Any,
-) -> int:
-    """Clear Plex star ratings for resolved low-rating issues on ``record`` for ``user``."""
+) -> set[str]:
+    """Clear Plex star ratings for resolved low-rating issues on ``record`` for ``user``.
+
+    Returns item_ids handled (cleared, found not-low, or NotFound); flags are deleted in ``sweep_user``.
+    """
     if not record.rating_issue_clear_on_fix:
-        return 0
-    cleared = 0
+        return set()
+    handled: set[str] = set()
     for flag in db.list_rating_clears(record.id, user["id"]):
         item_id = str(flag["item_id"])
         try:
-            handle.fetchItem(int(item_id)).rate(None)
+            item = handle.fetchItem(int(item_id))
+            if _is_low_rating(getattr(item, "userRating", None), record.rating_issue_max_stars):
+                item.rate(None)
         except NotFound:
-            db.delete_rating_flag(record.id, user["id"], item_id)
-            cleared += 1
+            handled.add(item_id)
         except (PlexApiException, requests.RequestException, ValueError) as exc:
             logger.warning(
                 "rating issues: failed to clear rating for %s on %s: %s",
                 user["username"],
                 record.name,
-                type(exc).__name__,
+                safe_exc(exc),
             )
         else:
-            db.delete_rating_flag(record.id, user["id"], item_id)
-            cleared += 1
-    return cleared
+            handled.add(item_id)
+    return handled
 
 
 def sweep_user(
@@ -232,15 +346,32 @@ def sweep_user(
     now_iso: str,
 ) -> dict[str, int]:
     """Sweep low star ratings for one user on one Plex server."""
-    cleared = clear_fixed_ratings(db, record, user, handle)
+    handled_clears = clear_fixed_ratings(db, record, user, handle)
     seen = db.get_rating_sweep(record.id, user["id"])
     create = seen is not None or record.rating_issue_existing
     rated = read_low_ratings(handle, record.music_section, record.rating_issue_max_stars)
+    rated_ids = {rt.item_id for rt in rated}
+
+    cleared = 0
+    for item_id in handled_clears:
+        if item_id in rated_ids:
+            logger.warning(
+                "rating issues: cleared rating for item %s (%s on %s) still appears low; keeping flag",
+                item_id,
+                user["username"],
+                record.name,
+            )
+        else:
+            db.delete_rating_flag(record.id, user["id"], item_id)
+            cleared += 1
+
     issues = 0
     for rt in rated:
+        if rt.item_id in handled_clears:
+            continue
         if flag_rating(db, record, user, rt, create_issue=create) is not None:
             issues += 1
-    db.delete_rating_flags_except(record.id, user["id"], {rt.item_id for rt in rated})
+    db.delete_rating_flags_except(record.id, user["id"], rated_ids)
     db.mark_rating_sweep(record.id, user["id"], now_iso)
     return {"rated": len(rated), "issues": issues, "cleared": cleared}
 
@@ -263,13 +394,20 @@ def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
         client = adapter.plex_extras()
         if client is None:
             continue
-        for user, handle in user_server_handles(db, client):
+        try:
+            handles, handle_errors = user_server_handles(db, client, rec)
+        except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
+            errors += 1
+            logger.warning("rating issues: resolving users on %s failed: %s", rec.name, safe_exc(exc))
+            continue
+        errors += handle_errors
+        for user, handle in handles:
             users += 1
             try:
                 res = sweep_user(db, rec, user, handle, now_iso)
-            except (PlexApiException, requests.RequestException) as exc:
+            except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
                 errors += 1
-                logger.warning("rating issues: %s on %s failed: %s", user["username"], rec.name, type(exc).__name__)
+                logger.warning("rating issues: %s on %s failed: %s", user["username"], rec.name, safe_exc(exc))
             else:
                 rated += res["rated"]
                 issues += res["issues"]
@@ -313,7 +451,10 @@ class RatingIssueWorker:
         def _loop() -> None:
             if not self._stop_event.wait(initial_delay):
                 while not self._stop_event.is_set():
-                    self.run_once(db, config)
+                    try:
+                        self.run_once(db, config)
+                    except Exception as exc:
+                        logger.exception("RatingIssueWorker: unexpected error: %s", safe_exc(exc))
                     if wait_for_next_cycle(self._stop_event, cycle_interval):
                         break
             with self._lock:
