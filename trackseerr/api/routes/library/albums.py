@@ -147,6 +147,9 @@ def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any
     result["missing_track_count"] = _missing_monitored_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["collecting_missing_track_count"] = _collecting_missing_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     _attach_album_at_home(db, [result])
+    if result.get("track_count") is None:
+        result["track_count"] = len(tracks)
+    result["track_file_count"] = sum(1 for t in tracks if t.get("has_file"))
     result["tracks"] = tracks
     return result
 

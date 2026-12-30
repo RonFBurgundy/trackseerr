@@ -464,7 +464,7 @@ class TestActions:
         assert res.json()["result"]["release"] == "Bad.Release.FLAC"
         assert search.call_count == 1 and search.call_args.args[1] == "alb-1"
         assert test_db.is_blocklisted(release_title="Bad.Release.FLAC")
-        assert test_db.list_issue_comments(issue["id"])[-1]["body"] == "Admin ran: Blocklist release and search again"
+        assert test_db.list_issue_comments(issue["id"])[-1]["body"] == "Admin ran: Reject current release"
         assert res.json()["issue"]["status"] == "in_progress"
 
     def test_track_issue_blocklist_and_research_stays_per_track(self, client, hdr, library, test_db):
@@ -482,15 +482,37 @@ class TestActions:
         assert res.status_code == 200, res.text
         assert search.called and not album_search.called
 
-    def test_blocklist_and_research_409_when_source_unknown(self, client, hdr, library, test_db):
+    def test_blocklist_and_research_searches_when_source_unknown(self, client, hdr, library, test_db):
         issue = _create(client, hdr["admin"], issue_type="wrong_release", album_id="alb-1")
-        with patch.object(issues_mod.backlog_worker, "queue_album_replacement") as search:
+        with patch.object(issues_mod.backlog_worker, "queue_album_replacement", return_value={"queued": 1}) as search:
             res = self._action(client, hdr["admin"], issue["id"], "blocklist_and_research")
-        assert res.status_code == 409 and "not on record" in res.json()["detail"]
-        search.assert_not_called()
+        assert res.status_code == 200, res.text
+        result = res.json()["result"]
+        assert result["blocklisted"] is False
+        assert result["release"] is None
+        assert result["releases"] == []
+        assert "could not be identified" in result["message"]
+        assert search.call_count == 1 and search.call_args.args[1] == "alb-1"
         assert test_db.conn.execute("SELECT COUNT(*) FROM download_blocklist").fetchone()[0] == 0
-        assert test_db.get_issue(issue["id"])["status"] == "open"
-        assert test_db.list_issue_comments(issue["id"]) == []
+        assert res.json()["issue"]["status"] == "in_progress"
+        assert test_db.list_issue_comments(issue["id"])[-1]["body"] == "Admin ran: Reject current release"
+
+    def test_track_issue_blocklist_and_research_searches_when_source_unknown(self, client, hdr, library, test_db):
+        track_id = test_db.list_library_tracks(album_id="alb-1", limit=1)[0]["id"]
+        issue = _create(client, hdr["admin"], issue_type="wrong_release", album_id="alb-1", track_id=track_id)
+        with (
+            patch.object(issues_mod.backlog_worker, "queue_album_replacement") as album_search,
+            patch.object(issues_mod.wanted_routes, "search_tracks_for_replacement", return_value={"queued": 1}) as search,
+        ):
+            res = self._action(client, hdr["admin"], issue["id"], "blocklist_and_research")
+        assert res.status_code == 200, res.text
+        result = res.json()["result"]
+        assert result["blocklisted"] is False
+        assert result["release"] is None
+        assert "could not be identified" in result["message"]
+        assert search.called and not album_search.called
+        assert res.json()["issue"]["status"] == "in_progress"
+        assert test_db.list_issue_comments(issue["id"])[-1]["body"] == "Admin ran: Reject current release"
 
     def test_rematch_returns_scope_payload_with_no_side_effect(self, client, hdr, library, test_db):
         issue = _create(client, hdr["admin"], issue_type="incorrect_tags", album_id="alb-1")
