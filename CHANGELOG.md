@@ -21,6 +21,7 @@ heading becomes the version and date.
 - **Needs review shows each media server's own file count.** With Plex and Navidrome both checked it used to add them together ("62,767 in Plex"); it now lists each server separately.
 - **Albums opened from Issues have their file tools back.** Delete files… and Reject current release were greyed out or hidden there.
 - **Reject current release on an issue always searches.** It was called "Blocklist & search again" and refused when TrackSeerr didn't know which release the files came from (files from before TrackSeerr). Now it blocklists the release when it's known and searches for another either way, like it does in the Library.
+- **Alert badges on the navigation keys no longer push the icon aside.** The Requests and Activity counts and the bell's unread count now sit on the corner of the icon, on phones and desktop, and the counts also show at tablet and laptop widths where they used to be hidden.
 - **History shows where older files came from.** Songs that were in your library before TrackSeerr say so at the top of History instead of starting at a later action like a retag. New files found by a library scan get a "Found in library scan" entry.
 
 ## [0.13.7] - 2026-12-29 "Discovery"
