@@ -23395,6 +23395,8 @@ export interface operations {
                 status?: string | null;
                 media_title?: string | null;
                 artist?: string | null;
+                track_id?: string | null;
+                album_id?: string | null;
             };
             header?: never;
             path?: never;

@@ -98,6 +98,7 @@ export * from './useLibraryHealthCount';
 export * from './useSeedCleanup';
 export * from './useSlskdChallenges';
 export * from './useCollapsibleChrome';
+export * from './useCloseIssuesPrompt';
 export * from './useModalHistory';
 export * from './useSearchShortcut';
 export * from './useLibraryDrilldown';

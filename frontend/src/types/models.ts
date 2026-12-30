@@ -401,6 +401,8 @@ export interface IssueListFilters {
   status?: IssueStatus;
   media_title?: string;
   artist?: string;
+  track_id?: string;
+  album_id?: string;
 }
 
 export type IssueOpenCount = Schema<'IssueCount'>;
