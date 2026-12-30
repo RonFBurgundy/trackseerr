@@ -34,6 +34,7 @@ _EDITABLE = (
     "rating_issue_max_stars",
     "rating_issue_existing",
     "rating_issue_clear_on_fix",
+    "rating_issue_albums",
     "link_url",
     "sort_order",
 )
@@ -48,13 +49,14 @@ _BOOL_COLUMNS = (
     "use_rating_issues",
     "rating_issue_existing",
     "rating_issue_clear_on_fix",
+    "rating_issue_albums",
     "is_login",
 )
 _COLUMNS = (
     "id, kind, source, name, url, username, password, api_key, credentials_type, "
     "music_section, verify_ssl, enabled, use_refresh, use_playlists, use_users, "
     "use_scrobbles, use_ratings, use_rating_issues, rating_issue_max_stars, rating_issue_existing, "
-    "rating_issue_clear_on_fix, is_login, path_mapping_json, link_url, sort_order, created_at, updated_at"
+    "rating_issue_clear_on_fix, rating_issue_albums, is_login, path_mapping_json, link_url, sort_order, created_at, updated_at"
 )
 
 
@@ -480,6 +482,18 @@ class MediaServerStoreMixin:
                 "WHERE issue_type = 'low_rating' AND track_id = ? AND status IN ('open', 'in_progress') "
                 "ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (track_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def find_open_rating_issue_for_album(self, album_id: str) -> Optional[dict[str, Any]]:
+        """Return the newest open/in-progress album-level ``low_rating`` issue for ``album_id``, or None."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT * FROM media_issues "
+                "WHERE issue_type = 'low_rating' AND album_id = ? AND track_id IS NULL "
+                "AND status IN ('open', 'in_progress') "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (album_id,),
             ).fetchone()
         return dict(row) if row else None
 

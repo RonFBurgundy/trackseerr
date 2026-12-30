@@ -55,6 +55,7 @@ def test_fresh_db_has_media_servers_table(tmp_path: Path) -> None:
             "rating_issue_max_stars",
             "rating_issue_existing",
             "rating_issue_clear_on_fix",
+            "rating_issue_albums",
             "is_login",
             "path_mapping_json",
             "sort_order",

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from trackseerr.config import Config
 from trackseerr.media_servers import registry, server_settings
 from trackseerr.media_servers.server_settings import ServerSettingsError
 from trackseerr.models import IssueType
-from trackseerr.storage import Database
+from trackseerr.storage import SCHEMA_VERSION, Database
 
 
 def _plex_payload(**overrides: object) -> dict[str, object]:
@@ -219,6 +221,91 @@ def test_find_open_rating_issue_for_track() -> None:
         found = db.find_open_rating_issue_for_track("track-1")
         assert found is not None
         assert found["id"] == "iss-open"
+    finally:
+        db.close()
+
+
+def test_rating_issue_albums_defaults_off() -> None:
+    db = Database(":memory:")
+    try:
+        row = db.insert_media_server_row(
+            {"kind": "plex", "name": "Home Plex", "url": "http://plex:32400", "api_key": "tok"}
+        )
+        assert server_settings.present(row)["rating_issue_albums"] is False
+        assert server_settings.validate(_plex_payload())["rating_issue_albums"] is False
+    finally:
+        db.close()
+
+
+def test_rating_issue_albums_round_trip() -> None:
+    db = Database(":memory:")
+    try:
+        row = db.insert_media_server_row(
+            {
+                "kind": "plex",
+                "name": "Plex Albums",
+                "url": "http://plex:32400",
+                "api_key": "t1",
+                "use_rating_issues": True,
+                "rating_issue_albums": True,
+            }
+        )
+        recs = {r.id: r for r in registry.load_records(Config(plex_url="", plex_token=""), db)}
+        assert recs[row["id"]].rating_issue_albums is True
+        assert server_settings.present(row)["rating_issue_albums"] is True
+        clean = server_settings.validate(_plex_payload(rating_issue_albums=True))
+        assert clean["rating_issue_albums"] is True
+    finally:
+        db.close()
+
+
+def test_find_open_rating_issue_for_album() -> None:
+    db = Database(":memory:")
+    try:
+        db.upsert_user("u1", "alice", "a@example.com")
+
+        def make(issue_id: str, status: str, track_id: str | None, issue_type: IssueType) -> None:
+            db.create_issue(
+                {
+                    "id": issue_id,
+                    "user_id": "u1",
+                    "media_title": "Record",
+                    "artist": "Artist",
+                    "issue_type": issue_type,
+                    "problem_details": "1 star",
+                    "status": status,
+                    "album_id": "alb-1",
+                    "track_id": track_id,
+                }
+            )
+
+        make("iss-resolved", "resolved", None, IssueType.LOW_RATING)
+        make("iss-track", "open", "track-1", IssueType.LOW_RATING)
+        make("iss-other", "open", None, IssueType.AUDIO_QUALITY)
+        assert db.find_open_rating_issue_for_album("alb-1") is None
+
+        make("iss-open", "open", None, IssueType.LOW_RATING)
+        found = db.find_open_rating_issue_for_album("alb-1")
+        assert found is not None
+        assert found["id"] == "iss-open"
+        assert db.find_open_rating_issue_for_album("alb-2") is None
+    finally:
+        db.close()
+
+
+def test_migration_v151_adds_column(tmp_path: Path) -> None:
+    db = Database(str(tmp_path / "v151.db"))
+    try:
+        assert SCHEMA_VERSION >= 151
+        with db._lock:
+            cur = db.conn.cursor()
+            cur.execute("ALTER TABLE media_servers DROP COLUMN rating_issue_albums")
+            db._migration_v151(cur)
+            db._migration_v151(cur)
+            db.conn.commit()
+        cols = {r[1]: r for r in db.conn.execute("PRAGMA table_info(media_servers)").fetchall()}
+        assert cols["rating_issue_albums"][4] == "0"
+        assert cols["rating_issue_albums"][3] == 1
     finally:
         db.close()
 

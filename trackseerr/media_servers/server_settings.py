@@ -30,6 +30,7 @@ LOCKED_EDITABLE = (
     "rating_issue_max_stars",
     "rating_issue_existing",
     "rating_issue_clear_on_fix",
+    "rating_issue_albums",
     "link_url",
     "sort_order",
 )
@@ -100,6 +101,7 @@ def present(row: dict[str, Any], record: Optional[registry.ServerRecord] = None)
         ),
         "rating_issue_existing": bool(row.get("rating_issue_existing", True)),
         "rating_issue_clear_on_fix": bool(row.get("rating_issue_clear_on_fix", True)),
+        "rating_issue_albums": bool(row.get("rating_issue_albums", False)),
         "is_login": bool(row["is_login"]),
         "sort_order": int(row["sort_order"]),
         "locked": row["source"] == MEDIA_SERVER_SOURCE_ENV,
@@ -195,6 +197,7 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
     use_rating_issues = bool(values.get("use_rating_issues", False))
     rating_issue_existing = bool(values.get("rating_issue_existing", True))
     rating_issue_clear_on_fix = bool(values.get("rating_issue_clear_on_fix", True))
+    rating_issue_albums = bool(values.get("rating_issue_albums", False))
     rating_issue_max_stars = _validate_rating_issue_settings(
         kind, use_rating_issues, values.get("rating_issue_max_stars", 1)
     )
@@ -219,6 +222,7 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
         "rating_issue_max_stars": rating_issue_max_stars,
         "rating_issue_existing": rating_issue_existing,
         "rating_issue_clear_on_fix": rating_issue_clear_on_fix,
+        "rating_issue_albums": rating_issue_albums,
         "sort_order": int(values.get("sort_order") or 0),
     }
 

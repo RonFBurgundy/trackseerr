@@ -248,6 +248,7 @@ CREATE TABLE media_servers (
                 rating_issue_max_stars INTEGER NOT NULL DEFAULT 1,
                 rating_issue_existing INTEGER NOT NULL DEFAULT 1,
                 rating_issue_clear_on_fix INTEGER NOT NULL DEFAULT 1,
+                rating_issue_albums INTEGER NOT NULL DEFAULT 0,
                 is_login INTEGER NOT NULL DEFAULT 0,
                 path_mapping_json TEXT NOT NULL DEFAULT '',
                 link_url TEXT NOT NULL DEFAULT '',
