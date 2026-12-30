@@ -18,12 +18,13 @@ from typing import Any, Callable, Optional
 import httpx
 
 from trackseerr.clients.acquisition import get_acquisition_driver, get_indexer_driver
-from trackseerr.config import MEDIA_SERVER_NONE
+from trackseerr.config import MEDIA_SERVER_NONE, MEDIA_SERVER_PLEX, PLEX_PLACEHOLDER_OWNER_ID
 from trackseerr.download_roots import allowed_roots_for_all_clients
 from trackseerr import listenbrainz_auth, slskd_reconnect
 from trackseerr.clients.deezer import playlists_unavailable as deezer_playlists_unavailable
 from trackseerr.indexer_status import indexer_status
 from trackseerr.media_servers import get_media_server
+from trackseerr.media_servers.user_import import match_plex_admin
 from trackseerr.models import DownloadStatus, NotificationEvent
 from trackseerr.notifications import notification_dispatcher
 from trackseerr.redaction import redact_text, safe_exc
@@ -631,6 +632,44 @@ def _check_deezer_playlists(db: Any, now: datetime, settings: dict[str, Any]) ->
 _UNLINKED_NAMES_SHOWN = 10
 
 
+def _check_duplicate_owner(db: Any, now: datetime, settings: dict[str, Any]) -> tuple[int, int, int]:
+    """Warn (never notify) while the Plex owner also has a placeholder ``admin`` user; merging is left to an admin."""
+    try:
+        users = db.list_users()
+    except sqlite3.Error as exc:
+        logger.warning("Failed to look for a duplicate admin account: %s", safe_exc(exc))
+        return 0, 0, 0
+    phantom = next(
+        (
+            u
+            for u in users
+            if str(u["id"]) == PLEX_PLACEHOLDER_OWNER_ID and str(u.get("auth_type") or "plex") == MEDIA_SERVER_PLEX
+        ),
+        None,
+    )
+    real = None
+    if phantom is not None:
+        real = match_plex_admin(users, str(phantom.get("username") or ""), str(phantom.get("email") or ""))
+    message = ""
+    if phantom is not None and real is not None:
+        message = (
+            f"Your Plex account has two TrackSeerr users: '{phantom.get('username')}' was added while plex.tv "
+            f"couldn't be reached. Open Users and merge it into '{real.get('username')}'."
+        )
+    state = observe(
+        db,
+        key="users:duplicate-owner",
+        kind="users",
+        label="Duplicate admin account",
+        ok=real is None,
+        message=message,
+        threshold_minutes=_NEVER_ESCALATE_MINUTES,
+        now=now,
+        settings=settings,
+    )
+    return 1, 0, 1 if state == "warning" else 0
+
+
 def _check_unlinked_users(db: Any, now: datetime, settings: dict[str, Any]) -> tuple[int, int, int]:
     """Warn (never notify) while users who sign in with a media server have no linked server account."""
     try:
@@ -834,6 +873,11 @@ def run_health_checks(
     warnings += w
 
     c, e, w = _check_unlinked_users(db, now, settings)
+    checked += c
+    errors += e
+    warnings += w
+
+    c, e, w = _check_duplicate_owner(db, now, settings)
     checked += c
     errors += e
     warnings += w

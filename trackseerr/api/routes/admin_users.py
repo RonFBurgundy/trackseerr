@@ -26,6 +26,7 @@ from trackseerr.api.schemas.admin_users import (
     AccountSettings,
     AdminUser,
     AdminUserAck,
+    AdminUserMergeResult,
     BulkPermissionsResult,
     CreatedAdminUser,
     PermissionLabel,
@@ -283,6 +284,11 @@ class BulkPermissionsBody(BaseModel):
 
 
 class DeleteAdminUserBody(BaseModel):
+    confirm_username: str = Field(..., max_length=128)
+
+
+class MergeAdminUserBody(BaseModel):
+    into_user_id: str = Field(..., min_length=1, max_length=128)
     confirm_username: str = Field(..., max_length=128)
 
 
@@ -715,6 +721,39 @@ def delete_admin_user(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     logger.info("Admin %s deleted user %s", actor.get("id"), user_id)
     return {"status": "deleted", "id": user_id}
+
+
+@router.post("/users/{user_id}/merge", response_model=AdminUserMergeResult, response_model_exclude_unset=True)
+def merge_admin_user(
+    user_id: str,
+    body: MergeAdminUserBody = Body(...),
+    actor: dict[str, Any] = Depends(admin_core_user),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """Moves this user's data into another account, then deletes and tombstones it."""
+    with _mutation_lock:
+        source = _require_row(db, user_id)
+        target = _require_row(db, body.into_user_id)
+        _guard_not_self(actor, source, "You cannot merge away your own account")
+        if not target.get("is_admin") or target.get("disabled"):
+            _guard_not_last_admin(db, source, "merge away")
+        if body.confirm_username != source["username"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="confirm_username does not match the username"
+            )
+        try:
+            counts = db.merge_user_into(user_id, body.into_user_id, merged_by=str(actor.get("id")))
+        except ValueError as exc:
+            logger.warning("Refused to merge user %s into %s: %s", user_id, body.into_user_id, safe_exc(exc))
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    logger.info("Admin %s merged user %s into %s", actor.get("id"), user_id, body.into_user_id)
+    return {
+        "status": "merged",
+        "id": user_id,
+        "into": body.into_user_id,
+        "moved": sum(n for k, n in counts.items() if k.endswith(".moved")),
+        "dropped": sum(n for k, n in counts.items() if k.endswith(".dropped")),
+    }
 
 
 @router.post("/users/{user_id}/restore", response_model=AdminUserAck, response_model_exclude_unset=True)

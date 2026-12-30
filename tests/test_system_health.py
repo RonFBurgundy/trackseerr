@@ -793,3 +793,22 @@ def test_unlinked_users_health_caps_names_at_ten(test_db, test_config):
         run_health_checks(test_db, test_config)
     msg = _lb_check(test_db, "users:unlinked")["message"]
     assert "user09" in msg and "user10" not in msg and msg.endswith("and 2 more.")
+
+
+def test_duplicate_owner_check_warns(test_db, test_config):
+    test_db.upsert_user("admin", "Owner@x.tv", None, is_admin=True)
+    test_db.upsert_user("1001", "ronnie", "owner@x.tv", is_admin=True)
+    with patch("trackseerr.system_health.notification_dispatcher.dispatch") as mock_dispatch:
+        run_health_checks(test_db, test_config)
+    row = _lb_check(test_db, "users:duplicate-owner")
+    assert row is not None and row["state"] == "warning"
+    assert "'Owner@x.tv' was added" in row["message"] and "merge it into 'ronnie'" in row["message"]
+    assert not [c for c in mock_dispatch.call_args_list if c.args[1].get("kind") == "users"]
+    assert test_db.get_user("admin") is not None  # warns only
+
+
+def test_duplicate_owner_check_ok_without_phantom(test_db, test_config):
+    test_db.upsert_user("1001", "owner", "owner@x.tv", is_admin=True)
+    with patch("trackseerr.system_health.notification_dispatcher.dispatch"):
+        run_health_checks(test_db, test_config)
+    assert _lb_check(test_db, "users:duplicate-owner")["state"] == "ok"

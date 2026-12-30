@@ -36,6 +36,8 @@ def _split_ids(val: Optional[str]) -> List[str]:
     return cleaned
 
 
+# Stand-in id the Plex client gives the server owner when plex.tv cannot be asked; never a real account.
+PLEX_PLACEHOLDER_OWNER_ID = "admin"
 MEDIA_SERVER_PLEX = "plex"
 MEDIA_SERVER_SUBSONIC = "subsonic"
 MEDIA_SERVER_JELLYFIN = "jellyfin"

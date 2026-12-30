@@ -19,10 +19,11 @@ from .clients.deezer import DeezerClient
 from .clients.plex import PlexClient
 from .media_server import NO_MEDIA_SERVER_BOOT_MESSAGE
 from .media_servers import MediaServer, MediaServerError, import_server_users, registry
+from .media_servers.user_import import link_plex_placeholder_owner
 from .media_servers import settings as media_server_settings
 from .clients.spotify import SpotifyClient
 from .clients.spotify_scraper import SpotifyWebScraper
-from .config import MEDIA_SERVER_PLEX, Config, ConfigError
+from .config import Config, ConfigError, MEDIA_SERVER_PLEX, PLEX_PLACEHOLDER_OWNER_ID
 from .log_rotation import TimedLogFileHandler, apply_saved_log_settings, numeric_level
 from .redaction import RedactLogFilter, redact_sensitive_query, redact_text, safe_exc
 from .security import safe_data_path
@@ -278,6 +279,11 @@ def _discover_plex_users(db: Database, plex_client: PlexClient, server_id: Optio
             admin_flag = bool(u.get("is_admin", u.get("admin", False)))
             if db.is_tombstoned(str(u["id"])):
                 continue  # deleted by an admin; only an explicit restore lets them back in
+            if str(u["id"]) == PLEX_PLACEHOLDER_OWNER_ID:
+                link_plex_placeholder_owner(
+                    db, str(uname), str(u.get("email") or ""), server_id if has_server_row else None
+                )
+                continue
             row = db.import_media_server_user(
                 str(u["id"]), str(uname), u.get("email"), auth_type="plex", grant_admin=admin_flag
             )

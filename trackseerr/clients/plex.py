@@ -410,7 +410,7 @@ class PlexClient:
         admin_name = local_username or str(getattr(self.server, "friendlyName", "Admin") or "Admin")
         home_users: List[dict] = [
             {
-                "id": "admin",
+                "id": trackseerr.config.PLEX_PLACEHOLDER_OWNER_ID,
                 "username": admin_name,
                 "email": "",
                 "thumb": "",
@@ -484,7 +484,7 @@ class PlexClient:
             admin_name = str(getattr(self.server, "friendlyName", "Admin") or "Admin")
             return [
                 {
-                    "id": "admin",
+                    "id": trackseerr.config.PLEX_PLACEHOLDER_OWNER_ID,
                     "username": admin_name,
                     "email": "",
                     "thumb": "",
@@ -494,7 +494,7 @@ class PlexClient:
 
         # Admin user
         admin_username = str(getattr(account, "username", "") or "Admin")
-        admin_id = str(getattr(account, "id", "") or "admin")
+        admin_id = str(getattr(account, "id", "") or trackseerr.config.PLEX_PLACEHOLDER_OWNER_ID)
         admin_email = str(getattr(account, "email", "") or "")
         admin_thumb = str(getattr(account, "thumb", "") or "")
         home_users.append(
