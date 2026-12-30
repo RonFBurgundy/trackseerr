@@ -6,9 +6,10 @@ import logging
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 import requests
 from plexapi.exceptions import NotFound, PlexApiException
@@ -186,13 +187,14 @@ def _dedupe_owner_handles(
     resolved: list[tuple[dict[str, Any], str, Any]],
     owner_server: Any,
     admin_username: Optional[str],
-) -> list[tuple[dict[str, Any], Any]]:
-    """Keep at most one TrackSeerr user holding ``owner_server``, preferring prior sweep owner then admin."""
+) -> tuple[list[tuple[dict[str, Any], Any]], set[str]]:
+    """Keep at most one TrackSeerr user holding ``owner_server``, returning kept handles and owner-alias ids."""
     if owner_server is None:
-        return [(user, handle) for user, _, handle in resolved]
+        return [(user, handle) for user, _, handle in resolved], set()
     owner_indices = [i for i, (_, _, handle) in enumerate(resolved) if handle is owner_server]
+    owner_alias_ids = {str(resolved[i][0]["id"]) for i in owner_indices}
     if len(owner_indices) <= 1:
-        return [(user, handle) for user, _, handle in resolved]
+        return [(user, handle) for user, _, handle in resolved], owner_alias_ids
     winner_idx = _pick_owner_index(db, server_id, resolved, owner_indices, admin_username)
     winner_name = resolved[winner_idx][0]["username"]
     dropped = {i for i in owner_indices if i != winner_idx}
@@ -202,12 +204,13 @@ def _dedupe_owner_handles(
             resolved[idx][0]["username"],
             winner_name,
         )
-    return [(user, handle) for i, (user, _, handle) in enumerate(resolved) if i not in dropped]
+    kept = [(user, handle) for i, (user, _, handle) in enumerate(resolved) if i not in dropped]
+    return kept, owner_alias_ids
 
 
 def user_server_handles(
     db: Database, plex_client: Any, record: registry.ServerRecord
-) -> tuple[list[tuple[dict[str, Any], Any]], int]:
+) -> tuple[list[tuple[dict[str, Any], Any]], set[str], int]:
     """Resolve a Plex server handle for each eligible TrackSeerr user on ``record``."""
     admin_username = (
         plex_client._get_admin_username()
@@ -241,7 +244,10 @@ def user_server_handles(
             continue
         resolved.append((user, plex_username, handle))
     owner_server = getattr(plex_client, "server", None)
-    return _dedupe_owner_handles(db, record.id, resolved, owner_server, admin_username), errors
+    handles, owner_alias_ids = _dedupe_owner_handles(
+        db, record.id, resolved, owner_server, admin_username
+    )
+    return handles, owner_alias_ids, errors
 
 
 def _format_stars(stars: float) -> str:
@@ -267,6 +273,7 @@ def flag_rating(
     rt: RatedTrack,
     *,
     create_issue: bool,
+    alias_user_ids: Optional[Iterable[str]] = None,
 ) -> Optional[str]:
     """Record a low rating flag and optionally create or attach to a media issue.
 
@@ -277,7 +284,8 @@ def flag_rating(
         return None
 
     track_id = match_library_track(db, record, rt.path)
-    cleared_flag = db.find_cleared_rating_flag(record.id, rt.item_id)
+    lookup_uids = set(alias_user_ids) if alias_user_ids is not None else {str(user["id"])}
+    cleared_flag = db.find_cleared_rating_flag(record.id, rt.item_id, lookup_uids)
     if cleared_flag is not None:
         db.upsert_rating_flag(
             record.id,
@@ -401,15 +409,17 @@ def _adopt_owner_flags(
     db: Database,
     record: registry.ServerRecord,
     user: dict[str, Any],
-    assigned_user_ids: Optional[set[str]] = None,
+    owner_alias_ids: Optional[set[str]] = None,
 ) -> int:
     """Move orphaned owner flags on ``record`` to ``user`` and return the number adopted."""
     target_uid = str(user["id"])
-    keep_uids = set(assigned_user_ids or ()) | {target_uid}
+    adopt_uids = set(owner_alias_ids or ()) - {target_uid}
+    if not adopt_uids:
+        return 0
     orphans = [
         flag
         for flag in db.list_rating_flags_for_server(record.id)
-        if str(flag["user_id"]) not in keep_uids
+        if str(flag["user_id"]) in adopt_uids
     ]
     if not orphans:
         return 0
@@ -437,11 +447,11 @@ def sweep_user(
     now_iso: str,
     *,
     is_owner: bool = False,
-    assigned_user_ids: Optional[set[str]] = None,
+    owner_alias_ids: Optional[set[str]] = None,
 ) -> dict[str, int]:
     """Sweep low star ratings for one user on one Plex server."""
     if is_owner:
-        _adopt_owner_flags(db, record, user, assigned_user_ids)
+        _adopt_owner_flags(db, record, user, owner_alias_ids)
     handled_clears = clear_fixed_ratings(db, record, user, handle)
     seen = db.get_rating_sweep(record.id, user["id"])
     create = seen is not None or record.rating_issue_existing
@@ -461,11 +471,12 @@ def sweep_user(
             db.delete_rating_flag(record.id, user["id"], item_id)
             cleared += 1
 
+    alias_uids = (set(owner_alias_ids or ()) | {str(user["id"])}) if is_owner else {str(user["id"])}
     issues = 0
     for rt in rated:
         if rt.item_id in handled_clears:
             continue
-        if flag_rating(db, record, user, rt, create_issue=create) is not None:
+        if flag_rating(db, record, user, rt, create_issue=create, alias_user_ids=alias_uids) is not None:
             issues += 1
     db.delete_rating_flags_except(record.id, user["id"], rated_ids)
     db.mark_rating_sweep(record.id, user["id"], now_iso)
@@ -491,14 +502,13 @@ def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
         if client is None:
             continue
         try:
-            handles, handle_errors = user_server_handles(db, client, rec)
+            handles, owner_alias_ids, handle_errors = user_server_handles(db, client, rec)
         except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
             errors += 1
             logger.warning("rating issues: resolving users on %s failed: %s", rec.name, safe_exc(exc))
             continue
         errors += handle_errors
         owner_server = getattr(client, "server", None)
-        assigned_user_ids = {str(u["id"]) for u, _ in handles}
         for user, handle in handles:
             users += 1
             is_owner = owner_server is not None and handle is owner_server
@@ -510,7 +520,7 @@ def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
                     handle,
                     now_iso,
                     is_owner=is_owner,
-                    assigned_user_ids=assigned_user_ids,
+                    owner_alias_ids=owner_alias_ids if is_owner else None,
                 )
             except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
                 errors += 1

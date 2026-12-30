@@ -345,19 +345,25 @@ class MediaServerStoreMixin:
                 )
             self.conn.commit()
 
-    def find_cleared_rating_flag(self, server_id: str, item_id: str) -> Optional[dict[str, Any]]:
-        """Return any user's pending-clear flag for ``(server_id, item_id)`` on a resolved/closed issue."""
+    def find_cleared_rating_flag(
+        self, server_id: str, item_id: str, user_ids: Iterable[str]
+    ) -> Optional[dict[str, Any]]:
+        """Return a pending-clear flag for ``(server_id, item_id)`` owned by ``user_ids`` on a resolved/closed issue."""
+        uids = [str(u) for u in user_ids if u]
+        if not uids:
+            return None
+        placeholders = ",".join("?" for _ in uids)
         with self.reader() as conn:
             row = conn.execute(
                 "SELECT f.server_id, f.user_id, f.item_id, f.stars, f.track_id, f.issue_id, "
                 "f.clear_requested, f.first_seen_at, f.updated_at, i.status AS issue_status "
                 "FROM media_rating_flags f "
                 "JOIN media_issues i ON i.id = f.issue_id "
-                "WHERE f.server_id = ? AND f.item_id = ? "
+                f"WHERE f.server_id = ? AND f.item_id = ? AND f.user_id IN ({placeholders}) "
                 "AND f.clear_requested = 1 "
                 "AND i.status IN ('resolved', 'closed') "
                 "ORDER BY f.updated_at DESC, f.rowid DESC LIMIT 1",
-                (server_id, item_id),
+                (server_id, item_id, *uids),
             ).fetchone()
         return dict(row) if row else None
 

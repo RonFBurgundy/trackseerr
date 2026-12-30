@@ -260,7 +260,7 @@ def test_resolved_issue_not_reopened(db: Database, monkeypatch: pytest.MonkeyPat
 
 def test_owner_winner_stays_with_previously_swept_user(db: Database) -> None:
     db.upsert_user("u1", "admin", "admin@x.test", is_admin=True)
-    db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
+    u2 = db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
     rec = _make_record()
     owner_handle = _plex_server([[_plex_track("rk-1", 2.0)]])
     db.mark_rating_sweep(rec.id, "u1", "2026-01-01T12:00:00+00:00")
@@ -272,17 +272,18 @@ def test_owner_winner_stays_with_previously_swept_user(db: Database) -> None:
     )
     adapter.plex_extras().server = owner_handle
 
-    handles, errors = ri.user_server_handles(db, adapter.plex_extras(), rec)
+    handles, owner_aliases, errors = ri.user_server_handles(db, adapter.plex_extras(), rec)
 
     assert errors == 0
     assert [u["username"] for u, _ in handles] == ["plex_owner"]
+    assert owner_aliases == {"u1", "u2"}
 
 
 def test_owner_switch_adopts_flags_no_duplicate_issues(
     db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db.upsert_user("u1", "admin", "admin@x.test", is_admin=True)
-    db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
+    u2 = db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
     rec = _make_record(clear_on_fix=True)
     db.insert_media_server_row(
         {
@@ -325,9 +326,10 @@ def test_owner_switch_adopts_flags_no_duplicate_issues(
     # Admin resolves the issue, setting clear_requested=1 on u1's flag.
     assert db.set_issue_status(issue_id, "resolved", "u1", True) is True
 
-    # Second sweep assigns owner handle to plex_owner (u2); u1 no longer resolves.
+    # Second sweep assigns owner handle to plex_owner (u2) while both resolve to owner_handle.
+    db.mark_rating_sweep(rec.id, "u2", "2099-01-01T00:00:00+00:00")
     adapter2 = _make_plex_adapter(
-        {"admin": NotFound("unlinked"), "plex_owner": owner_handle},
+        {"admin": owner_handle, "plex_owner": owner_handle},
         admin_username="plex_owner",
     )
     adapter2.plex_extras().server = owner_handle
@@ -381,7 +383,7 @@ def test_carried_star_after_resolve_does_not_reopen(db: Database) -> None:
         album="Some Album",
         path="/data/music/Artist/Album/01.flac",
     )
-    created = ri.flag_rating(db, rec, u2, rt, create_issue=True)
+    created = ri.flag_rating(db, rec, u2, rt, create_issue=True, alias_user_ids={"u1", "u2"})
 
     assert created is None
     assert len(db.list_issues()) == 1
@@ -395,7 +397,7 @@ def test_owner_switch_merges_when_new_user_already_flagged(
     db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db.upsert_user("u1", "admin", "admin@x.test", is_admin=True)
-    db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
+    u2 = db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
     rec = _make_record(clear_on_fix=True)
     db.insert_media_server_row(
         {
@@ -444,7 +446,7 @@ def test_owner_switch_merges_when_new_user_already_flagged(
         fetchItem=lambda rk: plex_item if rk == 101 else (_ for _ in ()).throw(NotFound("missing")),
     )
     adapter = _make_plex_adapter(
-        {"admin": NotFound("unlinked"), "plex_owner": owner_handle},
+        {"admin": owner_handle, "plex_owner": owner_handle},
         admin_username="plex_owner",
     )
     adapter.plex_extras().server = owner_handle
@@ -465,7 +467,7 @@ def test_owner_switch_inherits_sweep_when_existing_off(
     db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db.upsert_user("u1", "admin", "admin@x.test", is_admin=True)
-    db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
+    u2 = db.upsert_user("u2", "plex_owner", "owner@x.test", is_admin=True)
     rec = _make_record(existing=False, clear_on_fix=False)
     tracks: list[Any] = [_plex_track("101", 2.0)]
     section = SimpleNamespace(type="artist", title="Music", search=lambda **_k: list(tracks))
@@ -481,13 +483,15 @@ def test_owner_switch_inherits_sweep_when_existing_off(
     assert first["issues"] == 0
 
     tracks.append(_plex_track("102", 2.0, title="New Bad Song"))
-    adapter2 = _make_plex_adapter(
-        {"admin": NotFound("unlinked"), "plex_owner": owner_handle},
-        admin_username="plex_owner",
+    second = ri.sweep_user(
+        db,
+        rec,
+        u2,
+        owner_handle,
+        "2026-01-02T00:00:00+00:00",
+        is_owner=True,
+        owner_alias_ids={"u1", "u2"},
     )
-    adapter2.plex_extras().server = owner_handle
-    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter2)])
-    second = ri.run_rating_issue_sweep(db, _cfg())
 
     assert second["issues"] == 1
     issues = db.list_issues()
@@ -711,9 +715,10 @@ def test_owner_handle_only_once(db: Database, monkeypatch: pytest.MonkeyPatch) -
         admin_username="carol",
     )
     adapter.plex_extras().server = owner_handle
-    handles, errors = ri.user_server_handles(db, adapter.plex_extras(), rec)
+    handles, owner_aliases, errors = ri.user_server_handles(db, adapter.plex_extras(), rec)
     assert errors == 0
     assert [u["username"] for u, _ in handles] == ["carol"]
+    assert owner_aliases == {"u1", "u2", "u3"}
 
     # Without an admin_username match, prefers the first admin.
     adapter_no_match = _make_plex_adapter(
@@ -721,9 +726,10 @@ def test_owner_handle_only_once(db: Database, monkeypatch: pytest.MonkeyPatch) -
         admin_username="",
     )
     adapter_no_match.plex_extras().server = owner_handle
-    handles2, errors2 = ri.user_server_handles(db, adapter_no_match.plex_extras(), rec)
+    handles2, owner_aliases2, errors2 = ri.user_server_handles(db, adapter_no_match.plex_extras(), rec)
     assert errors2 == 0
     assert [u["username"] for u, _ in handles2] == ["bob"]
+    assert owner_aliases2 == {"u1", "u2", "u3"}
 
     monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
     res = ri.run_rating_issue_sweep(db, _cfg())
@@ -887,3 +893,90 @@ def test_also_rated_comment_keeps_reporter_unread(db: Database, monkeypatch: pyt
     issue = db.list_issues()[0]
     assert issue["reporter_seen_at"] is None
     assert issue["last_staff_activity_at"] is not None
+
+
+def test_non_owner_skipped_user_flags_not_adopted(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.upsert_user("u1", "owner", "owner@x.test", is_admin=True)
+    db.upsert_user("u2", "friend", "friend@x.test", is_admin=False)
+    rec = _make_record()
+    db.create_issue(
+        {
+            "id": "iss-friend",
+            "user_id": "u2",
+            "media_title": "Friend Song",
+            "artist": "Some Artist",
+            "issue_type": "low_rating",
+            "problem_details": "Rated 1 star in Home Plex.",
+        }
+    )
+    db.upsert_rating_flag(rec.id, "u2", "202", 1.0, None, "iss-friend")
+
+    owner_handle = _plex_server([])
+    adapter = _make_plex_adapter(
+        {
+            "owner": owner_handle,
+            "friend": requests.RequestException("plex timeout"),
+        },
+        admin_username="owner",
+    )
+    adapter.plex_extras().server = owner_handle
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["errors"] == 1
+    friend_flag = db.get_rating_flag(rec.id, "u2", "202")
+    assert friend_flag is not None
+    assert friend_flag["issue_id"] == "iss-friend"
+    assert db.get_rating_flag(rec.id, "u1", "202") is None
+
+
+def test_friend_cleared_flag_does_not_suppress_owner_rating(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.upsert_user("u1", "owner", "owner@x.test", is_admin=True)
+    db.upsert_user("u2", "friend", "friend@x.test", is_admin=False)
+    rec = _make_record(clear_on_fix=True)
+    db.insert_media_server_row(
+        {
+            "id": rec.id,
+            "kind": rec.kind,
+            "name": rec.name,
+            "url": rec.url,
+            "api_key": rec.api_key,
+            "rating_issue_clear_on_fix": True,
+        }
+    )
+    db.create_issue(
+        {
+            "id": "iss-friend-resolved",
+            "user_id": "u2",
+            "media_title": "Shared Song",
+            "artist": "Some Artist",
+            "issue_type": "low_rating",
+            "problem_details": "Rated 1 star in Home Plex.",
+        }
+    )
+    db.upsert_rating_flag(rec.id, "u2", "303", 1.0, None, "iss-friend-resolved")
+    assert db.set_issue_status("iss-friend-resolved", "resolved", "u1", True) is True
+
+    owner_handle = _plex_server([[_plex_track("303", 1.0, title="Shared Song")]])
+    friend_handle = _plex_server([])
+    friend_handle.fetchItem = lambda _rk: (_ for _ in ()).throw(NotFound("missing"))
+    adapter = _make_plex_adapter(
+        {"owner": owner_handle, "friend": friend_handle},
+        admin_username="owner",
+    )
+    adapter.plex_extras().server = owner_handle
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["issues"] == 1
+    assert len(db.list_issues()) == 2
+    owner_flag = db.get_rating_flag(rec.id, "u1", "303")
+    assert owner_flag is not None
+    assert owner_flag["issue_id"] != "iss-friend-resolved"
+    assert owner_flag["clear_requested"] == 0
