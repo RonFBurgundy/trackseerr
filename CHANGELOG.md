@@ -16,6 +16,9 @@ heading becomes the version and date.
 - **Issues close themselves when the file is replaced.** A new file for a song resolves that song's file issues (quality, corrupted, wrong release, tags, rated low) with a note. Blocklist and search from the album or song window now update linked issues too, and Retag or Rename asks whether to close them.
 - **Like or hide an artist from anywhere.** Discover search results now have the same ⋯ menu as the other Discover cards. The Discover artist page has a Discover-icon button, and the Library artist toolbox has More like this and Not for me. Each one shows where you stand and can undo it.
 
+### Fixed
+- **Low-rating issues no longer come back after you fix them.** When your Plex owner account is linked to two TrackSeerr users, the rating check kept switching between them and reopened resolved songs as new issues without clearing their stars. It now sticks with one user, carries pending star clears over, and won't reopen a song whose star is waiting to be cleared.
+
 ## [0.13.7] - 2026-12-29 "Discovery"
 
 ### Added
