@@ -138,12 +138,12 @@ Users follow their reports in **Requests > My issues**. Admins handle them in **
 
 ### Report a song by rating it low
 
-With Plex, users can report a bad song without opening TrackSeerr: rate it low in Plexamp or Plex. An admin turns this on per server under **Settings > Media Management > Media Server > Turn low star ratings into issues** and picks the limit (1 to 5 stars; 1 star by default). Every hour the **Low Rating Check** task reads each user's star ratings and opens a **Rated low** issue in that user's name for every song at or under the limit, linked to the song in your library. If two people rate the same song low, the second one is added to the first issue as a comment.
+With Plex or a Subsonic server such as Navidrome, users can report a bad song without opening TrackSeerr: rate it low in Plexamp, Plex or their Subsonic app. An admin turns this on per server under **Settings > Media Management > Media Server > Turn low star ratings into issues** and picks the limit (1 to 5 stars; 1 star by default). Every hour the **Low Rating Check** task reads each user's star ratings and opens a **Rated low** issue in that user's name for every song at or under the limit, linked to the song in your library. If two people rate the same song low, the second one is added to the first issue as a comment.
 
 - **Include songs already rated** (on by default) also picks up songs rated before you turned it on. Turn it off to flag only new ratings.
 - A song is reported once. Closing its issue never brings it back while the rating stays the same. If someone raises the rating and lowers it again later, that is a new report.
-- **Clear the star when the issue is fixed** (on by default): once the issue is resolved, TrackSeerr removes the low rating from that person's Plex account, so the replaced song starts fresh.
-- Only users linked to a Plex account on that server are checked (see [Users on each server](MEDIA_SERVERS.md#users-on-each-server)); people who sign in with Plex are linked already. Disabled users are skipped.
+- **Clear the star when the issue is fixed** (on by default): once the issue is resolved, TrackSeerr removes the low rating from that person's account on the server, so the replaced song starts fresh. If they have rated the song higher since, their rating is left alone.
+- On Plex, only users linked to a Plex account on that server are checked (see [Users on each server](MEDIA_SERVERS.md#users-on-each-server)); people who sign in with Plex are linked already. On Subsonic servers, only people who saved their own login under **Settings > Account > Media server logins** are checked. Disabled users are skipped.
 - With Plex Pass, the Plex webhook (see [Media servers](MEDIA_SERVERS.md#plex)) reports a low rating the moment it is made. The hourly check still runs and catches anything the webhook missed.
 
 ### Issues close themselves

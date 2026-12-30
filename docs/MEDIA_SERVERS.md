@@ -21,7 +21,7 @@ You can use several media servers at once, for example Plex for your users and N
 | Mixes built from listening history | Yes | Yes | Yes | No |
 | Plexamp mixes | Yes | No | No | No |
 | Read play history for scrobbling | Yes (webhook needs Plex Pass) | Yes | No, the server does it itself | No |
-| Turn low star ratings into issues | Yes | Not yet | Not yet | No |
+| Turn low star ratings into issues | Yes | No (Jellyfin has no stars) | Yes, for people with a saved login | No |
 
 Without a media server, TrackSeerr still manages your library, downloads music, and imports playlists. It matches playlists against its own library to find missing tracks, but it pushes nothing.
 
@@ -150,6 +150,12 @@ environment:
   `ND_SUBSONIC_DEFAULTREPORTREALPATH=true` on the Navidrome container only changes the default for new players,
   so a TrackSeerr player that already exists still needs the switch.
 - Leave **Read play history** off: Navidrome can send plays to Last.fm and ListenBrainz itself.
+- **Low star ratings as issues.** Turn on **Turn low star ratings into issues** on the server and people can report
+  a bad song by rating it low in any Subsonic app. Subsonic only shows a person's ratings to their own account, so
+  TrackSeerr checks only the people who saved their own login (see above); everyone else is skipped. Each check reads
+  the whole library once per person, so on a big library it takes a moment. On Navidrome, each saved login is its own
+  player: turn on **Report Real Path** for those players too, or the issues can't be linked to the song in your
+  library. See [Report a song by rating it low](USERS_AND_REQUESTS.md#report-a-song-by-rating-it-low).
 - If the server supports OpenSubsonic API keys, you can set `SUBSONIC_API_KEY` instead of a user and password. The
   hand-over needs a password login, not an API key.
 - Saved logins are stored encrypted. The key is kept in the config folder and is not part of backups, so after
