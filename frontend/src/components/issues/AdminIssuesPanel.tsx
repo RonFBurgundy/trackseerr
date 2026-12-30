@@ -9,7 +9,7 @@ import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { Navigate } from '@/hooks/useAppRoute';
 import { useIssueQueue } from '@/hooks/useIssueQueue';
 import type { IssueStatusFilter, IssueTypeFilter } from '@/hooks/useIssueQueue';
-import { notifyIssuesChanged, updateIssue } from '@/services/issueService';
+import { notifyIssuesChanged, getIssue, updateIssue } from '@/services/issueService';
 import { errorMessage } from '@/services/apiClient';
 import type { Issue, IssueRematchResult, IssueStatus, IssueType } from '@/types/models';
 import { ISSUE_STATUS_LABELS, ISSUE_TYPE_LABELS } from '@/types/models';
@@ -27,6 +27,7 @@ const TYPE_FILTERS: readonly IssueType[] = [
   'wrong_release',
   'missing_tracks',
   'incorrect_tags',
+  'low_rating',
   'request_stuck',
   'other',
 ];
@@ -242,8 +243,22 @@ export const AdminIssuesPanel: React.FC<AdminIssuesPanelProps> = ({
         onImported={() => {
           setImportScope(null);
           onToast('Files imported');
-          if (rematching) setOfferResolve(rematching);
+          const issue = rematching;
           setRematching(null);
+          if (issue) {
+            void getIssue(issue.id)
+              .then((fresh) => {
+                if (fresh.status === 'open' || fresh.status === 'in_progress') {
+                  setOfferResolve(fresh);
+                } else {
+                  queue.patch(fresh);
+                  notifyIssuesChanged();
+                }
+              })
+              .catch(() => {
+                setOfferResolve(issue);
+              });
+          }
         }}
       />
       <ConfirmDialog
