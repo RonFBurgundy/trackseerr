@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from typing import Any, Optional, Union
+from typing import Any, Optional, Sequence, Union
 
 from trackseerr.models import (
     MediaIssue,
@@ -414,12 +414,39 @@ class IssueStoreMixin:
             row = cur.fetchone()
             return dict(row) if row else None
 
+    def list_open_issues_for_items(
+        self,
+        track_ids: Sequence[str] = (),
+        album_ids: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
+        """Open or in-progress issues linked to any of ``track_ids`` or ``album_ids``."""
+        t_ids = list(dict.fromkeys(str(t) for t in track_ids if t))
+        a_ids = list(dict.fromkeys(str(a) for a in album_ids if a))
+        if not t_ids and not a_ids:
+            return []
+        seen: dict[str, dict[str, Any]] = {}
+        with self.reader() as conn:
+            for col, vals in (("i.track_id", t_ids), ("i.album_id", a_ids)):
+                for start in range(0, len(vals), 500):
+                    chunk = vals[start : start + 500]
+                    marks = ", ".join("?" for _ in chunk)
+                    rows = conn.execute(
+                        f"{self._ISSUE_SELECT} WHERE i.status IN ('open', 'in_progress') AND {col} IN ({marks})",
+                        chunk,
+                    ).fetchall()
+                    for row in rows:
+                        d = dict(row)
+                        seen.setdefault(str(d["id"]), d)
+        return list(seen.values())
+
     def list_issues(
         self,
         status: Optional[str] = None,
         user_id: Optional[str] = None,
         media_title: Optional[str] = None,
         artist: Optional[str] = None,
+        track_id: Optional[str] = None,
+        album_id: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Lists media issues filtered by status and/or user_id with username joined."""
         query = self._ISSUE_SELECT + " WHERE 1=1"
@@ -436,6 +463,12 @@ class IssueStoreMixin:
         if artist:
             query += " AND lower(i.artist) = lower(?)"
             params.append(str(artist))
+        if track_id:
+            query += " AND i.track_id = ?"
+            params.append(str(track_id))
+        if album_id:
+            query += " AND i.album_id = ?"
+            params.append(str(album_id))
         query += " ORDER BY i.created_at DESC, i.rowid DESC"
 
         with self.reader() as conn:

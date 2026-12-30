@@ -33,6 +33,7 @@ from trackseerr.api.schemas.library import (
 from trackseerr.clients.core_client import CoreClient
 from trackseerr.config import Config
 from trackseerr.exclusions import annotate_exclusions, find_exclusion
+from trackseerr.issue_autoclose import note_fix_started
 from trackseerr.open_in_links import server_links
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
@@ -333,7 +334,15 @@ def reject_current(
                 track_ids = [entity_id]
             if not any(db.list_library_files_for_track(t) for t in track_ids):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This item has no files to reject")
-            return reject_current_release(db, entity, entity_id, actor_id(admin))
+            result = reject_current_release(db, entity, entity_id, actor_id(admin))
+            note_fix_started(
+                db,
+                actor_id(admin),
+                track_ids=track_ids,
+                album_id=entity_id if entity == "album" else None,
+                text="Admin blocklisted the current release and searched for a replacement.",
+            )
+            return result
     except ModeChanged as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Library manager is set to Lidarr"
