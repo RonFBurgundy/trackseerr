@@ -272,6 +272,101 @@ class MediaServerStoreMixin:
             )
             self.conn.commit()
 
+    def list_rating_flags_for_server(self, server_id: str) -> list[dict[str, Any]]:
+        """Return all low-rating flag rows for ``server_id``."""
+        with self.reader() as conn:
+            rows = conn.execute(
+                "SELECT server_id, user_id, item_id, stars, track_id, issue_id, clear_requested, "
+                "first_seen_at, updated_at "
+                "FROM media_rating_flags WHERE server_id = ?",
+                (server_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def _pick_merged_issue_id(
+        self, dst_issue_id: Optional[str], src_issue_id: Optional[str]
+    ) -> Optional[str]:
+        """Choose which issue_id to retain when merging two rating flags for the same item."""
+        if not dst_issue_id:
+            return src_issue_id
+        if not src_issue_id or dst_issue_id == src_issue_id:
+            return dst_issue_id
+        rows = self.conn.execute(
+            "SELECT id, status, created_at, rowid FROM media_issues WHERE id IN (?, ?)",
+            (dst_issue_id, src_issue_id),
+        ).fetchall()
+        if len(rows) == 1:
+            return str(rows[0]["id"])
+        if len(rows) < 2:
+            return dst_issue_id
+        older, newer = sorted(rows, key=lambda r: (str(r["created_at"] or ""), int(r["rowid"])))
+        if older["status"] in ("resolved", "closed") and newer["status"] not in ("resolved", "closed"):
+            return str(older["id"])
+        return dst_issue_id
+
+    def reassign_rating_flag(
+        self, server_id: str, from_user_id: str, to_user_id: str, item_id: str
+    ) -> None:
+        """Move a low-rating flag from ``from_user_id`` to ``to_user_id``, merging if target exists."""
+        if from_user_id == to_user_id:
+            return
+        with self._lock:
+            src = self.conn.execute(
+                "SELECT track_id, issue_id, clear_requested FROM media_rating_flags "
+                "WHERE server_id = ? AND user_id = ? AND item_id = ?",
+                (server_id, from_user_id, item_id),
+            ).fetchone()
+            if src is None:
+                return
+            dst = self.conn.execute(
+                "SELECT track_id, issue_id, clear_requested FROM media_rating_flags "
+                "WHERE server_id = ? AND user_id = ? AND item_id = ?",
+                (server_id, to_user_id, item_id),
+            ).fetchone()
+            if dst is None:
+                self.conn.execute(
+                    "UPDATE media_rating_flags SET user_id = ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE server_id = ? AND user_id = ? AND item_id = ?",
+                    (to_user_id, server_id, from_user_id, item_id),
+                )
+            else:
+                merged_clear = max(int(src["clear_requested"] or 0), int(dst["clear_requested"] or 0))
+                merged_track = dst["track_id"] or src["track_id"]
+                merged_issue = self._pick_merged_issue_id(dst["issue_id"], src["issue_id"])
+                self.conn.execute(
+                    "UPDATE media_rating_flags SET clear_requested = ?, track_id = ?, issue_id = ?, "
+                    "updated_at = CURRENT_TIMESTAMP "
+                    "WHERE server_id = ? AND user_id = ? AND item_id = ?",
+                    (merged_clear, merged_track, merged_issue, server_id, to_user_id, item_id),
+                )
+                self.conn.execute(
+                    "DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ? AND item_id = ?",
+                    (server_id, from_user_id, item_id),
+                )
+            self.conn.commit()
+
+    def find_cleared_rating_flag(
+        self, server_id: str, item_id: str, user_ids: Iterable[str]
+    ) -> Optional[dict[str, Any]]:
+        """Return a pending-clear flag for ``(server_id, item_id)`` owned by ``user_ids`` on a resolved/closed issue."""
+        uids = [str(u) for u in user_ids if u]
+        if not uids:
+            return None
+        placeholders = ",".join("?" for _ in uids)
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT f.server_id, f.user_id, f.item_id, f.stars, f.track_id, f.issue_id, "
+                "f.clear_requested, f.first_seen_at, f.updated_at, i.status AS issue_status "
+                "FROM media_rating_flags f "
+                "JOIN media_issues i ON i.id = f.issue_id "
+                f"WHERE f.server_id = ? AND f.item_id = ? AND f.user_id IN ({placeholders}) "
+                "AND f.clear_requested = 1 "
+                "AND i.status IN ('resolved', 'closed') "
+                "ORDER BY f.updated_at DESC, f.rowid DESC LIMIT 1",
+                (server_id, item_id, *uids),
+            ).fetchone()
+        return dict(row) if row else None
+
     def upsert_rating_flag(
         self,
         server_id: str,
@@ -280,18 +375,22 @@ class MediaServerStoreMixin:
         stars: float,
         track_id: Optional[str],
         issue_id: Optional[str],
+        clear_requested: Optional[int] = None,
     ) -> None:
         """Insert or update a low-rating flag, preserving non-NULL ``track_id``/``issue_id`` when None is passed."""
+        clear_param = None if clear_requested is None else (1 if clear_requested else 0)
         with self._lock:
             self.conn.execute(
-                "INSERT INTO media_rating_flags (server_id, user_id, item_id, stars, track_id, issue_id) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
+                "INSERT INTO media_rating_flags "
+                "(server_id, user_id, item_id, stars, track_id, issue_id, clear_requested) "
+                "VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, 0)) "
                 "ON CONFLICT(server_id, user_id, item_id) DO UPDATE SET "
                 "stars = excluded.stars, "
                 "updated_at = CURRENT_TIMESTAMP, "
                 "track_id = COALESCE(excluded.track_id, media_rating_flags.track_id), "
-                "issue_id = COALESCE(excluded.issue_id, media_rating_flags.issue_id)",
-                (server_id, user_id, item_id, float(stars), track_id, issue_id),
+                "issue_id = COALESCE(excluded.issue_id, media_rating_flags.issue_id), "
+                "clear_requested = COALESCE(?, media_rating_flags.clear_requested)",
+                (server_id, user_id, item_id, float(stars), track_id, issue_id, clear_param, clear_param),
             )
             self.conn.commit()
 
@@ -358,6 +457,18 @@ class MediaServerStoreMixin:
                 "VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(server_id, user_id) DO UPDATE SET last_swept_at = excluded.last_swept_at",
                 (server_id, user_id, now_iso, now_iso),
+            )
+            self.conn.commit()
+
+    def copy_rating_sweep(
+        self, server_id: str, user_id: str, seeded_at: str, last_swept_at: str
+    ) -> None:
+        """Insert an initial sweep state row for ``(server_id, user_id)`` if absent."""
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO media_rating_sweeps (server_id, user_id, seeded_at, last_swept_at) "
+                "VALUES (?, ?, ?, ?)",
+                (server_id, user_id, seeded_at, last_swept_at),
             )
             self.conn.commit()
 
