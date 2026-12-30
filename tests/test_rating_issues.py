@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import httpx
 import requests
 from plexapi.exceptions import NotFound
 
@@ -17,6 +18,8 @@ from trackseerr import rating_issues as ri
 from trackseerr import task_manager
 from trackseerr.config import Config
 from trackseerr.media_servers import registry
+from trackseerr.media_servers.base import MediaServerError
+from trackseerr.media_servers.subsonic import SubsonicMediaServer, _Song
 from trackseerr.scrobbling import PLEX_ADMIN_USERNAME_KEY
 from trackseerr.storage import Database
 
@@ -609,9 +612,9 @@ def test_user_without_plex_account_skipped(db: Database, monkeypatch: pytest.Mon
     assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
 
 
-def test_non_plex_server_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_jellyfin_server_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
-    rec = _make_record(server_id="sub-1", kind="subsonic", name="Navidrome")
+    rec = _make_record(server_id="jf-1", kind="jellyfin", name="Jellyfin")
     adapter = MagicMock()
     monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
 
@@ -980,3 +983,173 @@ def test_friend_cleared_flag_does_not_suppress_owner_rating(
     assert owner_flag is not None
     assert owner_flag["issue_id"] != "iss-friend-resolved"
     assert owner_flag["clear_requested"] == 0
+
+
+def _rated_song(song_id: str = "s1", rating: int = 1, path: str = "/data/music/Artist/Album/01.flac") -> dict[str, Any]:
+    return {
+        "id": song_id,
+        "userRating": rating,
+        "title": "Bad Song",
+        "artist": "Some Artist",
+        "album": "Some Album",
+        "path": path,
+    }
+
+
+def _user_adapter(songs: list[dict[str, Any]]) -> MagicMock:
+    user_adapter = MagicMock()
+    user_adapter.iter_rated_songs.side_effect = lambda _max: iter(list(songs))
+    return user_adapter
+
+
+def _subsonic_setup(
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    user_adapter: MagicMock,
+    **record_kwargs: Any,
+) -> tuple[registry.ServerRecord, MagicMock, Config]:
+    monkeypatch.setattr(ri, "unseal", lambda _sealed, **_kw: "pw")
+    rec = _make_record(server_id="sub-1", kind="subsonic", name="Navidrome", **record_kwargs)
+    db.insert_media_server_row({"id": rec.id, "kind": rec.kind, "name": rec.name, "url": rec.url})
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.set_server_account("u1", rec.id, "alice_nd", "sealed-pw")
+    adapter = MagicMock()
+    adapter.with_login.return_value = user_adapter
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+    return rec, adapter, _cfg()
+
+
+def _subsonic_server(handler: Any) -> SubsonicMediaServer:
+    return SubsonicMediaServer("http://srv", "alice", "pw", transport=httpx.MockTransport(handler))
+
+
+def test_subsonic_iter_rated_songs_filters_and_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    page1: list[dict[str, Any]] = [{"id": f"p1-{i}"} for i in range(500)]
+    page1[0]["userRating"] = 1
+    page1[1]["userRating"] = 3
+    page2 = [{"id": "p2-0", "userRating": 1}, {"id": "p2-1", "userRating": 0}]
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def _request(endpoint: str, extra: Any = (), **_kw: Any) -> dict[str, Any]:
+        params = dict(extra)
+        calls.append((endpoint, params))
+        return {"searchResult3": {"song": page1 if params["songOffset"] == 0 else page2}}
+
+    server = _subsonic_server(lambda _r: httpx.Response(500))
+    monkeypatch.setattr(server, "_request", _request)
+
+    rated = list(server.iter_rated_songs(1))
+
+    assert [s["id"] for s in rated] == ["p1-0", "p2-0"]
+    assert [(e, p["songOffset"]) for e, p in calls] == [("search3", 0), ("search3", 500)]
+
+
+def test_subsonic_set_rating_zero_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[tuple[str, dict[str, Any]]] = []
+    server = _subsonic_server(lambda _r: httpx.Response(500))
+    monkeypatch.setattr(server, "_request", lambda e, extra=(), **_kw: sent.append((e, dict(extra))) or {})
+
+    server.set_rating("s1", 0)
+    with pytest.raises(ValueError):
+        server.set_rating("s1", 6)
+
+    assert sent == [("setRating", {"id": "s1", "rating": 0})]
+
+
+def test_subsonic_sweep_creates_issue(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    user_adapter = _user_adapter([_rated_song()])
+    _rec, adapter, cfg = _subsonic_setup(
+        db,
+        monkeypatch,
+        user_adapter,
+        path_mapping={"server_prefix": "/data/music", "local_prefix": "/music"},
+    )
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
+    issue = db.list_issues()[0]
+    assert issue["issue_type"] == "low_rating"
+    assert issue["track_id"] == "trk-1"
+    assert issue["album_id"] == "alb-1"
+    assert issue["problem_details"] == "Rated 1 star in Navidrome."
+    adapter.with_login.assert_called_once_with("alice_nd", "pw")
+    user_adapter.close.assert_called_once_with()
+
+
+def test_subsonic_relative_path_uses_root_folder(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.update_media_management_settings({"root_folder_path": "/library"})
+    _seed_library_file(db, track_id="trk-1", file_path="/library/Artist/Album/01.flac")
+    user_adapter = _user_adapter([_rated_song(path="Artist/Album/01.flac")])
+    _rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter)
+
+    ri.run_rating_issue_sweep(db, cfg)
+
+    assert db.list_issues()[0]["track_id"] == "trk-1"
+
+
+def test_subsonic_user_without_login_skipped(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    _rec, adapter, cfg = _subsonic_setup(db, monkeypatch, _user_adapter([]))
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    assert res["users"] == 1
+    adapter.with_login.assert_called_once_with("alice_nd", "pw")
+
+
+def test_subsonic_second_sweep_no_duplicate(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, _user_adapter([_rated_song()]))
+
+    assert ri.run_rating_issue_sweep(db, cfg)["issues"] == 1
+    assert ri.run_rating_issue_sweep(db, cfg)["issues"] == 0
+    assert len(db.list_issues()) == 1
+
+
+def test_subsonic_failed_read_keeps_flags(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_adapter = _user_adapter([_rated_song()])
+    rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter)
+    ri.run_rating_issue_sweep(db, cfg)
+    user_adapter.iter_rated_songs.side_effect = MediaServerError("boom")
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    assert res["errors"] == 1
+    assert db.get_rating_flag(rec.id, "u1", "s1") is not None
+    assert user_adapter.close.call_count == 2
+
+
+@pytest.mark.parametrize(("current_rating", "clears"), [(1, True), (4, False)])
+def test_subsonic_clear_on_fix(
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    current_rating: int,
+    clears: bool,
+) -> None:
+    songs = [_rated_song()]
+    user_adapter = _user_adapter(songs)
+    rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter)
+    ri.run_rating_issue_sweep(db, cfg)
+    assert db.set_issue_status(db.list_issues()[0]["id"], "resolved", "u1", True) is True
+    assert db.get_rating_flag(rec.id, "u1", "s1")["clear_requested"] == 1
+    songs.clear()
+    user_adapter._get_song.return_value = _Song.from_api(_rated_song(rating=current_rating))
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    if clears:
+        user_adapter.set_rating.assert_called_once_with("s1", 0)
+    else:
+        user_adapter.set_rating.assert_not_called()
+    assert res["cleared"] == 1
+    assert res["issues"] == 0
+    assert db.get_rating_flag(rec.id, "u1", "s1") is None
