@@ -5,7 +5,7 @@ code can reach it. ``invite_url`` / ``reset_url`` embed the one-time raw token a
 who issued them.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
 from trackseerr.api.response_models import ApiModel
 
@@ -62,6 +62,14 @@ class ResetPasswordResponse(ApiModel):
 class AdminUserAck(ApiModel):
     status: str
     id: str
+
+
+class AdminUserMergeResult(ApiModel):
+    status: Literal["merged"]
+    id: str
+    into: str
+    moved: int
+    dropped: int
 
 
 class BulkPermissionFailure(ApiModel):
