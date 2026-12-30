@@ -144,7 +144,7 @@ def resolve_secrets(incoming: dict[str, Any], stored: Optional[dict[str, Any]]) 
 
 
 def _validate_rating_issue_settings(kind: str, use_rating_issues: bool, raw_stars: Any) -> int:
-    """Validate low-rating issue threshold (1..5) and Plex-only restriction."""
+    """Validate low-rating issue threshold (1..5) and the Plex or Subsonic restriction."""
     if raw_stars is None:
         stars = 1
     elif isinstance(raw_stars, bool):
@@ -156,8 +156,8 @@ def _validate_rating_issue_settings(kind: str, use_rating_issues: bool, raw_star
             raise ServerSettingsError("Star threshold must be between 1 and 5") from exc
     if stars < 1 or stars > 5:
         raise ServerSettingsError("Star threshold must be between 1 and 5")
-    if use_rating_issues and kind != MEDIA_SERVER_PLEX:
-        raise ServerSettingsError("Low-rating issues currently work with Plex only")
+    if use_rating_issues and kind not in (MEDIA_SERVER_PLEX, MEDIA_SERVER_SUBSONIC):
+        raise ServerSettingsError("Low-rating issues work with Plex and Navidrome/Subsonic only")
     return stars
 
 

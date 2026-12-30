@@ -1,4 +1,4 @@
-"""Scheduled Plex sweep that turns low star ratings into media issues."""
+"""Scheduled Plex and Subsonic sweep that turns low star ratings into media issues."""
 
 from __future__ import annotations
 
@@ -18,8 +18,10 @@ from trackseerr import path_mapping
 from trackseerr.clients.plex import PlexCloudCallsBlocked, music_sections
 from trackseerr.config import Config
 from trackseerr.media_servers import registry
+from trackseerr.media_servers.base import MediaServerError, MediaServerNotFound
 from trackseerr.redaction import safe_exc
 from trackseerr.scrobbling import PLEX_ADMIN_USERNAME_KEY
+from trackseerr.secret_box import unseal
 from trackseerr.storage import Database
 from trackseerr.task_manager import TRIGGER_SCHEDULED, record_task_run, wait_for_next_cycle
 
@@ -31,7 +33,7 @@ _NO_ACCOUNT_ERRORS = (NotFound, PlexCloudCallsBlocked)
 
 @dataclass
 class RatedTrack:
-    """A Plex track with a star rating at or below the configured threshold."""
+    """A server track with a star rating at or below the configured threshold."""
 
     item_id: str
     stars: float
@@ -111,6 +113,22 @@ def read_low_ratings(server_handle: Any, music_section: str, max_stars: int) -> 
     return results
 
 
+def read_subsonic_low_ratings(user_adapter: Any, max_stars: int) -> list[RatedTrack]:
+    """Read songs the signed-in Subsonic account rated at or below ``max_stars`` (1-5)."""
+    return [
+        RatedTrack(
+            item_id=str(song["id"]),
+            stars=float(song["userRating"]),
+            title=str(song.get("title") or ""),
+            artist=str(song.get("artist") or ""),
+            album=str(song.get("album") or ""),
+            path=str(song.get("path") or ""),
+        )
+        for song in user_adapter.iter_rated_songs(max_stars)
+        if song.get("id")
+    ]
+
+
 def match_library_track(db: Database, record: registry.ServerRecord, path: str) -> Optional[str]:
     """Map a server file path to a local library track_id, or None if unmatched."""
     if not path:
@@ -119,7 +137,11 @@ def match_library_track(db: Database, record: registry.ServerRecord, path: str) 
     mapping: Optional[tuple[str, str]] = None
     if pm and ("server_prefix" in pm or "local_prefix" in pm):
         mapping = (str(pm.get("server_prefix") or ""), str(pm.get("local_prefix") or ""))
-    mapped = path_mapping.apply_mapping(path, mapping, relative=False, music_root="")
+    if record.kind == "subsonic" and not path.startswith("/"):
+        root = str(db.get_media_management_settings().get("root_folder_path") or "/music")
+        mapped = path_mapping.apply_mapping(path, None, relative=True, music_root=root)
+    else:
+        mapped = path_mapping.apply_mapping(path, mapping, relative=False, music_root="")
     row = db.get_library_file_by_path(mapped)
     if row is None and mapped != path:
         row = db.get_library_file_by_path(path)
@@ -383,6 +405,40 @@ def clear_fixed_ratings(
     return handled
 
 
+def clear_subsonic_ratings(
+    db: Database,
+    record: registry.ServerRecord,
+    user: dict[str, Any],
+    user_adapter: Any,
+) -> set[str]:
+    """Clear Subsonic star ratings for resolved low-rating issues on ``record`` for ``user``.
+
+    Returns item_ids handled (cleared, found not-low, or gone), like :func:`clear_fixed_ratings`.
+    """
+    if not record.rating_issue_clear_on_fix:
+        return set()
+    handled: set[str] = set()
+    for flag in db.list_rating_clears(record.id, user["id"]):
+        item_id = str(flag["item_id"])
+        try:
+            # Re-read first: a newer, higher rating must not be wiped.
+            song = user_adapter._get_song(item_id)
+            if song is not None and 0 < (song.raw.get("userRating") or 0) <= record.rating_issue_max_stars:
+                user_adapter.set_rating(item_id, 0)
+        except MediaServerNotFound:
+            handled.add(item_id)
+        except MediaServerError as exc:
+            logger.warning(
+                "rating issues: failed to clear rating for %s on %s: %s",
+                user["username"],
+                record.name,
+                safe_exc(exc),
+            )
+        else:
+            handled.add(item_id)
+    return handled
+
+
 def _inherit_owner_sweep(
     db: Database, server_id: str, target_user_id: str, orphan_user_ids: set[str]
 ) -> None:
@@ -452,10 +508,33 @@ def sweep_user(
     """Sweep low star ratings for one user on one Plex server."""
     if is_owner:
         _adopt_owner_flags(db, record, user, owner_alias_ids)
-    handled_clears = clear_fixed_ratings(db, record, user, handle)
+    alias_uids = (set(owner_alias_ids or ()) | {str(user["id"])}) if is_owner else {str(user["id"])}
+    return _sweep_with(
+        db,
+        record,
+        user,
+        now_iso,
+        read=lambda: read_low_ratings(handle, record.music_section, record.rating_issue_max_stars),
+        clear=lambda: clear_fixed_ratings(db, record, user, handle),
+        alias_uids=alias_uids,
+    )
+
+
+def _sweep_with(
+    db: Database,
+    record: registry.ServerRecord,
+    user: dict[str, Any],
+    now_iso: str,
+    *,
+    read: Callable[[], list[RatedTrack]],
+    clear: Callable[[], set[str]],
+    alias_uids: set[str],
+) -> dict[str, int]:
+    """Clear fixed ratings, read the low ones and reconcile flags and issues for one user."""
+    handled_clears = clear()
     seen = db.get_rating_sweep(record.id, user["id"])
     create = seen is not None or record.rating_issue_existing
-    rated = read_low_ratings(handle, record.music_section, record.rating_issue_max_stars)
+    rated = read()
     rated_ids = {rt.item_id for rt in rated}
 
     cleared = 0
@@ -471,7 +550,6 @@ def sweep_user(
             db.delete_rating_flag(record.id, user["id"], item_id)
             cleared += 1
 
-    alias_uids = (set(owner_alias_ids or ()) | {str(user["id"])}) if is_owner else {str(user["id"])}
     issues = 0
     for rt in rated:
         if rt.item_id in handled_clears:
@@ -483,65 +561,118 @@ def sweep_user(
     return {"rated": len(rated), "issues": issues, "cleared": cleared}
 
 
-def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
-    """Sweep all enabled Plex servers with ROLE_RATING_ISSUES across all users."""
-    now_iso = datetime.now(timezone.utc).isoformat()
-    servers = 0
-    users = 0
-    rated = 0
-    issues = 0
-    cleared = 0
-    errors = 0
+def _empty_totals() -> dict[str, int]:
+    return {"users": 0, "rated": 0, "issues": 0, "cleared": 0, "errors": 0}
 
-    for rec, adapter in registry.media_servers(registry.ROLE_RATING_ISSUES, config):
-        if rec.kind != "plex":
-            logger.debug("rating issues: skipping non-plex server %s (%s)", rec.name, rec.kind)
+
+def _add_counts(totals: dict[str, int], counts: dict[str, int]) -> None:
+    for key, value in counts.items():
+        totals[key] += value
+
+
+def _subsonic_login(
+    db: Database, config: Config, rec: registry.ServerRecord, user: dict[str, Any]
+) -> Optional[tuple[str, str]]:
+    """Return ``user``'s own saved ``(username, password)`` for ``rec``, or None."""
+    if user.get("disabled"):
+        return None
+    account = db.get_server_account(user["id"], rec.id)
+    password = unseal(account["secret_sealed"], data_dir=config.state_dir) if account else None
+    if not account or not password:
+        logger.debug("rating issues: no saved login for %s on %s", user["username"], rec.name)
+        return None
+    return str(account["username"]), password
+
+
+def sweep_subsonic_server(
+    db: Database, config: Config, rec: registry.ServerRecord, adapter: Any, now_iso: str
+) -> dict[str, int]:
+    """Sweep low star ratings on one Subsonic server, signed in as each user with a saved login."""
+    totals = _empty_totals()
+    for user in db.list_users():
+        login = _subsonic_login(db, config, rec, user)
+        if login is None:
             continue
-        servers += 1
-        client = adapter.plex_extras()
-        if client is None:
-            continue
+        totals["users"] += 1
         try:
-            handles, owner_alias_ids, handle_errors = user_server_handles(db, client, rec)
-        except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
-            errors += 1
-            logger.warning("rating issues: resolving users on %s failed: %s", rec.name, safe_exc(exc))
-            continue
-        errors += handle_errors
-        owner_server = getattr(client, "server", None)
-        for user, handle in handles:
-            users += 1
-            is_owner = owner_server is not None and handle is owner_server
+            user_adapter = adapter.with_login(*login)
             try:
-                res = sweep_user(
+                res = _sweep_with(
                     db,
                     rec,
                     user,
-                    handle,
                     now_iso,
-                    is_owner=is_owner,
-                    owner_alias_ids=owner_alias_ids if is_owner else None,
+                    read=lambda: read_subsonic_low_ratings(user_adapter, rec.rating_issue_max_stars),
+                    clear=lambda: clear_subsonic_ratings(db, rec, user, user_adapter),
+                    alias_uids={str(user["id"])},
                 )
-            except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
-                errors += 1
-                logger.warning("rating issues: %s on %s failed: %s", user["username"], rec.name, safe_exc(exc))
-            else:
-                rated += res["rated"]
-                issues += res["issues"]
-                cleared += res["cleared"]
+            finally:
+                user_adapter.close()
+        except (MediaServerError, sqlite3.Error) as exc:
+            totals["errors"] += 1
+            logger.warning("rating issues: %s on %s failed: %s", user["username"], rec.name, safe_exc(exc))
+        else:
+            _add_counts(totals, res)
+    return totals
 
-    return {
-        "servers": servers,
-        "users": users,
-        "rated": rated,
-        "issues": issues,
-        "cleared": cleared,
-        "errors": errors,
-    }
+
+def _sweep_plex_server(
+    db: Database, rec: registry.ServerRecord, adapter: Any, now_iso: str
+) -> dict[str, int]:
+    """Sweep low star ratings for every linked user on one Plex server."""
+    totals = _empty_totals()
+    client = adapter.plex_extras()
+    if client is None:
+        return totals
+    try:
+        handles, owner_alias_ids, handle_errors = user_server_handles(db, client, rec)
+    except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
+        totals["errors"] += 1
+        logger.warning("rating issues: resolving users on %s failed: %s", rec.name, safe_exc(exc))
+        return totals
+    totals["errors"] += handle_errors
+    owner_server = getattr(client, "server", None)
+    for user, handle in handles:
+        totals["users"] += 1
+        is_owner = owner_server is not None and handle is owner_server
+        try:
+            res = sweep_user(
+                db,
+                rec,
+                user,
+                handle,
+                now_iso,
+                is_owner=is_owner,
+                owner_alias_ids=owner_alias_ids if is_owner else None,
+            )
+        except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
+            totals["errors"] += 1
+            logger.warning("rating issues: %s on %s failed: %s", user["username"], rec.name, safe_exc(exc))
+        else:
+            _add_counts(totals, res)
+    return totals
+
+
+def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
+    """Sweep all enabled Plex and Subsonic servers with ROLE_RATING_ISSUES across all users."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    totals = {"servers": 0, **_empty_totals()}
+
+    for rec, adapter in registry.media_servers(registry.ROLE_RATING_ISSUES, config):
+        if rec.kind == "subsonic":
+            totals["servers"] += 1
+            _add_counts(totals, sweep_subsonic_server(db, config, rec, adapter, now_iso))
+        elif rec.kind == "plex":
+            totals["servers"] += 1
+            _add_counts(totals, _sweep_plex_server(db, rec, adapter, now_iso))
+        else:
+            logger.debug("rating issues: skipping unsupported server %s (%s)", rec.name, rec.kind)
+
+    return totals
 
 
 class RatingIssueWorker:
-    """Background worker for periodic Plex low-rating issue sweeps."""
+    """Background worker for periodic low-rating issue sweeps."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

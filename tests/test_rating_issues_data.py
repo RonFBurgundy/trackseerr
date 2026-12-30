@@ -46,15 +46,14 @@ def test_validate_threshold_bounds() -> None:
         assert clean["rating_issue_max_stars"] == good
 
 
-def test_validate_rejects_non_plex() -> None:
-    with pytest.raises(ServerSettingsError, match="Plex only"):
+def test_validate_rejects_jellyfin() -> None:
+    with pytest.raises(ServerSettingsError, match="Plex and Navidrome"):
         server_settings.validate(
             {
-                "kind": "subsonic",
-                "name": "Navidrome",
-                "url": "http://navidrome:4533",
-                "username": "alice",
-                "password": "pw",
+                "kind": "jellyfin",
+                "name": "Jellyfin",
+                "url": "http://jellyfin:8096",
+                "api_key": "key",
                 "use_rating_issues": True,
             }
         )
@@ -70,6 +69,20 @@ def test_validate_rejects_non_plex() -> None:
         }
     )
     assert clean["use_rating_issues"] is False
+
+
+def test_validate_accepts_subsonic() -> None:
+    clean = server_settings.validate(
+        {
+            "kind": "subsonic",
+            "name": "Navidrome",
+            "url": "http://navidrome:4533",
+            "username": "alice",
+            "password": "pw",
+            "use_rating_issues": True,
+        }
+    )
+    assert clean["use_rating_issues"] is True
 
 
 def test_role_on_only_when_flag_set() -> None:
