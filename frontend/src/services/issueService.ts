@@ -18,6 +18,8 @@ export async function getIssues(filters: IssueListFilters = {}, signal?: AbortSi
   if (filters.status) qs.set('status', filters.status);
   if (filters.media_title) qs.set('media_title', filters.media_title);
   if (filters.artist) qs.set('artist', filters.artist);
+  if (filters.track_id) qs.set('track_id', filters.track_id);
+  if (filters.album_id) qs.set('album_id', filters.album_id);
   const query = qs.toString();
   const res = await apiRequest<Issue[] | null>(query ? `/api/issues?${query}` : '/api/issues', { signal });
   return res ?? [];
