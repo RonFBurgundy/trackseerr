@@ -18969,6 +18969,8 @@ export interface components {
         };
         /** WebhookStatus */
         WebhookStatus: {
+            /** Issue Id */
+            issue_id?: string | null;
             /** Status */
             status: string;
         };
