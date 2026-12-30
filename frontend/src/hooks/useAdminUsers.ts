@@ -16,6 +16,7 @@ import {
   resetUserMfa,
   revokeUserSessions,
   deleteAdminUser,
+  mergeAdminUser,
   getAccountDefaults,
   updateAccountDefaults,
 } from '@/services/adminUsersService';
@@ -37,6 +38,11 @@ export interface UseAdminUsersReturn {
   resetMfa: (id: string) => Promise<void>;
   revokeSessions: (id: string) => Promise<void>;
   remove: (id: string, confirmUsername: string) => Promise<void>;
+  merge: (
+    id: string,
+    intoUserId: string,
+    confirmUsername: string
+  ) => Promise<Schema<'AdminUserMergeResult'>>;
   saveDefaults: (next: AccountDefaultSettings) => Promise<void>;
 }
 
@@ -127,6 +133,15 @@ export function useAdminUsers(enabled: boolean): UseAdminUsersReturn {
     [refresh]
   );
 
+  const merge = useCallback(
+    async (id: string, intoUserId: string, confirmUsername: string) => {
+      const res = await mergeAdminUser(id, intoUserId, confirmUsername);
+      await refresh();
+      return res;
+    },
+    [refresh]
+  );
+
   const saveDefaults = useCallback(async (next: AccountDefaultSettings) => {
     setDefaults(await updateAccountDefaults(next));
   }, []);
@@ -145,6 +160,7 @@ export function useAdminUsers(enabled: boolean): UseAdminUsersReturn {
     resetMfa,
     revokeSessions,
     remove,
+    merge,
     saveDefaults,
   };
 }
