@@ -40,7 +40,8 @@ ROLE_PLAYLISTS = "playlists"
 ROLE_USERS = "users"
 ROLE_SCROBBLES = "scrobbles"
 ROLE_RATINGS = "ratings"
-ROLES = (ROLE_REFRESH, ROLE_PLAYLISTS, ROLE_USERS, ROLE_SCROBBLES, ROLE_RATINGS)
+ROLE_RATING_ISSUES = "rating_issues"
+ROLES = (ROLE_REFRESH, ROLE_PLAYLISTS, ROLE_USERS, ROLE_SCROBBLES, ROLE_RATINGS, ROLE_RATING_ISSUES)
 
 _ROLE_FLAGS = (
     ("use_refresh", ROLE_REFRESH),
@@ -48,6 +49,7 @@ _ROLE_FLAGS = (
     ("use_users", ROLE_USERS),
     ("use_scrobbles", ROLE_SCROBBLES),
     ("use_ratings", ROLE_RATINGS),
+    ("use_rating_issues", ROLE_RATING_ISSUES),
 )
 
 
@@ -66,10 +68,12 @@ class ServerRecord:
     music_section: str = ""
     verify_ssl: bool = True
     enabled: bool = True
-    roles: frozenset[str] = frozenset(ROLES) - {ROLE_RATINGS}  # ratings is opt-in, never on by default
+    roles: frozenset[str] = frozenset(ROLES) - {ROLE_RATINGS, ROLE_RATING_ISSUES}  # opt-in, never on by default
     is_login: bool = False
     path_mapping: Optional[dict[str, Any]] = None
     link_url: str = ""
+    rating_issue_max_stars: int = 1
+    rating_issue_existing: bool = True
 
     @property
     def locked(self) -> bool:
@@ -197,6 +201,10 @@ def _record_from_row(row: dict[str, Any], env_by_id: dict[str, ServerRecord]) ->
         is_login=bool(row["is_login"]),
         path_mapping=row.get("path_mapping"),
         link_url=str(row.get("link_url") or ""),
+        rating_issue_max_stars=int(
+            row.get("rating_issue_max_stars") if row.get("rating_issue_max_stars") is not None else 1
+        ),
+        rating_issue_existing=bool(row.get("rating_issue_existing", True)),
     )
 
 
@@ -514,6 +522,7 @@ __all__ = [
     "RETRY_SECONDS",
     "ROLE_PLAYLISTS",
     "ROLE_RATINGS",
+    "ROLE_RATING_ISSUES",
     "ROLE_REFRESH",
     "ROLE_SCROBBLES",
     "ROLE_USERS",

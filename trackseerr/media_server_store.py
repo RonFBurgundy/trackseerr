@@ -9,7 +9,7 @@ import json
 import logging
 import sqlite3
 import uuid
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,9 @@ _EDITABLE = (
     "use_users",
     "use_scrobbles",
     "use_ratings",
+    "use_rating_issues",
+    "rating_issue_max_stars",
+    "rating_issue_existing",
     "link_url",
     "sort_order",
 )
@@ -41,12 +44,15 @@ _BOOL_COLUMNS = (
     "use_users",
     "use_scrobbles",
     "use_ratings",
+    "use_rating_issues",
+    "rating_issue_existing",
     "is_login",
 )
 _COLUMNS = (
     "id, kind, source, name, url, username, password, api_key, credentials_type, "
     "music_section, verify_ssl, enabled, use_refresh, use_playlists, use_users, "
-    "use_scrobbles, use_ratings, is_login, path_mapping_json, link_url, sort_order, created_at, updated_at"
+    "use_scrobbles, use_ratings, use_rating_issues, rating_issue_max_stars, rating_issue_existing, "
+    "is_login, path_mapping_json, link_url, sort_order, created_at, updated_at"
 )
 
 
@@ -56,6 +62,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     for col in _BOOL_COLUMNS:
         data[col] = bool(data[col])
     data["sort_order"] = int(data["sort_order"])
+    data["rating_issue_max_stars"] = int(data["rating_issue_max_stars"])
     raw_mapping = data.pop("path_mapping_json", "") or ""
     mapping: Optional[dict[str, Any]] = None
     if raw_mapping:
@@ -82,6 +89,8 @@ def _coerce_editable(key: str, value: Any) -> Any:
         return int(bool(value))
     if key == "sort_order":
         return 0 if value is None else int(value)
+    if key == "rating_issue_max_stars":
+        return 1 if value is None else int(value)
     return str(value if value is not None else "")
 
 
@@ -215,3 +224,112 @@ class MediaServerStoreMixin:
                 (raw, str(server_id)),
             )
             self.conn.commit()
+
+    def get_rating_flag(self, server_id: str, user_id: str, item_id: str) -> Optional[dict[str, Any]]:
+        """Return a stored low-rating flag row for ``(server_id, user_id, item_id)``, or None."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT server_id, user_id, item_id, stars, track_id, issue_id, first_seen_at, updated_at "
+                "FROM media_rating_flags WHERE server_id = ? AND user_id = ? AND item_id = ?",
+                (server_id, user_id, item_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_rating_flag(
+        self,
+        server_id: str,
+        user_id: str,
+        item_id: str,
+        stars: float,
+        track_id: Optional[str],
+        issue_id: Optional[str],
+    ) -> None:
+        """Insert or update a low-rating flag, preserving non-NULL ``track_id``/``issue_id`` when None is passed."""
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO media_rating_flags (server_id, user_id, item_id, stars, track_id, issue_id) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(server_id, user_id, item_id) DO UPDATE SET "
+                "stars = excluded.stars, "
+                "updated_at = CURRENT_TIMESTAMP, "
+                "track_id = COALESCE(excluded.track_id, media_rating_flags.track_id), "
+                "issue_id = COALESCE(excluded.issue_id, media_rating_flags.issue_id)",
+                (server_id, user_id, item_id, float(stars), track_id, issue_id),
+            )
+            self.conn.commit()
+
+    def delete_rating_flags_except(
+        self, server_id: str, user_id: str, keep_item_ids: Iterable[str]
+    ) -> int:
+        """Delete a user's rating flags on a server whose ``item_id`` is not in ``keep_item_ids``."""
+        keep_set = set(keep_item_ids)
+        with self._lock:
+            if not keep_set:
+                cur = self.conn.execute(
+                    "DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ?",
+                    (server_id, user_id),
+                )
+                self.conn.commit()
+                return cur.rowcount
+            if len(keep_set) <= 500:
+                keep_list = sorted(keep_set)
+                placeholders = ", ".join("?" for _ in keep_list)
+                cur = self.conn.execute(
+                    f"DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ? "
+                    f"AND item_id NOT IN ({placeholders})",
+                    [server_id, user_id, *keep_list],
+                )
+                self.conn.commit()
+                return cur.rowcount
+            existing = [
+                r[0]
+                for r in self.conn.execute(
+                    "SELECT item_id FROM media_rating_flags WHERE server_id = ? AND user_id = ?",
+                    (server_id, user_id),
+                ).fetchall()
+            ]
+            to_delete = [item_id for item_id in existing if item_id not in keep_set]
+            deleted = 0
+            for i in range(0, len(to_delete), 500):
+                chunk = to_delete[i : i + 500]
+                placeholders = ", ".join("?" for _ in chunk)
+                cur = self.conn.execute(
+                    f"DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ? "
+                    f"AND item_id IN ({placeholders})",
+                    [server_id, user_id, *chunk],
+                )
+                deleted += cur.rowcount
+            self.conn.commit()
+            return deleted
+
+    def get_rating_sweep(self, server_id: str, user_id: str) -> Optional[dict[str, Any]]:
+        """Return the sweep state row for ``(server_id, user_id)``, or None."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT server_id, user_id, seeded_at, last_swept_at "
+                "FROM media_rating_sweeps WHERE server_id = ? AND user_id = ?",
+                (server_id, user_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def mark_rating_sweep(self, server_id: str, user_id: str, now_iso: str) -> None:
+        """Record a rating sweep timestamp, preserving ``seeded_at`` on subsequent sweeps."""
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO media_rating_sweeps (server_id, user_id, seeded_at, last_swept_at) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(server_id, user_id) DO UPDATE SET last_swept_at = excluded.last_swept_at",
+                (server_id, user_id, now_iso, now_iso),
+            )
+            self.conn.commit()
+
+    def find_open_rating_issue_for_track(self, track_id: str) -> Optional[dict[str, Any]]:
+        """Return the newest open/in-progress ``low_rating`` issue for ``track_id``, or None."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT * FROM media_issues "
+                "WHERE issue_type = 'low_rating' AND track_id = ? AND status IN ('open', 'in_progress') "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (track_id,),
+            ).fetchone()
+        return dict(row) if row else None

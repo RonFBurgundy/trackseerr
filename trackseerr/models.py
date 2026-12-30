@@ -35,6 +35,7 @@ class IssueType(StrEnum):
     INCORRECT_TAGS = "incorrect_tags"
     REQUEST_STUCK = "request_stuck"
     PLAYLIST_MATCH = "playlist_match"
+    LOW_RATING = "low_rating"
     OTHER = "other"
 
 

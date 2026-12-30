@@ -136,6 +136,7 @@ class MigrationsMixin:
                 (144, self._migration_v144),
                 (145, self._migration_v145),
                 (146, self._migration_v146),
+                (147, self._migration_v147),
             ]
 
             applied = 0
@@ -1044,6 +1045,40 @@ class MigrationsMixin:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_tracks_owned_album ON library_tracks(album_id) WHERE has_file = 1")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_albums_monitored_id ON library_albums(monitored, id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_artists_monitored_id ON library_artists(monitored, id)")
+
+    def _migration_v147(self, cur: sqlite3.Cursor) -> None:
+        """v147: low-rating issues: per-server switch, star threshold, existing-ratings switch; rating flag + sweep tables."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        cols = {row[1] for row in cur.fetchall()}
+        additions = (
+            ("use_rating_issues", "INTEGER NOT NULL DEFAULT 0"),
+            ("rating_issue_max_stars", "INTEGER NOT NULL DEFAULT 1"),
+            ("rating_issue_existing", "INTEGER NOT NULL DEFAULT 1"),
+        )
+        for col_name, col_def in additions:
+            if col_name not in cols:
+                cur.execute(f"ALTER TABLE media_servers ADD COLUMN {col_name} {col_def}")
+
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS media_rating_flags ("
+            "server_id TEXT NOT NULL, "
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "item_id TEXT NOT NULL, "
+            "stars REAL NOT NULL, "
+            "track_id TEXT, "
+            "issue_id TEXT, "
+            "first_seen_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (server_id, user_id, item_id))"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS media_rating_sweeps ("
+            "server_id TEXT NOT NULL, "
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "seeded_at TEXT NOT NULL, "
+            "last_swept_at TEXT NOT NULL, "
+            "PRIMARY KEY (server_id, user_id))"
+        )
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {
