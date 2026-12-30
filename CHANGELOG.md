@@ -14,6 +14,7 @@ heading becomes the version and date.
 ### Added
 - **Report a song by rating it low.** Turn it on per Plex server and pick a limit (1 to 5 stars): songs your users rate at or under it in Plexamp or Plex show up in Issues, linked to the song, in that user's name. A new **Low Rating Check** task runs hourly; with Plex Pass the webhook reports ratings at once. Optionally includes songs rated before you turned it on, and clears the star once the issue is fixed.
 - **Issues close themselves when the file is replaced.** A new file for a song resolves that song's file issues (quality, corrupted, wrong release, tags, rated low) with a note. Blocklist and search from the album or song window now update linked issues too, and Retag or Rename asks whether to close them.
+- **Like or hide an artist from anywhere.** Discover search results now have the same ⋯ menu as the other Discover cards. The Discover artist page has a Discover-icon button, and the Library artist toolbox has More like this and Not for me. Each one shows where you stand and can undo it.
 
 ## [0.13.7] - 2026-12-29 "Discovery"
 
