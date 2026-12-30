@@ -1422,6 +1422,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/{user_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Admin User
+         * @description Moves this user's data into another account, then deletes and tombstones it.
+         */
+        post: operations["merge_admin_user_api_admin_users__user_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{user_id}/reset-mfa": {
         parameters: {
             query?: never;
@@ -8626,6 +8646,22 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** AdminUserMergeResult */
+        AdminUserMergeResult: {
+            /** Dropped */
+            dropped: number;
+            /** Id */
+            id: string;
+            /** Into */
+            into: string;
+            /** Moved */
+            moved: number;
+            /**
+             * Status
+             * @constant
+             */
+            status: "merged";
+        };
         /** AdminUserQuotas */
         AdminUserQuotas: {
             effective: components["schemas"]["AdminQuotaValues"];
@@ -14556,6 +14592,13 @@ export interface components {
             title: string;
             /** Track Id */
             track_id?: string | null;
+        };
+        /** MergeAdminUserBody */
+        MergeAdminUserBody: {
+            /** Confirm Username */
+            confirm_username: string;
+            /** Into User Id */
+            into_user_id: string;
         };
         /** MetadataProfile */
         MetadataProfile: {
@@ -21648,6 +21691,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_admin_user_api_admin_users__user_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeAdminUserBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserMergeResult"];
                 };
             };
             /** @description Validation Error */
