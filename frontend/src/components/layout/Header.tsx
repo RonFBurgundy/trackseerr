@@ -91,6 +91,10 @@ export const Header: React.FC<HeaderProps> = ({
     if (id === 'requests') return isAdmin ? issuesOpenCount : issuesUnreadCount;
     return 0;
   };
+  const navAriaLabel = (id: MainTab, label: string): string => {
+    const count = badgeFor(id);
+    return count > 0 ? `${label} (${count})` : label;
+  };
   const navItems: Array<{ id: MainTab; label: string; icon: React.ReactNode; adminOnly?: boolean }> = [
     { id: 'discover', label: 'Discover', icon: <Compass className="h-4 w-4" /> },
     { id: 'requests', label: 'Requests', icon: <Inbox className="h-4 w-4" /> },
@@ -220,13 +224,10 @@ export const Header: React.FC<HeaderProps> = ({
                         className="rounded-[3px]"
                         collapseLabel="xl"
                         title={item.label}
+                        aria-label={navAriaLabel(item.id, item.label)}
+                        badge={badgeFor(item.id)}
                       >
                         {item.label}
-                        {badgeFor(item.id) > 0 && (
-                          <span className="ml-1 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black">
-                            {badgeFor(item.id)}
-                          </span>
-                        )}
                       </TapeDeckButton>
                     );
                   })}
@@ -252,19 +253,11 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => onTabChange(item.id)}
                         icon={item.icon}
                         className={`w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0 ${item.id === 'settings' ? 'hidden xl:flex' : ''}`}
-                        aria-label={item.label}
+                        aria-label={navAriaLabel(item.id, item.label)}
                         aria-current={isActive ? 'page' : undefined}
                         title={item.label}
-                      >
-                        {badgeFor(item.id) > 0 && (
-                          <span
-                            className="absolute -top-1 -right-1 min-w-[14px] px-0.5 rounded-[3px] bg-[var(--accent-amber)] text-micro leading-[14px] font-mono font-bold text-black text-center"
-                            aria-hidden="true"
-                          >
-                            {badgeFor(item.id)}
-                          </span>
-                        )}
-                      </TapeDeckButton>
+                        badge={badgeFor(item.id)}
+                      />
                     );
                   })}
               </div>
@@ -293,13 +286,8 @@ export const Header: React.FC<HeaderProps> = ({
                   aria-label={`Notifications${unreadNotificationsCount > 0 ? ` (${unreadNotificationsCount} unread)` : ''}`}
                   icon={<Bell className="h-4 w-4 text-neutral-300" />}
                   className="relative"
-                >
-                  {unreadNotificationsCount > 0 && (
-                    <span className="ml-1 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black">
-                      {unreadNotificationsCount}
-                    </span>
-                  )}
-                </TapeDeckButton>
+                  badge={unreadNotificationsCount}
+                />
               )}
               <TapeDeckButton
                 size="sm"
@@ -342,14 +330,10 @@ export const Header: React.FC<HeaderProps> = ({
                 )
               }
               className="relative w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0 md:w-11 md:h-11"
-            >
-              {unreadNotificationsCount > 0 && (
-                <span
-                  className="md:hidden absolute -top-1 -right-1 w-2 h-2 rounded-[2px] bg-[var(--accent-amber)]"
-                  aria-hidden="true"
-                />
-              )}
-            </TapeDeckButton>
+              badge={unreadNotificationsCount}
+              badgeDot
+              badgeClassName="md:hidden"
+            />
           </div>
         ) : (
           <div className="md:hidden flex items-center flex-shrink-0">
