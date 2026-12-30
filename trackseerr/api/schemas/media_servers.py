@@ -31,6 +31,7 @@ class MediaServerItem(ApiModel):
     rating_issue_max_stars: int
     rating_issue_existing: bool
     rating_issue_clear_on_fix: bool
+    rating_issue_albums: bool
     is_login: bool
     sort_order: int
     locked: bool
@@ -58,6 +59,7 @@ class MediaServerPayload(BaseModel):
     rating_issue_max_stars: int = Field(1, ge=1, le=5)
     rating_issue_existing: bool = True
     rating_issue_clear_on_fix: bool = True
+    rating_issue_albums: bool = Field(False, description="Also turn low album ratings into album issues")
     sort_order: int = 0
 
 

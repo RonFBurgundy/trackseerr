@@ -140,6 +140,7 @@ class MigrationsMixin:
                 (148, self._migration_v148),
                 (149, self._migration_v149),
                 (150, self._migration_v150),
+                (151, self._migration_v151),
             ]
 
             applied = 0
@@ -1111,6 +1112,13 @@ class MigrationsMixin:
         cols = {row[1] for row in cur.fetchall()}
         if "server_counts" not in cols:
             cur.execute("ALTER TABLE library_health_runs ADD COLUMN server_counts TEXT")
+
+    def _migration_v151(self, cur: sqlite3.Cursor) -> None:
+        """v151: per-server switch to turn low album ratings into issues."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        server_cols = {row[1] for row in cur.fetchall()}
+        if "rating_issue_albums" not in server_cols:
+            cur.execute("ALTER TABLE media_servers ADD COLUMN rating_issue_albums INTEGER NOT NULL DEFAULT 0")
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {
