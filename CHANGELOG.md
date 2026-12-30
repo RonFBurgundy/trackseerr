@@ -18,6 +18,7 @@ heading becomes the version and date.
 
 ### Fixed
 - **Low-rating issues no longer come back after you fix them.** When your Plex owner account is linked to two TrackSeerr users, the rating check kept switching between them and reopened resolved songs as new issues without clearing their stars. It now sticks with one user, carries pending star clears over, and won't reopen a song whose star is waiting to be cleared.
+- **Needs review shows each media server's own file count.** With Plex and Navidrome both checked it used to add them together ("62,767 in Plex"); it now lists each server separately.
 
 ## [0.13.7] - 2026-12-29 "Discovery"
 
