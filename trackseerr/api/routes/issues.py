@@ -64,7 +64,18 @@ ACTION_LABELS: dict[str, str] = {
     ACTION_REMATCH: "Manual import (rematch)",
 }
 _RESEARCH_TYPES = frozenset(
-    {IssueType.CORRUPTED_FILE.value, IssueType.MISSING_TRACKS.value, IssueType.AUDIO_QUALITY.value}
+    {
+        IssueType.CORRUPTED_FILE.value,
+        IssueType.MISSING_TRACKS.value,
+        IssueType.AUDIO_QUALITY.value,
+        IssueType.LOW_RATING.value,
+    }
+)
+_BLOCKLIST_AND_RESEARCH_TYPES = frozenset(
+    {
+        IssueType.WRONG_RELEASE.value,
+        IssueType.LOW_RATING.value,
+    }
 )
 
 _Stripped = Annotated[str, StringConstraints(strip_whitespace=True)]
@@ -231,7 +242,7 @@ def _available_actions(db: Database, issue: dict[str, Any], native: bool) -> lis
     if native and _resolve_album_id(db, issue) is not None:
         if issue["issue_type"] in _RESEARCH_TYPES:
             actions.append(ACTION_RESEARCH)
-        if issue["issue_type"] == IssueType.WRONG_RELEASE.value:
+        if issue["issue_type"] in _BLOCKLIST_AND_RESEARCH_TYPES:
             actions.append(ACTION_BLOCKLIST_AND_RESEARCH)
         actions.append(ACTION_REMATCH)
     return actions

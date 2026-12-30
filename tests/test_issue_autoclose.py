@@ -340,3 +340,92 @@ def test_list_issues_filters_by_track_and_album(client, hdr, test_db, seeded_use
     res_album = client.get("/api/issues?album_id=al-2", headers=hdr["admin"])
     assert res_album.status_code == 200, res_album.text
     assert [r["id"] for r in res_album.json()] == ["iss-t2-reg"]
+
+
+def test_cutoff_upgrade_keeps_wrong_release_open(db):
+    _seed_library_track(db)
+    _create_issue(db, "iss-wrong", track_id="t-1", album_id="al-1", issue_type="wrong_release")
+    _create_issue(db, "iss-tags", track_id="t-1", album_id="al-1", issue_type="incorrect_tags")
+    _create_issue(db, "iss-qual", track_id="t-1", album_id="al-1", issue_type="audio_quality")
+
+    _import_replacement(db, replaced_rows=[{"id": "f-old", "quality_name": "MP3 320"}])
+
+    assert db.get_issue("iss-wrong")["status"] == "open"
+    assert db.list_issue_comments("iss-wrong") == []
+    assert db.get_issue("iss-tags")["status"] == "open"
+    assert db.list_issue_comments("iss-tags") == []
+    assert db.get_issue("iss-qual")["status"] == "resolved"
+
+
+def test_issue_driven_replacement_resolves_wrong_release(db):
+    from trackseerr.item_history import GrabTrigger, TRIGGER_ISSUE
+
+    _seed_library_track(db, with_download=True)
+    _create_issue(db, "iss-wrong", track_id="t-1", album_id="al-1", issue_type="wrong_release")
+    db.record_download_grab("dl-1", trigger=GrabTrigger(kind=TRIGGER_ISSUE, ref="iss-wrong"))
+
+    _import_replacement(db, replaced_rows=[{"id": "f-old", "quality_name": "MP3 320"}], download_id="dl-1")
+
+    assert db.get_issue("iss-wrong")["status"] == "resolved"
+    assert any("Closed automatically" in c["body"] for c in db.list_issue_comments("iss-wrong"))
+
+
+def test_manual_import_resolves_wrong_release(db):
+    _seed_library_track(db)
+    _create_issue(db, "iss-wrong", track_id="t-1", album_id="al-1", issue_type="wrong_release")
+
+    record_import_events(
+        db,
+        item={"title": "Get Lucky [FLAC]", "request_id": None},
+        track_id="t-1",
+        placed=Path("/music/Daft Punk/Random Access Memories/03 - Get Lucky.flac"),
+        quality="FLAC",
+        meta={"codec": "FLAC"},
+        replaced_rows=[{"id": "f-old", "quality_name": "MP3 320"}],
+        issue_driven=True,
+    )
+
+    assert db.get_issue("iss-wrong")["status"] == "resolved"
+
+
+def test_auto_resolve_sends_resolved_notification(db):
+    _seed_library_track(db)
+    _create_issue(db, "iss-1", track_id="t-1", album_id="al-1", issue_type="corrupted_file")
+
+    with patch("trackseerr.issue_autoclose.notification_dispatcher") as disp:
+        _import_replacement(db, replaced_rows=[{"id": "f-old", "quality_name": "MP3 320"}])
+
+    assert disp.dispatch.call_count == 1
+    event_arg, payload_arg, _db_arg = disp.dispatch.call_args.args
+    assert event_arg.value == "issue_resolved"
+    assert payload_arg["issue_id"] == "iss-1"
+    assert payload_arg["status"] == "resolved"
+    events = db.list_item_events("track", "t-1")
+    assert any(e["event"] == "issue_resolved" for e in events)
+
+
+def test_cas_failure_writes_no_comment(db):
+    _seed_library_track(db)
+    _create_issue(db, "iss-1", track_id="t-1", album_id="al-1", issue_type="corrupted_file")
+
+    with patch.object(db, "set_issue_status", return_value=False):
+        _import_replacement(db, replaced_rows=[{"id": "f-old", "quality_name": "MP3 320"}])
+
+    assert db.get_issue("iss-1")["status"] == "open"
+    assert db.list_issue_comments("iss-1") == []
+
+
+def test_note_fix_started_skips_playlist_match(db):
+    from trackseerr.issue_autoclose import note_fix_started
+
+    _seed_library_track(db)
+    _create_issue(db, "iss-pm", track_id="t-1", album_id="al-1", issue_type="playlist_match")
+    _create_issue(db, "iss-cf", track_id="t-1", album_id="al-1", issue_type="corrupted_file")
+
+    touched = note_fix_started(db, "user-1", track_ids=["t-1"], text="Admin searched for a replacement.")
+
+    assert touched == 1
+    assert db.get_issue("iss-pm")["status"] == "open"
+    assert db.list_issue_comments("iss-pm") == []
+    assert db.get_issue("iss-cf")["status"] == "in_progress"
+    assert len(db.list_issue_comments("iss-cf")) == 1

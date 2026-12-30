@@ -56,8 +56,25 @@ def _handle_with_items(
     )
 
 
-def _seed_low_rating_issue(db: Database, *, server_id: str = "plex-1", item_id: str = "101") -> str:
+def _seed_low_rating_issue(
+    db: Database,
+    *,
+    server_id: str = "plex-1",
+    item_id: str = "101",
+    clear_on_fix: bool = True,
+) -> str:
     db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    if db.get_media_server_row(server_id) is None:
+        db.insert_media_server_row(
+            {
+                "id": server_id,
+                "kind": "plex",
+                "name": "Home Plex",
+                "url": "http://plex:32400",
+                "api_key": "tok-1",
+                "rating_issue_clear_on_fix": clear_on_fix,
+            }
+        )
     issue_id = "iss-low-1"
     db.create_issue(
         {
@@ -202,7 +219,7 @@ def test_switch_off_keeps_rating(db: Database, monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_migration_v148_idempotent(db: Database) -> None:
-    assert SCHEMA_VERSION == 148
+    assert SCHEMA_VERSION >= 148
     with db._lock:
         cur = db.conn.cursor()
         db._migration_v148(cur)
@@ -213,6 +230,52 @@ def test_migration_v148_idempotent(db: Database) -> None:
 
     assert "rating_issue_clear_on_fix" in server_cols
     assert "clear_requested" in flag_cols
+
+
+def test_reopen_resets_clear_requested(db: Database) -> None:
+    issue_id = _seed_low_rating_issue(db)
+    assert db.set_issue_status(issue_id, "resolved", "admin-1", True) is True
+    flag = db.get_rating_flag("plex-1", "u1", "101")
+    assert flag is not None and flag["clear_requested"] == 1
+
+    assert db.set_issue_status(issue_id, "open", "u1", False) is True
+    flag_reopened = db.get_rating_flag("plex-1", "u1", "101")
+    assert flag_reopened is not None and flag_reopened["clear_requested"] == 0
+
+    assert db.set_issue_status(issue_id, "resolved", "admin-1", True) is True
+    assert db.set_issue_status(issue_id, "in_progress", "admin-1", True) is True
+    flag_in_progress = db.get_rating_flag("plex-1", "u1", "101")
+    assert flag_in_progress is not None and flag_in_progress["clear_requested"] == 0
+
+
+def test_resolve_with_clear_switch_off_requests_nothing(db: Database) -> None:
+    issue_id = _seed_low_rating_issue(db, clear_on_fix=False)
+
+    assert db.set_issue_status(issue_id, "resolved", "admin-1", True) is True
+
+    flag = db.get_rating_flag("plex-1", "u1", "101")
+    assert flag is not None
+    assert flag["clear_requested"] == 0
+    assert db.list_rating_clears("plex-1", "u1") == []
+
+
+def test_migration_v149_idempotent(db: Database) -> None:
+    assert SCHEMA_VERSION == 149
+    with db._lock:
+        cur = db.conn.cursor()
+        db._migration_v149(cur)
+        db._migration_v149(cur)
+        db.conn.commit()
+        indexes = {
+            r[0]
+            for r in cur.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            ).fetchall()
+        }
+
+    assert "idx_media_issues_track" in indexes
+    assert "idx_media_issues_album" in indexes
+    assert "idx_media_rating_flags_issue" in indexes
 
 
 def test_settings_round_trip_clear_on_fix(db: Database) -> None:
