@@ -502,7 +502,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                 Off by default. Users choose whether to share; it only changes their own account.
               </p>
             </div>
-            {kind === 'plex' && (
+            {(kind === 'plex' || kind === 'subsonic') && (
               <div className="space-y-1">
                 <TactileSwitch
                   id="ms-use-rating-issues"
@@ -512,7 +512,9 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                   onChange={draft.setUseRatingIssues}
                 />
                 <p className="text-tiny text-neutral-400">
-                  Checks each user&apos;s Plex star ratings every hour. A song rated at or below the limit shows up in Issues.
+                  {kind === 'plex'
+                    ? "Checks each user's Plex star ratings every hour. A song rated at or below the limit shows up in Issues."
+                    : 'Checks star ratings every hour for each user who saved their own login for this server. A song rated at or below the limit shows up in Issues.'}
                 </p>
                 {useRatingIssues && (
                   <div className="space-y-2 pt-2">
@@ -555,7 +557,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                         onChange={draft.setRatingIssueClearOnFix}
                       />
                       <p className="text-tiny text-neutral-400">
-                        Removes the user&apos;s low rating in Plex once the issue is resolved, so the replaced song starts fresh.
+                        Removes the user&apos;s low rating {kind === 'plex' ? 'in Plex' : 'on this server'} once the issue is resolved, so the replaced song starts fresh.
                       </p>
                     </div>
                   </div>
