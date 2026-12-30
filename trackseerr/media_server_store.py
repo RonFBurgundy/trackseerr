@@ -33,6 +33,7 @@ _EDITABLE = (
     "use_rating_issues",
     "rating_issue_max_stars",
     "rating_issue_existing",
+    "rating_issue_clear_on_fix",
     "link_url",
     "sort_order",
 )
@@ -46,13 +47,14 @@ _BOOL_COLUMNS = (
     "use_ratings",
     "use_rating_issues",
     "rating_issue_existing",
+    "rating_issue_clear_on_fix",
     "is_login",
 )
 _COLUMNS = (
     "id, kind, source, name, url, username, password, api_key, credentials_type, "
     "music_section, verify_ssl, enabled, use_refresh, use_playlists, use_users, "
     "use_scrobbles, use_ratings, use_rating_issues, rating_issue_max_stars, rating_issue_existing, "
-    "is_login, path_mapping_json, link_url, sort_order, created_at, updated_at"
+    "rating_issue_clear_on_fix, is_login, path_mapping_json, link_url, sort_order, created_at, updated_at"
 )
 
 
@@ -229,11 +231,43 @@ class MediaServerStoreMixin:
         """Return a stored low-rating flag row for ``(server_id, user_id, item_id)``, or None."""
         with self.reader() as conn:
             row = conn.execute(
-                "SELECT server_id, user_id, item_id, stars, track_id, issue_id, first_seen_at, updated_at "
+                "SELECT server_id, user_id, item_id, stars, track_id, issue_id, clear_requested, "
+                "first_seen_at, updated_at "
                 "FROM media_rating_flags WHERE server_id = ? AND user_id = ? AND item_id = ?",
                 (server_id, user_id, item_id),
             ).fetchone()
         return dict(row) if row else None
+
+    def request_rating_clear(self, issue_id: str) -> int:
+        """Mark all low-rating flags tied to ``issue_id`` for rating removal on the next sweep."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE media_rating_flags SET clear_requested = 1, updated_at = CURRENT_TIMESTAMP "
+                "WHERE issue_id = ?",
+                (str(issue_id),),
+            )
+            self.conn.commit()
+            return cur.rowcount
+
+    def list_rating_clears(self, server_id: str, user_id: str) -> list[dict[str, Any]]:
+        """Return low-rating flags for ``(server_id, user_id)`` waiting to have their Plex star cleared."""
+        with self.reader() as conn:
+            rows = conn.execute(
+                "SELECT server_id, user_id, item_id, stars, track_id, issue_id, clear_requested, "
+                "first_seen_at, updated_at "
+                "FROM media_rating_flags WHERE server_id = ? AND user_id = ? AND clear_requested = 1",
+                (server_id, user_id),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_rating_flag(self, server_id: str, user_id: str, item_id: str) -> None:
+        """Delete a single low-rating flag row for ``(server_id, user_id, item_id)``."""
+        with self._lock:
+            self.conn.execute(
+                "DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ? AND item_id = ?",
+                (server_id, user_id, item_id),
+            )
+            self.conn.commit()
 
     def upsert_rating_flag(
         self,

@@ -246,6 +246,7 @@ CREATE TABLE media_servers (
                 use_rating_issues INTEGER NOT NULL DEFAULT 0,
                 rating_issue_max_stars INTEGER NOT NULL DEFAULT 1,
                 rating_issue_existing INTEGER NOT NULL DEFAULT 1,
+                rating_issue_clear_on_fix INTEGER NOT NULL DEFAULT 1,
                 is_login INTEGER NOT NULL DEFAULT 0,
                 path_mapping_json TEXT NOT NULL DEFAULT '',
                 link_url TEXT NOT NULL DEFAULT '',
@@ -260,6 +261,7 @@ CREATE TABLE media_rating_flags (
                 stars REAL NOT NULL,
                 track_id TEXT,
                 issue_id TEXT,
+                clear_requested INTEGER NOT NULL DEFAULT 0,
                 first_seen_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 PRIMARY KEY (server_id, user_id, item_id)

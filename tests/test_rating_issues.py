@@ -39,6 +39,7 @@ def _make_record(
     name: str = "Home Plex",
     max_stars: int = 1,
     existing: bool = True,
+    clear_on_fix: bool = True,
     path_mapping: dict[str, Any] | None = None,
 ) -> registry.ServerRecord:
     return registry.ServerRecord(
@@ -51,6 +52,7 @@ def _make_record(
         roles=frozenset({registry.ROLE_RATING_ISSUES}),
         rating_issue_max_stars=max_stars,
         rating_issue_existing=existing,
+        rating_issue_clear_on_fix=clear_on_fix,
         path_mapping=path_mapping,
     )
 
@@ -152,6 +154,15 @@ def test_read_low_ratings_rechecks_threshold() -> None:
     assert rated[0].stars == 1.0
 
 
+def test_read_low_ratings_filter_includes_limit() -> None:
+    server = _plex_server([[_plex_track("1", 2.0)]])
+
+    rated = ri.read_low_ratings(server, "", max_stars=1)
+
+    assert len(rated) == 1
+    assert server.search_calls[0]["filters"] == {"userRating>>=": 0, "userRating<<=": 3}
+
+
 def test_read_low_ratings_pages() -> None:
     page1 = [_plex_track(f"p1-{i}", 2.0) for i in range(500)]
     page2 = [_plex_track(f"p2-{i}", 2.0) for i in range(3)]
@@ -175,7 +186,7 @@ def test_sweep_creates_issue_with_track_link(db: Database, monkeypatch: pytest.M
 
     res = ri.run_rating_issue_sweep(db, _cfg())
 
-    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "errors": 0}
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
     issues = db.list_issues()
     assert len(issues) == 1
     issue = issues[0]
@@ -221,7 +232,7 @@ def test_second_sweep_does_not_duplicate(db: Database, monkeypatch: pytest.Monke
 
 def test_resolved_issue_not_reopened(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
-    rec = _make_record()
+    rec = _make_record(clear_on_fix=False)
     adapter = _make_plex_adapter(
         {"alice": SimpleNamespace(library=SimpleNamespace(sections=lambda: [
             SimpleNamespace(type="artist", title="Music", search=lambda **_k: [_plex_track("rk-1", 2.0)])
@@ -347,7 +358,7 @@ def test_user_without_plex_account_skipped(db: Database, monkeypatch: pytest.Mon
 
     res = ri.run_rating_issue_sweep(db, _cfg())
 
-    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "errors": 0}
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "cleared": 0, "errors": 0}
 
 
 def test_non_plex_server_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -358,7 +369,7 @@ def test_non_plex_server_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) 
 
     res = ri.run_rating_issue_sweep(db, _cfg())
 
-    assert res == {"servers": 0, "users": 0, "rated": 0, "issues": 0, "errors": 0}
+    assert res == {"servers": 0, "users": 0, "rated": 0, "issues": 0, "cleared": 0, "errors": 0}
     adapter.plex_extras.assert_not_called()
 
 
