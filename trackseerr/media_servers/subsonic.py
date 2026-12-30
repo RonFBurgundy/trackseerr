@@ -897,6 +897,33 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
                 if isinstance(rating, (int, float)) and 0 < rating <= max_stars:
                     yield song
 
+    def iter_rated_albums(self, max_stars: int) -> Iterator[dict[str, Any]]:
+        """Raw album dicts the signed-in account rated from 1 to ``max_stars`` stars (``userRating``)."""
+        offset = 0
+        while True:
+            body = self._request(
+                "getAlbumList2",
+                [("type", "alphabeticalByName"), ("size", _FILE_PAGE), ("offset", offset)],
+            )
+            result = body.get("albumList2")
+            albums = [a for a in (result.get("album") if isinstance(result, dict) else None) or [] if isinstance(a, dict)]
+            for album in albums:
+                rating = album.get("userRating")
+                if isinstance(rating, (int, float)) and 0 < rating <= max_stars:
+                    yield album
+            if len(albums) < _FILE_PAGE:
+                return
+            offset += len(albums)
+
+    def get_album(self, album_id: str) -> Optional[dict[str, Any]]:
+        """The raw album dict with its ``song`` list (``getAlbum``), or None when the album is gone."""
+        try:
+            body = self._request("getAlbum", [("id", album_id)])
+        except MediaServerNotFound:
+            return None
+        album = body.get("album")
+        return album if isinstance(album, dict) else None
+
     def last_scan_at(self) -> Optional[datetime]:
         body = self._request("getScanStatus")
         status = body.get("scanStatus")

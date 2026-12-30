@@ -1,4 +1,4 @@
-"""Scheduled Plex and Subsonic sweep that turns low star ratings into media issues."""
+"""Scheduled Plex and Subsonic sweep that turns low song and album star ratings into media issues."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import threading
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -28,12 +28,13 @@ from trackseerr.task_manager import TRIGGER_SCHEDULED, record_task_run, wait_for
 logger = logging.getLogger(__name__)
 
 _PAGE_SIZE = 500
+ALBUM_PREFIX = "album:"  # marks album entries in media_rating_flags.item_id
 _NO_ACCOUNT_ERRORS = (NotFound, PlexCloudCallsBlocked)
 
 
 @dataclass
 class RatedTrack:
-    """A server track with a star rating at or below the configured threshold."""
+    """A server track or album with a star rating at or below the configured threshold."""
 
     item_id: str
     stars: float
@@ -41,6 +42,7 @@ class RatedTrack:
     artist: str
     album: str
     path: str
+    is_album: bool = False
 
 
 def _first_part_path(track: Any) -> str:
@@ -53,27 +55,64 @@ def _first_part_path(track: Any) -> str:
     return ""
 
 
-def _parse_rated_track(track: Any, max_stars: int) -> Optional[RatedTrack]:
-    """Validate a Plex track's userRating in Python and build a RatedTrack, or None."""
-    raw_rating = getattr(track, "userRating", None)
+def _is_low_rating(raw_rating: Any, max_stars: int) -> bool:
+    """Return True when ``raw_rating`` is a numeric Plex rating within ``(0, max_stars * 2]``."""
     if raw_rating is None:
-        return None
+        return False
     try:
         rating_val = float(raw_rating)
     except (TypeError, ValueError):
-        return None
-    if not (0 < rating_val <= max_stars * 2):
+        return False
+    return 0 < rating_val <= max_stars * 2
+
+
+def _parse_rated_track(track: Any, max_stars: int) -> Optional[RatedTrack]:
+    """Validate a Plex track's userRating in Python and build a RatedTrack, or None."""
+    raw_rating = getattr(track, "userRating", None)
+    if not _is_low_rating(raw_rating, max_stars):
         return None
     item_id = str(getattr(track, "ratingKey", "") or "")
     if not item_id:
         return None
     return RatedTrack(
         item_id=item_id,
-        stars=rating_val / 2.0,
+        stars=float(raw_rating) / 2.0,
         title=str(getattr(track, "title", "") or ""),
         artist=str(getattr(track, "originalTitle", None) or getattr(track, "grandparentTitle", None) or ""),
         album=str(getattr(track, "parentTitle", None) or ""),
         path=_first_part_path(track),
+    )
+
+
+def _album_track_path(album: Any) -> str:
+    """Return the file path of a Plex album's first track, or '' when it cannot be read."""
+    try:
+        tracks = album.tracks()
+    except (PlexApiException, requests.RequestException) as exc:
+        logger.warning(
+            "rating issues: could not read tracks of album %s: %s", getattr(album, "title", ""), safe_exc(exc)
+        )
+        return ""
+    return _first_part_path(tracks[0]) if tracks else ""
+
+
+def _parse_rated_album(album: Any, max_stars: int) -> Optional[RatedTrack]:
+    """Validate a Plex album's userRating in Python and build an album RatedTrack, or None."""
+    raw_rating = getattr(album, "userRating", None)
+    if not _is_low_rating(raw_rating, max_stars):
+        return None
+    rating_key = str(getattr(album, "ratingKey", "") or "")
+    if not rating_key:
+        return None
+    title = str(getattr(album, "title", "") or "")
+    return RatedTrack(
+        item_id=ALBUM_PREFIX + rating_key,
+        stars=float(raw_rating) / 2.0,
+        title=title,
+        artist=str(getattr(album, "parentTitle", None) or ""),
+        album=title,
+        path=_album_track_path(album),
+        is_album=True,
     )
 
 
@@ -87,30 +126,37 @@ def _target_music_sections(server_handle: Any, music_section: str) -> list[Any]:
     return matched if matched else [sections[0]]
 
 
-def read_low_ratings(server_handle: Any, music_section: str, max_stars: int) -> list[RatedTrack]:
-    """Read tracks from Plex music sections rated at or below ``max_stars`` (1-5)."""
-    results: list[RatedTrack] = []
+def _search_low_rated(server_handle: Any, music_section: str, max_stars: int, libtype: str) -> Iterator[Any]:
+    """Page through ``libtype`` items in Plex music sections that may be rated at or below ``max_stars``."""
     # Plex's >>= and <<= filter operators are strict (< / >), so widen the query and re-check in Python.
     filters = {"userRating>>=": 0, "userRating<<=": max_stars * 2 + 1}
     for section in _target_music_sections(server_handle, music_section):
         start = 0
         while True:
-            tracks = list(
+            items = list(
                 section.search(
-                    libtype="track",
+                    libtype=libtype,
                     filters=filters,
                     container_start=start,
                     container_size=_PAGE_SIZE,
                 )
             )
-            for track in tracks:
-                parsed = _parse_rated_track(track, max_stars)
-                if parsed is not None:
-                    results.append(parsed)
-            if len(tracks) < _PAGE_SIZE:
+            yield from items
+            if len(items) < _PAGE_SIZE:
                 break
-            start += len(tracks)
-    return results
+            start += len(items)
+
+
+def read_low_ratings(server_handle: Any, music_section: str, max_stars: int) -> list[RatedTrack]:
+    """Read tracks from Plex music sections rated at or below ``max_stars`` (1-5)."""
+    found = _search_low_rated(server_handle, music_section, max_stars, "track")
+    return [parsed for item in found if (parsed := _parse_rated_track(item, max_stars)) is not None]
+
+
+def read_low_album_ratings(server_handle: Any, music_section: str, max_stars: int) -> list[RatedTrack]:
+    """Read albums from Plex music sections rated at or below ``max_stars`` (1-5)."""
+    found = _search_low_rated(server_handle, music_section, max_stars, "album")
+    return [parsed for item in found if (parsed := _parse_rated_album(item, max_stars)) is not None]
 
 
 def read_subsonic_low_ratings(user_adapter: Any, max_stars: int) -> list[RatedTrack]:
@@ -127,6 +173,43 @@ def read_subsonic_low_ratings(user_adapter: Any, max_stars: int) -> list[RatedTr
         for song in user_adapter.iter_rated_songs(max_stars)
         if song.get("id")
     ]
+
+
+def _subsonic_album_path(user_adapter: Any, album_id: str) -> str:
+    """Return the first song path of a Subsonic album, or '' when the album or its paths are gone."""
+    full = user_adapter.get_album(album_id)
+    return next((str(song["path"]) for song in (full or {}).get("song") or [] if song.get("path")), "")
+
+
+def read_subsonic_low_album_ratings(user_adapter: Any, max_stars: int) -> list[RatedTrack]:
+    """Read albums the signed-in Subsonic account rated at or below ``max_stars`` (1-5)."""
+    return [
+        RatedTrack(
+            item_id=ALBUM_PREFIX + str(album["id"]),
+            stars=float(album["userRating"]),
+            title=str(album.get("name") or ""),
+            artist=str(album.get("artist") or ""),
+            album=str(album.get("name") or ""),
+            path=_subsonic_album_path(user_adapter, str(album["id"])),
+            is_album=True,
+        )
+        for album in user_adapter.iter_rated_albums(max_stars)
+        if album.get("id")
+    ]
+
+
+def _plex_reads(handle: Any, record: registry.ServerRecord) -> list[RatedTrack]:
+    """Read low Plex ratings, albums first so song ratings can attach to a new album issue."""
+    args = (handle, record.music_section, record.rating_issue_max_stars)
+    albums = read_low_album_ratings(*args) if record.rating_issue_albums else []
+    return albums + read_low_ratings(*args)
+
+
+def _subsonic_reads(user_adapter: Any, record: registry.ServerRecord) -> list[RatedTrack]:
+    """Read low Subsonic ratings, albums first so song ratings can attach to a new album issue."""
+    max_stars = record.rating_issue_max_stars
+    albums = read_subsonic_low_album_ratings(user_adapter, max_stars) if record.rating_issue_albums else []
+    return albums + read_subsonic_low_ratings(user_adapter, max_stars)
 
 
 def match_library_track(db: Database, record: registry.ServerRecord, path: str) -> Optional[str]:
@@ -288,6 +371,83 @@ def _find_open_issue_id(
     return db.find_open_rating_issue_for_item(record.id, item_id)
 
 
+def _local_album_id(db: Database, track_id: Optional[str]) -> Optional[str]:
+    """Return the library album id owning ``track_id``, or None."""
+    owner = db.library_track_owner_ids(track_id) if track_id else None
+    return owner[0] if owner else None
+
+
+def _album_local_id(db: Database, record: registry.ServerRecord, rt: RatedTrack) -> Optional[str]:
+    """Return the library album id for a rated server album via its first track's path, or None."""
+    return _local_album_id(db, match_library_track(db, record, rt.path))
+
+
+def _existing_issue_for(
+    db: Database,
+    record: registry.ServerRecord,
+    rt: RatedTrack,
+    track_id: Optional[str],
+    album_id: Optional[str],
+) -> tuple[Optional[str], bool]:
+    """Return ``(open issue id or None, whether it is an album-level issue matched by library album)``."""
+    if not rt.is_album:
+        issue_id = _find_open_issue_id(db, record, rt.item_id, track_id)
+        if issue_id is not None:
+            return issue_id, False
+        album_id = _local_album_id(db, track_id)
+    if album_id:
+        existing = db.find_open_rating_issue_for_album(album_id)
+        return (str(existing["id"]) if existing is not None else None), True
+    if rt.is_album:
+        return db.find_open_rating_issue_for_item(record.id, rt.item_id), True
+    return None, False
+
+
+def _also_rated_text(
+    record: registry.ServerRecord, user: dict[str, Any], rt: RatedTrack, on_album_issue: bool
+) -> str:
+    """Build the system comment for a rating that attaches to an already open issue."""
+    if rt.is_album:
+        subject = "the album "
+    else:
+        subject = f'"{rt.title}" ' if on_album_issue else ""
+    return f"Also rated {subject}{_format_stars(rt.stars)} by {user['username']} in {record.name}."
+
+
+def _create_rating_issue(
+    db: Database,
+    record: registry.ServerRecord,
+    user: dict[str, Any],
+    rt: RatedTrack,
+    track_id: Optional[str],
+    album_id: Optional[str],
+) -> str:
+    """Create the ``low_rating`` issue for a rated track or album and return its id."""
+    if rt.is_album:
+        prefix, matched, item_type = "Album rated", album_id, "album" if album_id else None
+    else:
+        album_id = _local_album_id(db, track_id)
+        prefix, matched, item_type = "Rated", track_id, "track" if track_id else None
+    details = f"{prefix} {_format_stars(rt.stars)} in {record.name}." + (
+        f" Server file: {rt.path}" if not matched and rt.path else ""
+    )
+    issue_id = uuid.uuid4().hex
+    db.create_issue(
+        {
+            "id": issue_id,
+            "user_id": user["id"],
+            "media_title": rt.title,
+            "artist": rt.artist,
+            "issue_type": "low_rating",
+            "problem_details": details,
+            "album_id": album_id,
+            "track_id": track_id,
+            "item_type": item_type,
+        }
+    )
+    return issue_id
+
+
 def flag_rating(
     db: Database,
     record: registry.ServerRecord,
@@ -305,7 +465,7 @@ def flag_rating(
         db.upsert_rating_flag(record.id, user["id"], rt.item_id, rt.stars, None, None)
         return None
 
-    track_id = match_library_track(db, record, rt.path)
+    track_id = None if rt.is_album else match_library_track(db, record, rt.path)
     lookup_uids = set(alias_user_ids) if alias_user_ids is not None else {str(user["id"])}
     cleared_flag = db.find_cleared_rating_flag(record.id, rt.item_id, lookup_uids)
     if cleared_flag is not None:
@@ -324,52 +484,21 @@ def flag_rating(
         db.upsert_rating_flag(record.id, user["id"], rt.item_id, rt.stars, track_id, None)
         return None
 
-    stars_text = _format_stars(rt.stars)
-    existing_issue_id = _find_open_issue_id(db, record, rt.item_id, track_id)
-    if existing_issue_id is not None:
+    album_id = _album_local_id(db, record, rt) if rt.is_album else None
+    issue_id, on_album_issue = _existing_issue_for(db, record, rt, track_id, album_id)
+    if issue_id is not None:
         db.add_issue_comment(
-            existing_issue_id,
+            issue_id,
             None,
-            f"Also rated {stars_text} by {user['username']} in {record.name}.",
+            _also_rated_text(record, user, rt, on_album_issue),
             is_admin=False,
             is_system=True,
             staff=True,
         )
-        db.upsert_rating_flag(record.id, user["id"], rt.item_id, rt.stars, track_id, existing_issue_id)
-        return existing_issue_id
-
-    owner = db.library_track_owner_ids(track_id) if track_id else None
-    album_id = owner[0] if owner else None
-    issue_id = uuid.uuid4().hex
-    details = f"Rated {stars_text} in {record.name}." + (
-        f" Server file: {rt.path}" if not track_id and rt.path else ""
-    )
-    db.create_issue(
-        {
-            "id": issue_id,
-            "user_id": user["id"],
-            "media_title": rt.title,
-            "artist": rt.artist,
-            "issue_type": "low_rating",
-            "problem_details": details,
-            "album_id": album_id,
-            "track_id": track_id,
-            "item_type": "track" if track_id else None,
-        }
-    )
+    else:
+        issue_id = _create_rating_issue(db, record, user, rt, track_id, album_id)
     db.upsert_rating_flag(record.id, user["id"], rt.item_id, rt.stars, track_id, issue_id)
     return issue_id
-
-
-def _is_low_rating(raw_rating: Any, max_stars: int) -> bool:
-    """Return True when ``raw_rating`` is a numeric Plex rating within ``(0, max_stars * 2]``."""
-    if raw_rating is None:
-        return False
-    try:
-        rating_val = float(raw_rating)
-    except (TypeError, ValueError):
-        return False
-    return 0 < rating_val <= max_stars * 2
 
 
 def clear_fixed_ratings(
@@ -388,7 +517,7 @@ def clear_fixed_ratings(
     for flag in db.list_rating_clears(record.id, user["id"]):
         item_id = str(flag["item_id"])
         try:
-            item = handle.fetchItem(int(item_id))
+            item = handle.fetchItem(int(item_id.removeprefix(ALBUM_PREFIX)))
             if _is_low_rating(getattr(item, "userRating", None), record.rating_issue_max_stars):
                 item.rate(None)
         except NotFound:
@@ -403,6 +532,16 @@ def clear_fixed_ratings(
         else:
             handled.add(item_id)
     return handled
+
+
+def _subsonic_current_rating(user_adapter: Any, item_id: str) -> tuple[str, Optional[float]]:
+    """Return ``(server id, current rating)`` for a flagged song or album; the rating is None if it is gone."""
+    if item_id.startswith(ALBUM_PREFIX):
+        raw_id = item_id.removeprefix(ALBUM_PREFIX)
+        album = user_adapter.get_album(raw_id)
+        return raw_id, None if album is None else album.get("userRating") or 0
+    song = user_adapter._get_song(item_id)
+    return item_id, None if song is None else song.raw.get("userRating") or 0
 
 
 def clear_subsonic_ratings(
@@ -422,9 +561,9 @@ def clear_subsonic_ratings(
         item_id = str(flag["item_id"])
         try:
             # Re-read first: a newer, higher rating must not be wiped.
-            song = user_adapter._get_song(item_id)
-            if song is not None and 0 < (song.raw.get("userRating") or 0) <= record.rating_issue_max_stars:
-                user_adapter.set_rating(item_id, 0)
+            raw_id, rating = _subsonic_current_rating(user_adapter, item_id)
+            if rating is not None and 0 < rating <= record.rating_issue_max_stars:
+                user_adapter.set_rating(raw_id, 0)
         except MediaServerNotFound:
             handled.add(item_id)
         except MediaServerError as exc:
@@ -514,7 +653,7 @@ def sweep_user(
         record,
         user,
         now_iso,
-        read=lambda: read_low_ratings(handle, record.music_section, record.rating_issue_max_stars),
+        read=lambda: _plex_reads(handle, record),
         clear=lambda: clear_fixed_ratings(db, record, user, handle),
         alias_uids=alias_uids,
     )
@@ -602,7 +741,7 @@ def sweep_subsonic_server(
                     rec,
                     user,
                     now_iso,
-                    read=lambda: read_subsonic_low_ratings(user_adapter, rec.rating_issue_max_stars),
+                    read=lambda: _subsonic_reads(user_adapter, rec),
                     clear=lambda: clear_subsonic_ratings(db, rec, user, user_adapter),
                     alias_uids={str(user["id"])},
                 )

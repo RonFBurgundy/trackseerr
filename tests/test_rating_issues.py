@@ -48,6 +48,7 @@ def _make_record(
     is_login: bool = True,
     music_section: str = "",
     path_mapping: dict[str, Any] | None = None,
+    albums: bool = False,
 ) -> registry.ServerRecord:
     return registry.ServerRecord(
         id=server_id,
@@ -63,6 +64,7 @@ def _make_record(
         rating_issue_existing=existing,
         rating_issue_clear_on_fix=clear_on_fix,
         path_mapping=path_mapping,
+        rating_issue_albums=albums,
     )
 
 
@@ -1153,3 +1155,172 @@ def test_subsonic_clear_on_fix(
     assert res["cleared"] == 1
     assert res["issues"] == 0
     assert db.get_rating_flag(rec.id, "u1", "s1") is None
+
+
+def _rated_album(album_id: str = "al1", rating: int = 1) -> dict[str, Any]:
+    return {"id": album_id, "userRating": rating, "name": "Some Album", "artist": "Some Artist"}
+
+
+def _album_adapter(songs: list[dict[str, Any]], albums: list[dict[str, Any]]) -> MagicMock:
+    user_adapter = _user_adapter(songs)
+    user_adapter.iter_rated_albums.side_effect = lambda _max: iter(list(albums))
+    user_adapter.get_album.return_value = {**_rated_album(), "song": [{"id": "x"}, _rated_song()]}
+    return user_adapter
+
+
+def test_subsonic_iter_rated_albums_filters_and_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    page1: list[dict[str, Any]] = [{"id": f"p1-{i}"} for i in range(500)]
+    page1[0]["userRating"] = 1
+    page1[1]["userRating"] = 3
+    page2 = [{"id": "p2-0", "userRating": 1}, {"id": "p2-1", "userRating": 0}]
+    calls: list[tuple[str, int]] = []
+
+    def _request(endpoint: str, extra: Any = (), **_kw: Any) -> dict[str, Any]:
+        params = dict(extra)
+        calls.append((endpoint, params["offset"]))
+        return {"albumList2": {"album": page1 if params["offset"] == 0 else page2}}
+
+    server = _subsonic_server(lambda _r: httpx.Response(500))
+    monkeypatch.setattr(server, "_request", _request)
+
+    rated = list(server.iter_rated_albums(1))
+
+    assert [a["id"] for a in rated] == ["p1-0", "p2-0"]
+    assert calls == [("getAlbumList2", 0), ("getAlbumList2", 500)]
+
+
+def test_subsonic_get_album_not_found_returns_none() -> None:
+    body = {"subsonic-response": {"status": "failed", "error": {"code": 70, "message": "not found"}}}
+    server = _subsonic_server(lambda _r: httpx.Response(200, json=body))
+
+    assert server.get_album("gone") is None
+
+
+def test_album_rating_creates_album_issue_subsonic(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    user_adapter = _album_adapter([], [_rated_album()])
+    rec, _adapter, cfg = _subsonic_setup(
+        db,
+        monkeypatch,
+        user_adapter,
+        albums=True,
+        path_mapping={"server_prefix": "/data/music", "local_prefix": "/music"},
+    )
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    assert res["issues"] == 1
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["album_id"] == "alb-1"
+    assert issues[0]["track_id"] is None
+    assert issues[0]["item_type"] == "album"
+    assert issues[0]["media_title"] == "Some Album"
+    assert issues[0]["problem_details"] == "Album rated 1 star in Navidrome."
+    flag = db.get_rating_flag(rec.id, "u1", "album:al1")
+    assert flag is not None
+    assert flag["issue_id"] == issues[0]["id"]
+    assert ri.run_rating_issue_sweep(db, cfg)["issues"] == 0
+
+
+def test_album_rating_ignored_when_switch_off(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    user_adapter = _album_adapter([], [_rated_album()])
+    _rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter)
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    assert res["issues"] == 0
+    assert db.list_issues() == []
+    user_adapter.iter_rated_albums.assert_not_called()
+
+
+def test_song_rating_attaches_to_open_album_issue(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    user_adapter = _album_adapter([_rated_song()], [_rated_album()])
+    rec, _adapter, cfg = _subsonic_setup(
+        db,
+        monkeypatch,
+        user_adapter,
+        albums=True,
+        path_mapping={"server_prefix": "/data/music", "local_prefix": "/music"},
+    )
+
+    ri.run_rating_issue_sweep(db, cfg)
+
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["track_id"] is None
+    comments = db.list_issue_comments(issues[0]["id"])
+    assert [c["body"] for c in comments] == ['Also rated "Bad Song" 1 star by alice in Navidrome.']
+    assert db.get_rating_flag(rec.id, "u1", "s1")["issue_id"] == issues[0]["id"]
+
+
+def test_album_rating_plex_creates_album_issue(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    rec = _make_record(albums=True)
+    album = SimpleNamespace(
+        ratingKey=55,
+        userRating=2.0,
+        title="Some Album",
+        parentTitle="Some Artist",
+        tracks=lambda: [_plex_track("1", None, file_path="/music/Artist/Album/01.flac")],
+    )
+    section = SimpleNamespace(
+        type="artist", title="Music", search=lambda **kw: [album] if kw["libtype"] == "album" else []
+    )
+    handle = SimpleNamespace(library=SimpleNamespace(sections=lambda: [section]))
+    adapter = _make_plex_adapter({"alice": handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["issues"] == 1
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["album_id"] == "alb-1"
+    assert issues[0]["track_id"] is None
+    assert issues[0]["artist"] == "Some Artist"
+    assert db.get_rating_flag(rec.id, "u1", "album:55") is not None
+
+
+@pytest.mark.parametrize(("current_rating", "clears"), [(1, True), (4, False)])
+def test_subsonic_album_clear_on_fix(
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    current_rating: int,
+    clears: bool,
+) -> None:
+    albums = [_rated_album()]
+    user_adapter = _album_adapter([], albums)
+    rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter, albums=True)
+    ri.run_rating_issue_sweep(db, cfg)
+    assert db.set_issue_status(db.list_issues()[0]["id"], "resolved", "u1", True) is True
+    assert db.get_rating_flag(rec.id, "u1", "album:al1")["clear_requested"] == 1
+    albums.clear()
+    user_adapter.get_album.return_value = _rated_album(rating=current_rating)
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    if clears:
+        user_adapter.set_rating.assert_called_once_with("al1", 0)
+    else:
+        user_adapter.set_rating.assert_not_called()
+    assert res["cleared"] == 1
+    assert db.get_rating_flag(rec.id, "u1", "album:al1") is None
+
+
+def test_plex_album_clear_strips_prefix(db: Database) -> None:
+    rec = _make_record()
+    user = db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.insert_media_server_row({"id": rec.id, "kind": rec.kind, "name": rec.name, "url": rec.url})
+    db.upsert_rating_flag(rec.id, "u1", "album:55", 1.0, None, None, clear_requested=1)
+    item = SimpleNamespace(userRating=2.0, rate=MagicMock())
+    handle = MagicMock()
+    handle.fetchItem.return_value = item
+
+    handled = ri.clear_fixed_ratings(db, rec, user, handle)
+
+    handle.fetchItem.assert_called_once_with(55)
+    item.rate.assert_called_once_with(None)
+    assert handled == {"album:55"}
