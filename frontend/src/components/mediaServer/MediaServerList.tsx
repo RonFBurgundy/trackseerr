@@ -47,6 +47,7 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
     rating_issue_max_stars: item.rating_issue_max_stars,
     rating_issue_existing: item.rating_issue_existing,
     rating_issue_clear_on_fix: item.rating_issue_clear_on_fix,
+    rating_issue_albums: item.rating_issue_albums,
     sort_order: item.sort_order,
   };
 }
@@ -77,6 +78,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
     ratingIssueMaxStars,
     ratingIssueExisting,
     ratingIssueClearOnFix,
+    ratingIssueAlbums,
   } = draft;
 
   const editing = servers.find((s) => s.id === editingId) ?? null;
@@ -546,6 +548,18 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                       />
                       <p className="text-tiny text-neutral-400">
                         Off: only ratings made from now on are flagged.
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <TactileSwitch
+                        id="ms-rating-issue-albums"
+                        name="rating_issue_albums"
+                        label="Include album ratings"
+                        checked={ratingIssueAlbums}
+                        onChange={draft.setRatingIssueAlbums}
+                      />
+                      <p className="text-tiny text-neutral-400">
+                        A whole album rated at or below the limit opens one issue for the album. Off by default: an album rating often means taste, not a bad copy.
                       </p>
                     </div>
                     <div className="space-y-1">
