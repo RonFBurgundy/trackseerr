@@ -166,6 +166,7 @@ export * from './useConcerts';
 export * from './useFavoriteArtists';
 export * from './useTasteSettings';
 export * from './useDiscoverFeedback';
+export * from './useArtistTaste';
 export * from './useTasteMap';
 export * from './useTasteMapTimeline';
 export * from './useGemEvents';

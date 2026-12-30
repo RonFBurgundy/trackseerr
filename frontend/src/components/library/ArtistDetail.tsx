@@ -27,6 +27,7 @@ import { useAlbumBulkEdit, type AlbumBulkEditChange } from '@/hooks/useAlbumBulk
 import { useAlbumBulkActions } from '@/hooks/useAlbumBulkActions';
 import { useServerLinks } from '@/hooks/useServerLinks';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
+import { useArtistTaste } from '@/hooks/useArtistTaste';
 import { useArtistShows } from '@/hooks/useConcerts';
 import { ShowsRow } from '@/components/concerts';
 import { errorMessage } from '@/services/apiClient';
@@ -360,6 +361,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   }, [reloadArtist]);
 
   const lidarrSearch = useLidarrSearch(onToast);
+  const artistTaste = useArtistTaste(artist?.name ?? null, onToast);
   const presetId = useId();
   const metadataProfileSelectId = useId();
   const preset = (p: MonitorPreset): void => void detail.applyPreset(p);
@@ -393,6 +395,14 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
     onOpenMbUnlinked,
     onExcluded: () => patchArtistMonitored(false),
     storeLinks: artistStoreLinks,
+    taste: artist
+      ? {
+          state: artistTaste.state,
+          onMore: () => void artistTaste.setMore(),
+          onHide: () => void artistTaste.setHidden(),
+          onClear: () => void artistTaste.clear(),
+        }
+      : undefined,
   };
 
   return (

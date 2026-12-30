@@ -437,7 +437,7 @@ export const ISSUE_STATUS_LABELS: Record<IssueStatus, string> = {
 export const ISSUE_ACTION_LABELS: Record<IssueAction, string> = {
   retry_request: 'Retry request',
   research: 'Search again',
-  blocklist_and_research: 'Blocklist & search again',
+  blocklist_and_research: 'Reject current release',
   rematch: 'Rematch files',
 };
 

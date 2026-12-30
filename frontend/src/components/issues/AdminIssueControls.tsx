@@ -140,7 +140,7 @@ export const AdminIssueControls: React.FC<AdminIssueControlsProps> = ({ issue, b
 
       <ConfirmDialog
         isOpen={confirmAction !== null}
-        title="Blocklist and search again"
+        title="Reject current release"
         confirmLabel="Blocklist & search"
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {
@@ -149,7 +149,7 @@ export const AdminIssueControls: React.FC<AdminIssueControlsProps> = ({ issue, b
           if (action) onAction(action);
         }}
       >
-        This blocklists the release currently imported for this album so it is not grabbed again, then searches for a replacement. The existing files stay until a replacement is imported.
+        Blocklists the release behind these files when it is known, then searches for another.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmDelete}
