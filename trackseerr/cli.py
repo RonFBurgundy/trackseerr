@@ -592,6 +592,11 @@ def _start_local_workers(db: Database, config: Config) -> None:
     logger.info("Starting UpdateCheckWorker (software update check)")
     update_check_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "update_check"))
 
+    from .rating_issues import rating_issue_worker
+
+    logger.info("Starting RatingIssueWorker (low star ratings to issues)")
+    rating_issue_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "rating_issue_sweep"))
+
     from .system_health import health_check_worker
 
     logger.info("Starting HealthCheckWorker (service health checks)")

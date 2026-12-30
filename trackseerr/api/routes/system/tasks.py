@@ -183,6 +183,7 @@ _MANUAL_RUNNABLE = {
     "mix_generation",
     "backup",
     "update_check",
+    "rating_issue_sweep",
     "health_check",
     "track_credits_backfill",
     "acoustid_contribute",
@@ -1032,6 +1033,21 @@ def run_scheduled_task(  # noqa: C901, PLR0915
                 run.message = "no releases found"
 
         _run_manual(db, task_id, "ManualUpdateCheckTask", _update)
+
+    elif task_id == "rating_issue_sweep":
+        from trackseerr.rating_issues import run_rating_issue_sweep
+
+        def _rating_issues(run: RunHandle) -> None:
+            outcome = run_rating_issue_sweep(db, config)
+            s = outcome["servers"]
+            u = outcome["users"]
+            r = outcome["rated"]
+            i = outcome["issues"]
+            run.message = f"servers={s}, users={u}, low ratings={r}, issues={i}"
+            if outcome["errors"] and not (r or i):
+                run.failed = f"{outcome['errors']} user sweep(s) failed"
+
+        _run_manual(db, task_id, "ManualRatingIssueTask", _rating_issues)
 
     elif task_id == "health_check":
         from trackseerr.system_health import run_health_checks
