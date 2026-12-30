@@ -260,7 +260,7 @@ def test_resolve_with_clear_switch_off_requests_nothing(db: Database) -> None:
 
 
 def test_migration_v149_idempotent(db: Database) -> None:
-    assert SCHEMA_VERSION == 149
+    assert SCHEMA_VERSION >= 149
     with db._lock:
         cur = db.conn.cursor()
         db._migration_v149(cur)
