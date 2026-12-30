@@ -12455,6 +12455,11 @@ export interface components {
             /** Id */
             id: number;
             /**
+             * Server Counts
+             * @default []
+             */
+            server_counts: components["schemas"]["LibraryHealthServerCount"][];
+            /**
              * Server Files
              * @default 0
              */
@@ -12480,6 +12485,13 @@ export interface components {
             file_paths: boolean;
             /** Kind */
             kind: string;
+        };
+        /** LibraryHealthServerCount */
+        LibraryHealthServerCount: {
+            /** Files */
+            files: number;
+            /** Server */
+            server: string;
         };
         /** LibraryHealthServerMapping */
         LibraryHealthServerMapping: {
