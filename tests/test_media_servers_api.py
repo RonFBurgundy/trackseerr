@@ -367,3 +367,38 @@ def test_duplicate_name_rejected(env):
     )
     assert dup.status_code == 422
     assert "Another server already uses that name" in dup.json()["detail"]
+
+
+def test_rating_issues_settings_round_trip_and_bounds(env):
+    created = env.tc.post(
+        "/api/settings/media-servers",
+        json={
+            "kind": "plex",
+            "name": "Plex Ratings",
+            "url": PLEX_URL,
+            "api_key": "plex-tok-123",
+            "use_rating_issues": True,
+            "rating_issue_max_stars": 3,
+            "rating_issue_existing": False,
+        },
+        headers=env.admin,
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["use_rating_issues"] is True
+    assert body["rating_issue_max_stars"] == 3
+    assert body["rating_issue_existing"] is False
+
+    bad = env.tc.post(
+        "/api/settings/media-servers",
+        json={
+            "kind": "plex",
+            "name": "Plex Bad Stars",
+            "url": PLEX_URL,
+            "api_key": "plex-tok-123",
+            "use_rating_issues": True,
+            "rating_issue_max_stars": 9,
+        },
+        headers=env.admin,
+    )
+    assert bad.status_code == 422
