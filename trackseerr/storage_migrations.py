@@ -137,6 +137,7 @@ class MigrationsMixin:
                 (145, self._migration_v145),
                 (146, self._migration_v146),
                 (147, self._migration_v147),
+                (148, self._migration_v148),
             ]
 
             applied = 0
@@ -1079,6 +1080,22 @@ class MigrationsMixin:
             "last_swept_at TEXT NOT NULL, "
             "PRIMARY KEY (server_id, user_id))"
         )
+
+    def _migration_v148(self, cur: sqlite3.Cursor) -> None:
+        """v148: clear-on-fix switch for media servers and clear_requested flag on media_rating_flags."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        server_cols = {row[1] for row in cur.fetchall()}
+        if "rating_issue_clear_on_fix" not in server_cols:
+            cur.execute(
+                "ALTER TABLE media_servers ADD COLUMN rating_issue_clear_on_fix INTEGER NOT NULL DEFAULT 1"
+            )
+
+        cur.execute("PRAGMA table_info(media_rating_flags)")
+        flag_cols = {row[1] for row in cur.fetchall()}
+        if "clear_requested" not in flag_cols:
+            cur.execute(
+                "ALTER TABLE media_rating_flags ADD COLUMN clear_requested INTEGER NOT NULL DEFAULT 0"
+            )
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {

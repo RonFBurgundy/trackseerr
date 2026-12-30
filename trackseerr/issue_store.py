@@ -542,7 +542,12 @@ class IssueStoreMixin:
         with self._lock:
             cur = self.conn.execute(sql, params)
             self.conn.commit()
-            return cur.rowcount > 0
+            changed = cur.rowcount > 0
+        if changed and new_status == "resolved" and hasattr(self, "request_rating_clear"):
+            row = self.get_issue(issue_id)
+            if row is not None and row.get("issue_type") == "low_rating":
+                self.request_rating_clear(str(issue_id))
+        return changed
 
     def add_issue_comment(
         self,

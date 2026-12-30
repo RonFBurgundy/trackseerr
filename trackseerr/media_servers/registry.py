@@ -74,6 +74,7 @@ class ServerRecord:
     link_url: str = ""
     rating_issue_max_stars: int = 1
     rating_issue_existing: bool = True
+    rating_issue_clear_on_fix: bool = True
 
     @property
     def locked(self) -> bool:
@@ -205,6 +206,7 @@ def _record_from_row(row: dict[str, Any], env_by_id: dict[str, ServerRecord]) ->
             row.get("rating_issue_max_stars") if row.get("rating_issue_max_stars") is not None else 1
         ),
         rating_issue_existing=bool(row.get("rating_issue_existing", True)),
+        rating_issue_clear_on_fix=bool(row.get("rating_issue_clear_on_fix", True)),
     )
 
 

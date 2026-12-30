@@ -1043,8 +1043,9 @@ def run_scheduled_task(  # noqa: C901, PLR0915
             u = outcome["users"]
             r = outcome["rated"]
             i = outcome["issues"]
-            run.message = f"servers={s}, users={u}, low ratings={r}, issues={i}"
-            if outcome["errors"] and not (r or i):
+            c = outcome["cleared"]
+            run.message = f"servers={s}, users={u}, low ratings={r}, issues={i}, cleared={c}"
+            if outcome["errors"] and not (r or i or c):
                 run.failed = f"{outcome['errors']} user sweep(s) failed"
 
         _run_manual(db, task_id, "ManualRatingIssueTask", _rating_issues)

@@ -77,7 +77,8 @@ def _parse_rated_track(track: Any, max_stars: int) -> Optional[RatedTrack]:
 def read_low_ratings(server_handle: Any, music_section: str, max_stars: int) -> list[RatedTrack]:
     """Read tracks from Plex music sections rated at or below ``max_stars`` (1-5)."""
     results: list[RatedTrack] = []
-    filters = {"userRating>>=": 0.5, "userRating<<=": max_stars * 2}
+    # Plex's >>= and <<= filter operators are strict (< / >), so widen the query and re-check in Python.
+    filters = {"userRating>>=": 0, "userRating<<=": max_stars * 2 + 1}
     for section in music_sections(server_handle, music_section or None):
         start = 0
         while True:
@@ -193,6 +194,36 @@ def flag_rating(
     return issue_id
 
 
+def clear_fixed_ratings(
+    db: Database,
+    record: registry.ServerRecord,
+    user: dict[str, Any],
+    handle: Any,
+) -> int:
+    """Clear Plex star ratings for resolved low-rating issues on ``record`` for ``user``."""
+    if not record.rating_issue_clear_on_fix:
+        return 0
+    cleared = 0
+    for flag in db.list_rating_clears(record.id, user["id"]):
+        item_id = str(flag["item_id"])
+        try:
+            handle.fetchItem(int(item_id)).rate(None)
+        except NotFound:
+            db.delete_rating_flag(record.id, user["id"], item_id)
+            cleared += 1
+        except (PlexApiException, requests.RequestException, ValueError) as exc:
+            logger.warning(
+                "rating issues: failed to clear rating for %s on %s: %s",
+                user["username"],
+                record.name,
+                type(exc).__name__,
+            )
+        else:
+            db.delete_rating_flag(record.id, user["id"], item_id)
+            cleared += 1
+    return cleared
+
+
 def sweep_user(
     db: Database,
     record: registry.ServerRecord,
@@ -201,6 +232,7 @@ def sweep_user(
     now_iso: str,
 ) -> dict[str, int]:
     """Sweep low star ratings for one user on one Plex server."""
+    cleared = clear_fixed_ratings(db, record, user, handle)
     seen = db.get_rating_sweep(record.id, user["id"])
     create = seen is not None or record.rating_issue_existing
     rated = read_low_ratings(handle, record.music_section, record.rating_issue_max_stars)
@@ -210,7 +242,7 @@ def sweep_user(
             issues += 1
     db.delete_rating_flags_except(record.id, user["id"], {rt.item_id for rt in rated})
     db.mark_rating_sweep(record.id, user["id"], now_iso)
-    return {"rated": len(rated), "issues": issues}
+    return {"rated": len(rated), "issues": issues, "cleared": cleared}
 
 
 def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
@@ -220,6 +252,7 @@ def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
     users = 0
     rated = 0
     issues = 0
+    cleared = 0
     errors = 0
 
     for rec, adapter in registry.media_servers(registry.ROLE_RATING_ISSUES, config):
@@ -240,8 +273,16 @@ def run_rating_issue_sweep(db: Database, config: Config) -> dict[str, int]:
             else:
                 rated += res["rated"]
                 issues += res["issues"]
+                cleared += res["cleared"]
 
-    return {"servers": servers, "users": users, "rated": rated, "issues": issues, "errors": errors}
+    return {
+        "servers": servers,
+        "users": users,
+        "rated": rated,
+        "issues": issues,
+        "cleared": cleared,
+        "errors": errors,
+    }
 
 
 class RatingIssueWorker:
@@ -291,8 +332,9 @@ class RatingIssueWorker:
                 u = result["users"]
                 r = result["rated"]
                 i = result["issues"]
-                run.message = f"servers={s}, users={u}, low ratings={r}, issues={i}"
-                if result["errors"] and not (r or i):
+                c = result["cleared"]
+                run.message = f"servers={s}, users={u}, low ratings={r}, issues={i}, cleared={c}"
+                if result["errors"] and not (r or i or c):
                     run.failed = f"{result['errors']} user sweep(s) failed"
             return True
         except (PlexApiException, requests.RequestException, sqlite3.Error) as exc:
