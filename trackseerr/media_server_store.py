@@ -185,11 +185,14 @@ class MediaServerStoreMixin:
         return _row_to_dict(row) if row else None
 
     def delete_media_server_row(self, server_id: str) -> bool:
-        """Delete a media server row by ID. Returns True if a row was deleted."""
+        """Delete a media server row by ID along with its rating flags and sweep rows."""
         if not server_id:
             return False
+        sid = str(server_id)
         with self._lock:
-            cur = self.conn.execute("DELETE FROM media_servers WHERE id = ?", (str(server_id),))
+            self.conn.execute("DELETE FROM media_rating_flags WHERE server_id = ?", (sid,))
+            self.conn.execute("DELETE FROM media_rating_sweeps WHERE server_id = ?", (sid,))
+            cur = self.conn.execute("DELETE FROM media_servers WHERE id = ?", (sid,))
             self.conn.commit()
             return cur.rowcount > 0
 
@@ -295,12 +298,12 @@ class MediaServerStoreMixin:
     def delete_rating_flags_except(
         self, server_id: str, user_id: str, keep_item_ids: Iterable[str]
     ) -> int:
-        """Delete a user's rating flags on a server whose ``item_id`` is not in ``keep_item_ids``."""
+        """Delete a user's unqueued rating flags on a server whose ``item_id`` is not in ``keep_item_ids``."""
         keep_set = set(keep_item_ids)
         with self._lock:
             if not keep_set:
                 cur = self.conn.execute(
-                    "DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ?",
+                    "DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ? AND clear_requested = 0",
                     (server_id, user_id),
                 )
                 self.conn.commit()
@@ -310,7 +313,7 @@ class MediaServerStoreMixin:
                 placeholders = ", ".join("?" for _ in keep_list)
                 cur = self.conn.execute(
                     f"DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ? "
-                    f"AND item_id NOT IN ({placeholders})",
+                    f"AND clear_requested = 0 AND item_id NOT IN ({placeholders})",
                     [server_id, user_id, *keep_list],
                 )
                 self.conn.commit()
@@ -318,7 +321,8 @@ class MediaServerStoreMixin:
             existing = [
                 r[0]
                 for r in self.conn.execute(
-                    "SELECT item_id FROM media_rating_flags WHERE server_id = ? AND user_id = ?",
+                    "SELECT item_id FROM media_rating_flags "
+                    "WHERE server_id = ? AND user_id = ? AND clear_requested = 0",
                     (server_id, user_id),
                 ).fetchall()
             ]
@@ -329,7 +333,7 @@ class MediaServerStoreMixin:
                 placeholders = ", ".join("?" for _ in chunk)
                 cur = self.conn.execute(
                     f"DELETE FROM media_rating_flags WHERE server_id = ? AND user_id = ? "
-                    f"AND item_id IN ({placeholders})",
+                    f"AND clear_requested = 0 AND item_id IN ({placeholders})",
                     [server_id, user_id, *chunk],
                 )
                 deleted += cur.rowcount
@@ -367,3 +371,17 @@ class MediaServerStoreMixin:
                 (track_id,),
             ).fetchone()
         return dict(row) if row else None
+
+    def find_open_rating_issue_for_item(self, server_id: str, item_id: str) -> Optional[str]:
+        """Return the newest open/in-progress issue_id linked to ``(server_id, item_id)``, or None."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT f.issue_id FROM media_rating_flags f "
+                "JOIN media_issues i ON i.id = f.issue_id "
+                "WHERE f.server_id = ? AND f.item_id = ? "
+                "AND f.issue_id IS NOT NULL "
+                "AND i.status IN ('open', 'in_progress') "
+                "ORDER BY i.created_at DESC, i.rowid DESC LIMIT 1",
+                (server_id, item_id),
+            ).fetchone()
+        return str(row["issue_id"]) if row and row["issue_id"] else None

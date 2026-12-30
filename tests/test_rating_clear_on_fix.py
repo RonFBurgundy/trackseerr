@@ -141,7 +141,7 @@ def test_sweep_clears_rating_and_forgets_flag(db: Database, monkeypatch: pytest.
     call_log: list[str] = []
     tracks: list[Any] = []
     rate_mock = MagicMock(side_effect=lambda *_a, **_k: call_log.append("rate"))
-    plex_item = SimpleNamespace(rate=rate_mock)
+    plex_item = SimpleNamespace(userRating=2.0, rate=rate_mock)
     handle = _handle_with_items(tracks, {101: plex_item}, call_log=call_log)
     rec = _make_record(clear_on_fix=True)
     adapter = _make_plex_adapter({"alice": handle})
@@ -182,7 +182,7 @@ def test_plex_error_keeps_flag(db: Database, monkeypatch: pytest.MonkeyPatch) ->
     db.set_issue_status(issue_id, "resolved", "admin-1", True)
 
     rate_mock = MagicMock(side_effect=requests.ConnectionError("plex down"))
-    plex_item = SimpleNamespace(rate=rate_mock)
+    plex_item = SimpleNamespace(userRating=2.0, rate=rate_mock)
     handle = _handle_with_items([_plex_track("101", 2.0)], {101: plex_item})
     rec = _make_record(clear_on_fix=True)
     adapter = _make_plex_adapter({"alice": handle})
@@ -202,7 +202,7 @@ def test_switch_off_keeps_rating(db: Database, monkeypatch: pytest.MonkeyPatch) 
     db.set_issue_status(issue_id, "resolved", "admin-1", True)
 
     rate_mock = MagicMock()
-    plex_item = SimpleNamespace(rate=rate_mock)
+    plex_item = SimpleNamespace(userRating=2.0, rate=rate_mock)
     handle = _handle_with_items([_plex_track("101", 2.0)], {101: plex_item})
     rec = _make_record(clear_on_fix=False)
     adapter = _make_plex_adapter({"alice": handle})
@@ -312,3 +312,48 @@ def test_settings_round_trip_clear_on_fix(db: Database) -> None:
     matched = [r for r in records if r.id == created["id"]]
     assert len(matched) == 1
     assert matched[0].rating_issue_clear_on_fix is False
+
+
+def test_clear_keeps_newer_high_rating(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    issue_id = _seed_low_rating_issue(db, item_id="101")
+    db.set_issue_status(issue_id, "resolved", "admin-1", True)
+
+    rate_mock = MagicMock()
+    plex_item = SimpleNamespace(userRating=10.0, rate=rate_mock)
+    handle = _handle_with_items([], {101: plex_item})
+    rec = _make_record(clear_on_fix=True)
+    adapter = _make_plex_adapter({"alice": handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    rate_mock.assert_not_called()
+    assert res["cleared"] == 1
+    assert res["issues"] == 0
+    assert db.get_rating_flag("plex-1", "u1", "101") is None
+
+
+def test_clear_not_applied_yet_no_duplicate_issue(
+    db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    issue_id = _seed_low_rating_issue(db, item_id="101")
+    db.set_issue_status(issue_id, "resolved", "admin-1", True)
+
+    rate_mock = MagicMock()
+    plex_item = SimpleNamespace(userRating=2.0, rate=rate_mock)
+    handle = _handle_with_items([_plex_track("101", 2.0)], {101: plex_item})
+    rec = _make_record(clear_on_fix=True)
+    adapter = _make_plex_adapter({"alice": handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    with caplog.at_level("WARNING"):
+        res = ri.run_rating_issue_sweep(db, _cfg())
+
+    rate_mock.assert_called_once_with(None)
+    assert res["cleared"] == 0
+    assert res["issues"] == 0
+    assert len(db.list_issues()) == 1
+    flag = db.get_rating_flag("plex-1", "u1", "101")
+    assert flag is not None
+    assert flag["clear_requested"] == 1
+    assert any("still appears low" in msg for msg in caplog.messages)
