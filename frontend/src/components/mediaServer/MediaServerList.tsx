@@ -46,6 +46,7 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
     use_rating_issues: item.use_rating_issues,
     rating_issue_max_stars: item.rating_issue_max_stars,
     rating_issue_existing: item.rating_issue_existing,
+    rating_issue_clear_on_fix: item.rating_issue_clear_on_fix,
     sort_order: item.sort_order,
   };
 }
@@ -75,6 +76,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
     useRatingIssues,
     ratingIssueMaxStars,
     ratingIssueExisting,
+    ratingIssueClearOnFix,
   } = draft;
 
   const editing = servers.find((s) => s.id === editingId) ?? null;
@@ -542,6 +544,18 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                       />
                       <p className="text-tiny text-neutral-400">
                         Off: only ratings made from now on are flagged.
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <TactileSwitch
+                        id="ms-rating-issue-clear-on-fix"
+                        name="rating_issue_clear_on_fix"
+                        label="Clear the star when the issue is fixed"
+                        checked={ratingIssueClearOnFix}
+                        onChange={draft.setRatingIssueClearOnFix}
+                      />
+                      <p className="text-tiny text-neutral-400">
+                        Removes the user&apos;s low rating in Plex once the issue is resolved, so the replaced song starts fresh.
                       </p>
                     </div>
                   </div>

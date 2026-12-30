@@ -14342,6 +14342,8 @@ export interface components {
             name: string;
             /** Password */
             password: string;
+            /** Rating Issue Clear On Fix */
+            rating_issue_clear_on_fix: boolean;
             /** Rating Issue Existing */
             rating_issue_existing: boolean;
             /** Rating Issue Max Stars */
@@ -14434,6 +14436,11 @@ export interface components {
              * @default
              */
             password: string;
+            /**
+             * Rating Issue Clear On Fix
+             * @default true
+             */
+            rating_issue_clear_on_fix: boolean;
             /**
              * Rating Issue Existing
              * @default true
