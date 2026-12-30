@@ -932,7 +932,11 @@ class LibraryScanner:
     @staticmethod
     def _record_scan_origin_events(run: _ScanRun, files: list[LibraryFile]) -> None:
         """Records ``added_to_library`` for scanned tracks that do not yet have an origin event."""
-        candidates = [f for f in files if f.track_id not in run.tracks_with_origin]
+        candidates = [
+            f
+            for f in files
+            if f.file_path not in run.existing_files_map and f.track_id not in run.tracks_with_origin
+        ]
         if not candidates:
             return
         try:

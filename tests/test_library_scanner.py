@@ -560,6 +560,31 @@ def test_scan_records_added_event_for_new_file(db: Database, scanner: LibrarySca
     events = db.list_item_events("track", tracks[0]["id"], limit=20)
     added = [e for e in events if e["event"] == "added_to_library"]
     assert len(added) == 1
+
+
+def test_scan_skips_origin_event_for_already_indexed_file(db: Database, scanner: LibraryScanner, tmp_path: Path):
+    music_dir = tmp_path / "music"
+    album_dir = music_dir / "Pink Floyd" / "Animals"
+    album_dir.mkdir(parents=True)
+    f = album_dir / "01 - Pigs on the Wing.flac"
+    f.write_bytes(b"x")
+    meta = {
+        "title": "Pigs on the Wing", "artist": "Pink Floyd", "album": "Animals", "track_number": 1, "disc_number": 1,
+        "year": 1977, "total_tracks": 1, "duration": 1.0, "codec": "FLAC", "bitrate": 1, "sample_rate": 44100,
+        "bits_per_sample": 16, "quality_full": "FLAC 16bit 44.1kHz", "file_path": str(f.resolve()),
+    }
+    with patch("trackseerr.library_scanner.inspect_audio_file", return_value=meta):
+        scanner.scan(db, root_folder=str(music_dir))
+        import sqlite3
+        with sqlite3.connect(db.db_path) as conn:
+            conn.execute("DELETE FROM item_events")
+        scanner.scan(db, root_folder=str(music_dir))
+
+    tracks = db.list_library_tracks(limit=10)
+    assert len(tracks) == 1
+    events = db.list_item_events("track", tracks[0]["id"], limit=20)
+    added = [e for e in events if e["event"] == "added_to_library"]
+    assert added == []
     assert added[0]["trigger"] == "scan"
     assert added[0]["trigger_label"] == "Library scan"
     assert added[0]["message"] == "Found in library scan"
@@ -585,3 +610,28 @@ def test_rescan_does_not_duplicate_added_event(db: Database, scanner: LibrarySca
     events = db.list_item_events("track", tracks[0]["id"], limit=20)
     added = [e for e in events if e["event"] == "added_to_library"]
     assert len(added) == 1
+
+
+def test_scan_skips_origin_event_for_already_indexed_file(db: Database, scanner: LibraryScanner, tmp_path: Path):
+    music_dir = tmp_path / "music"
+    album_dir = music_dir / "Pink Floyd" / "Animals"
+    album_dir.mkdir(parents=True)
+    f = album_dir / "01 - Pigs on the Wing.flac"
+    f.write_bytes(b"x")
+    meta = {
+        "title": "Pigs on the Wing", "artist": "Pink Floyd", "album": "Animals", "track_number": 1, "disc_number": 1,
+        "year": 1977, "total_tracks": 1, "duration": 1.0, "codec": "FLAC", "bitrate": 1, "sample_rate": 44100,
+        "bits_per_sample": 16, "quality_full": "FLAC 16bit 44.1kHz", "file_path": str(f.resolve()),
+    }
+    with patch("trackseerr.library_scanner.inspect_audio_file", return_value=meta):
+        scanner.scan(db, root_folder=str(music_dir))
+        import sqlite3
+        with sqlite3.connect(db.db_path) as conn:
+            conn.execute("DELETE FROM item_events")
+        scanner.scan(db, root_folder=str(music_dir))
+
+    tracks = db.list_library_tracks(limit=10)
+    assert len(tracks) == 1
+    events = db.list_item_events("track", tracks[0]["id"], limit=20)
+    added = [e for e in events if e["event"] == "added_to_library"]
+    assert added == []
