@@ -370,6 +370,7 @@ export type IssueType =
   | 'incorrect_tags'
   | 'request_stuck'
   | 'playlist_match'
+  | 'low_rating'
   | 'other';
 
 export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'wont_fix';
@@ -420,6 +421,7 @@ export const ISSUE_TYPE_LABELS: Record<IssueType, string> = {
   incorrect_tags: 'Incorrect tags',
   request_stuck: 'Request is stuck',
   playlist_match: 'Playlist match',
+  low_rating: 'Rated low',
   other: 'Other',
 };
 

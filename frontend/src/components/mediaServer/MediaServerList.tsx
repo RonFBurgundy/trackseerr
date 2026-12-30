@@ -43,6 +43,9 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
     use_users: item.use_users,
     use_scrobbles: item.use_scrobbles,
     use_ratings: item.use_ratings,
+    use_rating_issues: item.use_rating_issues,
+    rating_issue_max_stars: item.rating_issue_max_stars,
+    rating_issue_existing: item.rating_issue_existing,
     sort_order: item.sort_order,
   };
 }
@@ -69,6 +72,9 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
     useUsers,
     useScrobbles,
     useRatings,
+    useRatingIssues,
+    ratingIssueMaxStars,
+    ratingIssueExisting,
   } = draft;
 
   const editing = servers.find((s) => s.id === editingId) ?? null;
@@ -494,6 +500,54 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                 Off by default. Users choose whether to share; it only changes their own account.
               </p>
             </div>
+            {kind === 'plex' && (
+              <div className="space-y-1">
+                <TactileSwitch
+                  id="ms-use-rating-issues"
+                  name="use_rating_issues"
+                  label="Turn low star ratings into issues"
+                  checked={useRatingIssues}
+                  onChange={draft.setUseRatingIssues}
+                />
+                <p className="text-tiny text-neutral-400">
+                  Checks each user&apos;s Plex star ratings every hour. A song rated at or below the limit shows up in Issues.
+                </p>
+                {useRatingIssues && (
+                  <div className="space-y-2 pt-2">
+                    <div>
+                      <label htmlFor="ms-rating-issue-max-stars" className="block text-tiny uppercase tracking-wider text-neutral-400 mb-1">
+                        Flag songs rated
+                      </label>
+                      <select
+                        id="ms-rating-issue-max-stars"
+                        name="rating_issue_max_stars"
+                        value={ratingIssueMaxStars}
+                        onChange={(e) => draft.setRatingIssueMaxStars(Number(e.target.value))}
+                        className="w-full h-9 px-3 bg-[#0a0a0a] border border-[#2a2a2a] rounded-[3px] text-compact text-white focus:outline-none focus:border-[#e5a00d]"
+                      >
+                        <option value={1}>1 star or less</option>
+                        <option value={2}>2 stars or less</option>
+                        <option value={3}>3 stars or less</option>
+                        <option value={4}>4 stars or less</option>
+                        <option value={5}>5 stars or less</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <TactileSwitch
+                        id="ms-rating-issue-existing"
+                        name="rating_issue_existing"
+                        label="Include songs already rated"
+                        checked={ratingIssueExisting}
+                        onChange={draft.setRatingIssueExisting}
+                      />
+                      <p className="text-tiny text-neutral-400">
+                        Off: only ratings made from now on are flagged.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <ActionBar align="end" className="col-span-full pt-2">

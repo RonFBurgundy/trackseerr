@@ -11820,7 +11820,7 @@ export interface components {
          * IssueType
          * @enum {string}
          */
-        IssueType: "audio_quality" | "corrupted_file" | "wrong_release" | "missing_tracks" | "incorrect_tags" | "request_stuck" | "playlist_match" | "other";
+        IssueType: "audio_quality" | "corrupted_file" | "wrong_release" | "missing_tracks" | "incorrect_tags" | "request_stuck" | "playlist_match" | "low_rating" | "other";
         /** ItemHistoryEvent */
         ItemHistoryEvent: {
             /** Actor Display */
@@ -14342,6 +14342,10 @@ export interface components {
             name: string;
             /** Password */
             password: string;
+            /** Rating Issue Existing */
+            rating_issue_existing: boolean;
+            /** Rating Issue Max Stars */
+            rating_issue_max_stars: number;
             /** Sort Order */
             sort_order: number;
             /** Source */
@@ -14350,6 +14354,8 @@ export interface components {
             url: string;
             /** Use Playlists */
             use_playlists: boolean;
+            /** Use Rating Issues */
+            use_rating_issues: boolean;
             /** Use Ratings */
             use_ratings: boolean;
             /** Use Refresh */
@@ -14429,6 +14435,16 @@ export interface components {
              */
             password: string;
             /**
+             * Rating Issue Existing
+             * @default true
+             */
+            rating_issue_existing: boolean;
+            /**
+             * Rating Issue Max Stars
+             * @default 1
+             */
+            rating_issue_max_stars: number;
+            /**
              * Sort Order
              * @default 0
              */
@@ -14443,6 +14459,11 @@ export interface components {
              * @default true
              */
             use_playlists: boolean;
+            /**
+             * Use Rating Issues
+             * @default false
+             */
+            use_rating_issues: boolean;
             /**
              * Use Ratings
              * @default false
