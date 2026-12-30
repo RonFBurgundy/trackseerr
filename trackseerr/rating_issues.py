@@ -43,6 +43,7 @@ class RatedTrack:
     album: str
     path: str
     is_album: bool = False
+    paths: tuple[str, ...] = ()  # every track path of an album; empty for songs
 
 
 def _first_part_path(track: Any) -> str:
@@ -84,16 +85,9 @@ def _parse_rated_track(track: Any, max_stars: int) -> Optional[RatedTrack]:
     )
 
 
-def _album_track_path(album: Any) -> str:
-    """Return the file path of a Plex album's first track, or '' when it cannot be read."""
-    try:
-        tracks = album.tracks()
-    except (PlexApiException, requests.RequestException) as exc:
-        logger.warning(
-            "rating issues: could not read tracks of album %s: %s", getattr(album, "title", ""), safe_exc(exc)
-        )
-        return ""
-    return _first_part_path(tracks[0]) if tracks else ""
+def _album_track_paths(album: Any) -> tuple[str, ...]:
+    """Return the file path of every track on a Plex album; read errors propagate to abort the sweep."""
+    return tuple(path for track in album.tracks() if (path := _first_part_path(track)))
 
 
 def _parse_rated_album(album: Any, max_stars: int) -> Optional[RatedTrack]:
@@ -105,14 +99,16 @@ def _parse_rated_album(album: Any, max_stars: int) -> Optional[RatedTrack]:
     if not rating_key:
         return None
     title = str(getattr(album, "title", "") or "")
+    paths = _album_track_paths(album)
     return RatedTrack(
         item_id=ALBUM_PREFIX + rating_key,
         stars=float(raw_rating) / 2.0,
         title=title,
         artist=str(getattr(album, "parentTitle", None) or ""),
         album=title,
-        path=_album_track_path(album),
+        path=paths[0] if paths else "",
         is_album=True,
+        paths=paths,
     )
 
 
@@ -175,24 +171,32 @@ def read_subsonic_low_ratings(user_adapter: Any, max_stars: int) -> list[RatedTr
     ]
 
 
-def _subsonic_album_path(user_adapter: Any, album_id: str) -> str:
-    """Return the first song path of a Subsonic album, or '' when the album or its paths are gone."""
+def _subsonic_album_paths(user_adapter: Any, album_id: str) -> tuple[str, ...]:
+    """Return every song path of a Subsonic album; empty when the album or its paths are gone."""
     full = user_adapter.get_album(album_id)
-    return next((str(song["path"]) for song in (full or {}).get("song") or [] if song.get("path")), "")
+    return tuple(str(song["path"]) for song in (full or {}).get("song") or [] if song.get("path"))
+
+
+def _subsonic_rated_album(user_adapter: Any, album: dict[str, Any]) -> RatedTrack:
+    """Build an album RatedTrack from a rated Subsonic album."""
+    title = str(album.get("name") or "")
+    paths = _subsonic_album_paths(user_adapter, str(album["id"]))
+    return RatedTrack(
+        item_id=ALBUM_PREFIX + str(album["id"]),
+        stars=float(album["userRating"]),
+        title=title,
+        artist=str(album.get("artist") or ""),
+        album=title,
+        path=paths[0] if paths else "",
+        is_album=True,
+        paths=paths,
+    )
 
 
 def read_subsonic_low_album_ratings(user_adapter: Any, max_stars: int) -> list[RatedTrack]:
     """Read albums the signed-in Subsonic account rated at or below ``max_stars`` (1-5)."""
     return [
-        RatedTrack(
-            item_id=ALBUM_PREFIX + str(album["id"]),
-            stars=float(album["userRating"]),
-            title=str(album.get("name") or ""),
-            artist=str(album.get("artist") or ""),
-            album=str(album.get("name") or ""),
-            path=_subsonic_album_path(user_adapter, str(album["id"])),
-            is_album=True,
-        )
+        _subsonic_rated_album(user_adapter, album)
         for album in user_adapter.iter_rated_albums(max_stars)
         if album.get("id")
     ]
@@ -378,8 +382,12 @@ def _local_album_id(db: Database, track_id: Optional[str]) -> Optional[str]:
 
 
 def _album_local_id(db: Database, record: registry.ServerRecord, rt: RatedTrack) -> Optional[str]:
-    """Return the library album id for a rated server album via its first track's path, or None."""
-    return _local_album_id(db, match_library_track(db, record, rt.path))
+    """Return the library album id for a rated server album via the first track path that matches, or None."""
+    for path in rt.paths or (rt.path,):
+        track_id = match_library_track(db, record, path)
+        if track_id:
+            return _local_album_id(db, track_id)
+    return None
 
 
 def _existing_issue_for(
@@ -512,6 +520,7 @@ def clear_fixed_ratings(
     Returns item_ids handled (cleared, found not-low, or NotFound); flags are deleted in ``sweep_user``.
     """
     if not record.rating_issue_clear_on_fix:
+        db.cancel_rating_clears(record.id, user["id"])
         return set()
     handled: set[str] = set()
     for flag in db.list_rating_clears(record.id, user["id"]):
@@ -555,6 +564,7 @@ def clear_subsonic_ratings(
     Returns item_ids handled (cleared, found not-low, or gone), like :func:`clear_fixed_ratings`.
     """
     if not record.rating_issue_clear_on_fix:
+        db.cancel_rating_clears(record.id, user["id"])
         return set()
     handled: set[str] = set()
     for flag in db.list_rating_clears(record.id, user["id"]):
@@ -659,6 +669,20 @@ def sweep_user(
     )
 
 
+def _keep_ids(
+    db: Database, record: registry.ServerRecord, user: dict[str, Any], rated_ids: set[str]
+) -> set[str]:
+    """Return item ids whose flags survive this sweep; unread album flags are kept while albums are off."""
+    if record.rating_issue_albums:
+        return rated_ids
+    uid = str(user["id"])
+    return rated_ids | {
+        item_id
+        for flag in db.list_rating_flags_for_server(record.id)
+        if str(flag["user_id"]) == uid and (item_id := str(flag["item_id"])).startswith(ALBUM_PREFIX)
+    }
+
+
 def _sweep_with(
     db: Database,
     record: registry.ServerRecord,
@@ -695,7 +719,7 @@ def _sweep_with(
             continue
         if flag_rating(db, record, user, rt, create_issue=create, alias_user_ids=alias_uids) is not None:
             issues += 1
-    db.delete_rating_flags_except(record.id, user["id"], rated_ids)
+    db.delete_rating_flags_except(record.id, user["id"], _keep_ids(db, record, user, rated_ids))
     db.mark_rating_sweep(record.id, user["id"], now_iso)
     return {"rated": len(rated), "issues": issues, "cleared": cleared}
 

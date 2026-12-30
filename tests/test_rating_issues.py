@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from collections.abc import Generator
 from pathlib import Path
@@ -1324,3 +1325,106 @@ def test_plex_album_clear_strips_prefix(db: Database) -> None:
     handle.fetchItem.assert_called_once_with(55)
     item.rate.assert_called_once_with(None)
     assert handled == {"album:55"}
+
+
+@pytest.mark.parametrize("kind", ["plex", "subsonic"])
+def test_album_matches_via_later_track(db: Database, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    paths = ["/music/Unknown/00.flac", "/music/Artist/Album/01.flac"]
+    if kind == "plex":
+        db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+        tracks = [_plex_track(str(i), None, file_path=p) for i, p in enumerate(paths)]
+        album = SimpleNamespace(
+            ratingKey=55, userRating=2.0, title="Some Album", parentTitle="Some Artist", tracks=lambda: tracks
+        )
+        section = SimpleNamespace(
+            type="artist", title="Music", search=lambda **kw: [album] if kw["libtype"] == "album" else []
+        )
+        handle = SimpleNamespace(library=SimpleNamespace(sections=lambda: [section]))
+        rec = _make_record(albums=True)
+        adapter = _make_plex_adapter({"alice": handle})
+        monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+        cfg = _cfg()
+    else:
+        user_adapter = _album_adapter([], [_rated_album()])
+        user_adapter.get_album.return_value = {
+            **_rated_album(),
+            "song": [_rated_song(song_id=f"s{i}", path=p) for i, p in enumerate(paths)],
+        }
+        _rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter, albums=True)
+
+    ri.run_rating_issue_sweep(db, cfg)
+
+    assert db.list_issues()[0]["album_id"] == "alb-1"
+
+
+def test_plex_album_tracks_error_keeps_flags(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record(albums=True)
+    tracks = MagicMock(return_value=[_plex_track("1", None)])
+    album = SimpleNamespace(
+        ratingKey=55, userRating=2.0, title="Some Album", parentTitle="Some Artist", tracks=tracks
+    )
+    section = SimpleNamespace(
+        type="artist", title="Music", search=lambda **kw: [album] if kw["libtype"] == "album" else []
+    )
+    handle = SimpleNamespace(library=SimpleNamespace(sections=lambda: [section]))
+    adapter = _make_plex_adapter({"alice": handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+    ri.run_rating_issue_sweep(db, _cfg())
+    tracks.side_effect = requests.ConnectionError("boom")
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["errors"] == 1
+    assert res["issues"] == 0
+    assert db.get_rating_flag(rec.id, "u1", "album:55") is not None
+    assert len(db.list_issues()) == 1
+
+
+def test_album_flags_survive_switch_off(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    user_adapter = _album_adapter([], [_rated_album()])
+    rec, adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter, albums=True, clear_on_fix=False)
+    db.update_media_server_row(rec.id, {"rating_issue_clear_on_fix": False})
+    ri.run_rating_issue_sweep(db, cfg)
+    assert db.set_issue_status(db.list_issues()[0]["id"], "resolved", "u1", True) is True
+    assert db.get_rating_flag(rec.id, "u1", "album:al1")["clear_requested"] == 0
+
+    for albums_on in (False, True):
+        current = dataclasses.replace(rec, rating_issue_albums=albums_on)
+        monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None, r=current: [(r, adapter)])
+        ri.run_rating_issue_sweep(db, cfg)
+
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["status"] == "resolved"
+
+
+@pytest.mark.parametrize("kind", ["plex", "subsonic"])
+def test_clear_cancelled_when_switch_off(db: Database, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    if kind == "plex":
+        db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+        rec = _make_record(clear_on_fix=False)
+        db.insert_media_server_row({"id": rec.id, "kind": rec.kind, "name": rec.name, "url": rec.url})
+        handle = _plex_server([[_plex_track("77", 2.0)]])
+        handle.fetchItem = MagicMock()
+        adapter = _make_plex_adapter({"alice": handle})
+        monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+        cfg, item_id = _cfg(), "77"
+        server_calls = [handle.fetchItem]
+    else:
+        user_adapter = _user_adapter([_rated_song()])
+        rec, _adapter, cfg = _subsonic_setup(db, monkeypatch, user_adapter, clear_on_fix=False)
+        item_id = "s1"
+        server_calls = [user_adapter.set_rating, user_adapter._get_song]
+    db.upsert_rating_flag(rec.id, "u1", item_id, 1.0, None, None, clear_requested=1)
+
+    res = ri.run_rating_issue_sweep(db, cfg)
+
+    flag = db.get_rating_flag(rec.id, "u1", item_id)
+    assert flag is not None
+    assert flag["clear_requested"] == 0
+    for call in server_calls:
+        call.assert_not_called()
+    assert res["issues"] == 0
+    assert db.list_issues() == []

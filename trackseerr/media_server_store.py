@@ -254,6 +254,17 @@ class MediaServerStoreMixin:
             self.conn.commit()
             return cur.rowcount
 
+    def cancel_rating_clears(self, server_id: str, user_id: str) -> int:
+        """Drop queued rating removals for ``(server_id, user_id)``, keeping the flags."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE media_rating_flags SET clear_requested = 0, updated_at = CURRENT_TIMESTAMP "
+                "WHERE server_id = ? AND user_id = ? AND clear_requested = 1",
+                (server_id, user_id),
+            )
+            self.conn.commit()
+            return cur.rowcount
+
     def list_rating_clears(self, server_id: str, user_id: str) -> list[dict[str, Any]]:
         """Return low-rating flags for ``(server_id, user_id)`` waiting to have their Plex star cleared."""
         with self.reader() as conn:
