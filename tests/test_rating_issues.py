@@ -1,0 +1,371 @@
+"""Tests for scheduled Plex low-rating issue sweep."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+import requests
+from plexapi.exceptions import NotFound
+
+from trackseerr import rating_issues as ri
+from trackseerr import task_manager
+from trackseerr.config import Config
+from trackseerr.media_servers import registry
+from trackseerr.storage import Database
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Generator[Database, None, None]:
+    database = Database(str(tmp_path / "rating_issues.db"))
+    try:
+        yield database
+    finally:
+        database.close()
+
+
+def _cfg() -> Config:
+    return Config(plex_url="http://plex:32400", plex_token="tok")
+
+
+def _make_record(
+    server_id: str = "plex-1",
+    *,
+    kind: str = "plex",
+    name: str = "Home Plex",
+    max_stars: int = 1,
+    existing: bool = True,
+    path_mapping: dict[str, Any] | None = None,
+) -> registry.ServerRecord:
+    return registry.ServerRecord(
+        id=server_id,
+        kind=kind,
+        name=name,
+        source="settings",
+        url="http://plex:32400",
+        api_key="tok",
+        roles=frozenset({registry.ROLE_RATING_ISSUES}),
+        rating_issue_max_stars=max_stars,
+        rating_issue_existing=existing,
+        path_mapping=path_mapping,
+    )
+
+
+def _plex_track(
+    rating_key: str,
+    user_rating: Any,
+    *,
+    title: str = "Bad Song",
+    artist: str = "Some Artist",
+    original_title: str | None = None,
+    album: str = "Some Album",
+    file_path: str | None = "/data/music/Artist/Album/01.flac",
+) -> SimpleNamespace:
+    media = (
+        [SimpleNamespace(parts=[SimpleNamespace(file=file_path)])]
+        if file_path is not None
+        else []
+    )
+    return SimpleNamespace(
+        ratingKey=rating_key,
+        userRating=user_rating,
+        title=title,
+        grandparentTitle=artist,
+        originalTitle=original_title,
+        parentTitle=album,
+        media=media,
+    )
+
+
+def _plex_server(tracks_by_call: list[list[Any]]) -> SimpleNamespace:
+    calls: list[dict[str, Any]] = []
+
+    def _search(**kwargs: Any) -> list[Any]:
+        idx = len(calls)
+        calls.append(kwargs)
+        return tracks_by_call[idx] if idx < len(tracks_by_call) else []
+
+    section = SimpleNamespace(type="artist", title="Music", search=_search)
+    server = SimpleNamespace(library=SimpleNamespace(sections=lambda: [section]))
+    server.search_calls = calls
+    return server
+
+
+def _seed_library_file(db: Database, *, track_id: str = "trk-1", file_path: str = "/music/Artist/Album/01.flac") -> None:
+    with db._lock:
+        db.conn.execute(
+            "INSERT OR IGNORE INTO library_artists (id, name, clean_name) VALUES ('art-1', 'Some Artist', 'some artist')"
+        )
+        db.conn.execute(
+            "INSERT OR IGNORE INTO library_albums (id, artist_id, title, clean_title) "
+            "VALUES ('alb-1', 'art-1', 'Some Album', 'some album')"
+        )
+        db.conn.execute(
+            "INSERT OR IGNORE INTO library_tracks (id, album_id, artist_id, title, clean_title, track_number) "
+            "VALUES (?, 'alb-1', 'art-1', 'Bad Song', 'bad song', 1)",
+            (track_id,),
+        )
+        db.conn.execute(
+            "INSERT OR IGNORE INTO library_files (id, track_id, file_path, relative_path, codec, quality_name) "
+            "VALUES (?, ?, ?, 'Artist/Album/01.flac', 'FLAC', 'Lossless')",
+            (f"file-{track_id}", track_id, file_path),
+        )
+        db.conn.commit()
+
+
+def _make_plex_adapter(handles_by_user: dict[str, Any], *, admin_username: str = "admin") -> MagicMock:
+    client = MagicMock()
+    client._get_admin_username.return_value = admin_username
+
+    def _get_user_server(username: str, _admin: str | None = None) -> Any:
+        val = handles_by_user[username]
+        if isinstance(val, BaseException):
+            raise val
+        return val
+
+    client.get_user_server.side_effect = _get_user_server
+    adapter = MagicMock()
+    adapter.plex_extras.return_value = client
+    return adapter
+
+
+def test_read_low_ratings_rechecks_threshold() -> None:
+    server = _plex_server(
+        [
+            [
+                _plex_track("1", 2.0),
+                _plex_track("2", 4.0),
+                _plex_track("3", 0),
+                _plex_track("4", None),
+            ]
+        ]
+    )
+
+    rated = ri.read_low_ratings(server, "", max_stars=1)
+
+    assert len(rated) == 1
+    assert rated[0].item_id == "1"
+    assert rated[0].stars == 1.0
+
+
+def test_read_low_ratings_pages() -> None:
+    page1 = [_plex_track(f"p1-{i}", 2.0) for i in range(500)]
+    page2 = [_plex_track(f"p2-{i}", 2.0) for i in range(3)]
+    server = _plex_server([page1, page2])
+
+    rated = ri.read_low_ratings(server, "", max_stars=1)
+
+    assert len(rated) == 503
+    assert len(server.search_calls) == 2
+    assert server.search_calls[0]["container_start"] == 0
+    assert server.search_calls[1]["container_start"] == 500
+
+
+def test_sweep_creates_issue_with_track_link(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    user = db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    rec = _make_record(path_mapping={"server_prefix": "/data/music", "local_prefix": "/music"})
+    handle = _plex_server([[_plex_track("rk-1", 2.0, file_path="/data/music/Artist/Album/01.flac")]])
+    adapter = _make_plex_adapter({"alice": handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "errors": 0}
+    issues = db.list_issues()
+    assert len(issues) == 1
+    issue = issues[0]
+    assert issue["issue_type"] == "low_rating"
+    assert issue["track_id"] == "trk-1"
+    assert issue["album_id"] == "alb-1"
+    assert issue["user_id"] == user["id"]
+    assert issue["problem_details"] == "Rated 1 star in Home Plex."
+
+
+def test_sweep_unmatched_file_still_creates_issue(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record()
+    handle = _plex_server([[_plex_track("rk-1", 2.0, file_path="/unknown/path/song.flac")]])
+    adapter = _make_plex_adapter({"alice": handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["issues"] == 1
+    issue = db.list_issues()[0]
+    assert issue["track_id"] is None
+    assert "Server file: /unknown/path/song.flac" in issue["problem_details"]
+
+
+def test_second_sweep_does_not_duplicate(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record()
+    adapter = _make_plex_adapter(
+        {"alice": SimpleNamespace(library=SimpleNamespace(sections=lambda: [
+            SimpleNamespace(type="artist", title="Music", search=lambda **_k: [_plex_track("rk-1", 2.0)])
+        ]))}
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    first = ri.run_rating_issue_sweep(db, _cfg())
+    second = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert first["issues"] == 1
+    assert second["issues"] == 0
+    assert len(db.list_issues()) == 1
+
+
+def test_resolved_issue_not_reopened(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record()
+    adapter = _make_plex_adapter(
+        {"alice": SimpleNamespace(library=SimpleNamespace(sections=lambda: [
+            SimpleNamespace(type="artist", title="Music", search=lambda **_k: [_plex_track("rk-1", 2.0)])
+        ]))}
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    ri.run_rating_issue_sweep(db, _cfg())
+    issue_id = db.list_issues()[0]["id"]
+    db.set_issue_status(issue_id, "resolved", "u1", True)
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["issues"] == 0
+    issues = db.list_issues()
+    assert len(issues) == 1
+    assert issues[0]["status"] == "resolved"
+
+
+def test_rerated_above_then_low_again_is_new_report(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record()
+    tracks: list[Any] = [_plex_track("rk-1", 2.0)]
+    adapter = _make_plex_adapter(
+        {"alice": SimpleNamespace(library=SimpleNamespace(sections=lambda: [
+            SimpleNamespace(type="artist", title="Music", search=lambda **_k: list(tracks))
+        ]))}
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    assert ri.run_rating_issue_sweep(db, _cfg())["issues"] == 1
+    tracks.clear()
+    assert ri.run_rating_issue_sweep(db, _cfg())["issues"] == 0
+    tracks.append(_plex_track("rk-1", 2.0))
+    assert ri.run_rating_issue_sweep(db, _cfg())["issues"] == 1
+    assert len(db.list_issues()) == 2
+
+
+def test_existing_off_seeds_without_issues(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record(existing=False)
+    tracks: list[Any] = [_plex_track("rk-1", 2.0)]
+    adapter = _make_plex_adapter(
+        {"alice": SimpleNamespace(library=SimpleNamespace(sections=lambda: [
+            SimpleNamespace(type="artist", title="Music", search=lambda **_k: list(tracks))
+        ]))}
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    first = ri.run_rating_issue_sweep(db, _cfg())
+    assert first["rated"] == 1
+    assert first["issues"] == 0
+    assert len(db.list_issues()) == 0
+
+    tracks.append(_plex_track("rk-2", 2.0, title="Second Bad Song"))
+    second = ri.run_rating_issue_sweep(db, _cfg())
+    assert second["rated"] == 2
+    assert second["issues"] == 1
+    assert len(db.list_issues()) == 1
+
+
+def test_two_users_same_track_attach_comment(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    _seed_library_file(db, track_id="trk-1", file_path="/music/Artist/Album/01.flac")
+    rec = _make_record(path_mapping={"server_prefix": "/data/music", "local_prefix": "/music"})
+    track = _plex_track("rk-1", 2.0, file_path="/data/music/Artist/Album/01.flac")
+    adapter = _make_plex_adapter(
+        {
+            "alice": _plex_server([[track]]),
+            "bob": _plex_server([[track]]),
+        }
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["issues"] == 2
+    issues = db.list_issues()
+    assert len(issues) == 1
+    comments = db.list_issue_comments(issues[0]["id"])
+    assert len(comments) == 1
+    assert bool(comments[0]["is_system"]) is True
+    assert "Also rated 1 star by bob in Home Plex." == comments[0]["body"]
+
+
+def test_failed_read_keeps_flags(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    user = db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record()
+    good_handle = _plex_server([[_plex_track("rk-1", 2.0)]])
+    adapter = _make_plex_adapter({"alice": good_handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    ri.run_rating_issue_sweep(db, _cfg())
+    assert db.get_rating_flag(rec.id, user["id"], "rk-1") is not None
+
+    def _fail_search(**_kwargs: Any) -> list[Any]:
+        raise requests.ConnectionError("plex down")
+
+    bad_handle = SimpleNamespace(
+        library=SimpleNamespace(sections=lambda: [SimpleNamespace(type="artist", title="Music", search=_fail_search)])
+    )
+    adapter_bad = _make_plex_adapter({"alice": bad_handle})
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter_bad)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res["errors"] == 1
+    assert db.get_rating_flag(rec.id, user["id"], "rk-1") is not None
+
+
+def test_user_without_plex_account_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    db.upsert_user("u2", "bob", "bob@x.test", is_admin=False)
+    rec = _make_record()
+    adapter = _make_plex_adapter(
+        {
+            "alice": NotFound("no such user"),
+            "bob": _plex_server([[_plex_track("rk-1", 2.0)]]),
+        }
+    )
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 1, "users": 1, "rated": 1, "issues": 1, "errors": 0}
+
+
+def test_non_plex_server_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("u1", "alice", "alice@x.test", is_admin=False)
+    rec = _make_record(server_id="sub-1", kind="subsonic", name="Navidrome")
+    adapter = MagicMock()
+    monkeypatch.setattr(registry, "media_servers", lambda _role, _cfg=None: [(rec, adapter)])
+
+    res = ri.run_rating_issue_sweep(db, _cfg())
+
+    assert res == {"servers": 0, "users": 0, "rated": 0, "issues": 0, "errors": 0}
+    adapter.plex_extras.assert_not_called()
+
+
+def test_task_registered() -> None:
+    spec = task_manager.TASKS.get("rating_issue_sweep")
+    assert spec is not None
+    assert spec.kind == task_manager.KIND_INTERVAL
+    assert task_manager.WORKER_THREAD_TASKS["RatingIssueWorkerThread"] == "rating_issue_sweep"
+    assert task_manager.WORKER_THREAD_TASKS["ManualRatingIssueTask"] == "rating_issue_sweep"
+    assert "rating_issue_sweep" in task_manager.PAUSABLE_TASKS
