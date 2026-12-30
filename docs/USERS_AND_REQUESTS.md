@@ -143,7 +143,7 @@ With Plex, users can report a bad song without opening TrackSeerr: rate it low i
 - **Include songs already rated** (on by default) also picks up songs rated before you turned it on. Turn it off to flag only new ratings.
 - A song is reported once. Closing its issue never brings it back while the rating stays the same. If someone raises the rating and lowers it again later, that is a new report.
 - **Clear the star when the issue is fixed** (on by default): once the issue is resolved, TrackSeerr removes the low rating from that person's Plex account, so the replaced song starts fresh.
-- Only users whose TrackSeerr account is their Plex account (signed in with Plex) are checked.
+- Only users linked to a Plex account on that server are checked (see [Users on each server](MEDIA_SERVERS.md#users-on-each-server)); people who sign in with Plex are linked already. Disabled users are skipped.
 - With Plex Pass, the Plex webhook (see [Media servers](MEDIA_SERVERS.md#plex)) reports a low rating the moment it is made. The hourly check still runs and catches anything the webhook missed.
 
 ### Issues close themselves
