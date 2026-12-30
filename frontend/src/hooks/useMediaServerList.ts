@@ -26,6 +26,7 @@ export interface MediaServerListState {
   useRatingIssues: boolean;
   ratingIssueMaxStars: number;
   ratingIssueExisting: boolean;
+  ratingIssueClearOnFix: boolean;
   setKind: (v: MediaServerKind) => void;
   setName: (v: string) => void;
   setUrl: (v: string) => void;
@@ -43,6 +44,7 @@ export interface MediaServerListState {
   setUseRatingIssues: (v: boolean) => void;
   setRatingIssueMaxStars: (v: number) => void;
   setRatingIssueExisting: (v: boolean) => void;
+  setRatingIssueClearOnFix: (v: boolean) => void;
   startEdit: (item: MediaServerItem) => void;
   reset: () => void;
   toPayload: (editing: MediaServerItem | null) => MediaServerPayload;
@@ -72,6 +74,7 @@ export function useMediaServerList(): MediaServerListState {
   const [useRatingIssues, setUseRatingIssues] = useState<boolean>(false);
   const [ratingIssueMaxStars, setRatingIssueMaxStars] = useState<number>(1);
   const [ratingIssueExisting, setRatingIssueExisting] = useState<boolean>(true);
+  const [ratingIssueClearOnFix, setRatingIssueClearOnFix] = useState<boolean>(true);
 
   const reload = useCallback(async () => {
     try {
@@ -122,6 +125,7 @@ export function useMediaServerList(): MediaServerListState {
     setUseRatingIssues(item.use_rating_issues);
     setRatingIssueMaxStars(item.rating_issue_max_stars);
     setRatingIssueExisting(item.rating_issue_existing);
+    setRatingIssueClearOnFix(item.rating_issue_clear_on_fix);
   }, []);
 
   const reset = useCallback(() => {
@@ -143,6 +147,7 @@ export function useMediaServerList(): MediaServerListState {
     setUseRatingIssues(false);
     setRatingIssueMaxStars(1);
     setRatingIssueExisting(true);
+    setRatingIssueClearOnFix(true);
   }, []);
 
   const toPayload = useCallback(
@@ -166,9 +171,10 @@ export function useMediaServerList(): MediaServerListState {
       use_rating_issues: useRatingIssues,
       rating_issue_max_stars: ratingIssueMaxStars,
       rating_issue_existing: ratingIssueExisting,
+      rating_issue_clear_on_fix: ratingIssueClearOnFix,
       sort_order: editing ? editing.sort_order : 0,
     }),
-    [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles, useRatings, useRatingIssues, ratingIssueMaxStars, ratingIssueExisting]
+    [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles, useRatings, useRatingIssues, ratingIssueMaxStars, ratingIssueExisting, ratingIssueClearOnFix]
   );
 
   return {
@@ -194,6 +200,7 @@ export function useMediaServerList(): MediaServerListState {
     useRatingIssues,
     ratingIssueMaxStars,
     ratingIssueExisting,
+    ratingIssueClearOnFix,
     setKind,
     setName,
     setUrl,
@@ -211,6 +218,7 @@ export function useMediaServerList(): MediaServerListState {
     setUseRatingIssues,
     setRatingIssueMaxStars,
     setRatingIssueExisting,
+    setRatingIssueClearOnFix,
     startEdit,
     reset,
     toPayload,
