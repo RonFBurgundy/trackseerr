@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { errorMessage } from '@/services/apiClient';
-import { addIssueComment, getIssues, updateIssue } from '@/services/issueService';
+import { addIssueComment, getIssues, notifyIssuesChanged, updateIssue } from '@/services/issueService';
 import type { Issue } from '@/types/models';
 
 export interface CloseIssuesScope {
@@ -33,13 +33,25 @@ export function useCloseIssuesPrompt(
       const album_id = scope.albumId;
       if (!track_id && !album_id) return;
       try {
-        const [openIssues, inProgressIssues] = await Promise.all([
-          getIssues({ status: 'open', track_id, album_id }),
-          getIssues({ status: 'in_progress', track_id, album_id }),
-        ]);
+        const queries: Promise<Issue[]>[] = [];
+        if (track_id) {
+          queries.push(
+            getIssues({ status: 'open', track_id }),
+            getIssues({ status: 'in_progress', track_id })
+          );
+        }
+        if (album_id) {
+          queries.push(
+            getIssues({ status: 'open', album_id }),
+            getIssues({ status: 'in_progress', album_id })
+          );
+        }
+        const results = await Promise.all(queries);
         const byId = new Map<string, Issue>();
-        for (const issue of [...openIssues, ...inProgressIssues]) {
-          byId.set(issue.id, issue);
+        for (const list of results) {
+          for (const issue of list) {
+            byId.set(issue.id, issue);
+          }
         }
         setPending(Array.from(byId.values()));
         setComment('');
@@ -59,18 +71,21 @@ export function useCloseIssuesPrompt(
     if (pending.length === 0 || busy) return;
     setBusy(true);
     const trimmed = comment.trim();
+    let closedCount = 0;
     try {
       for (const issue of pending) {
         if (trimmed) {
           await addIssueComment(issue.id, trimmed);
         }
         await updateIssue(issue.id, { status: 'resolved' });
+        closedCount += 1;
+        setPending((prev) => prev.filter((p) => p.id !== issue.id));
       }
-      const count = pending.length;
-      onToast(`Closed ${count} ${count === 1 ? 'issue' : 'issues'}`, 'ok');
-      setPending([]);
+      notifyIssuesChanged();
+      onToast(`Closed ${closedCount} ${closedCount === 1 ? 'issue' : 'issues'}`, 'ok');
       setComment('');
     } catch (err: unknown) {
+      if (closedCount > 0) notifyIssuesChanged();
       onToast(errorMessage(err, 'Failed to close issues'), 'error');
     } finally {
       setBusy(false);

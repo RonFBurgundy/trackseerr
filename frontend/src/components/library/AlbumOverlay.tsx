@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlbumDetailModal } from './AlbumDetailModal';
 import { RenameModal, type RenameScope } from './RenameModal';
 import { RetagModal, type RetagScope } from './RetagModal';
@@ -6,7 +6,7 @@ import { ManualImportModal } from '@/components/manualImport';
 import { errorMessage } from '@/services/apiClient';
 import { getAlbumDetail } from '@/services/libraryService';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
-import { useCloseIssuesPrompt } from '@/hooks/useCloseIssuesPrompt';
+import { useCloseIssuesPrompt, type CloseIssuesScope } from '@/hooks/useCloseIssuesPrompt';
 import { IssueClosePrompt } from './IssueClosePrompt';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { Navigate } from '@/hooks/useAppRoute';
@@ -43,6 +43,7 @@ export const AlbumOverlay: React.FC<AlbumOverlayProps> = ({
   onChanged,
 }) => {
   const [album, setAlbum] = useState<AlbumItem | null>(null);
+  const pendingCloseCheckRef = useRef<CloseIssuesScope | null>(null);
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
   const [renameScope, setRenameScope] = useState<RenameScope | null>(null);
   const [retagScope, setRetagScope] = useState<RetagScope | null>(null);
@@ -108,18 +109,32 @@ export const AlbumOverlay: React.FC<AlbumOverlayProps> = ({
       <ManualImportModal scope={importScope} onClose={() => setImportScope(null)} onImported={() => toolDone('Files imported')} />
       <RenameModal
         scope={renameScope}
-        onClose={() => setRenameScope(null)}
+        onClose={() => {
+          const captured = pendingCloseCheckRef.current;
+          pendingCloseCheckRef.current = null;
+          setRenameScope(null);
+          if (captured) void closePrompt.check(captured);
+        }}
         onRenamed={() => {
           toolDone('Files renamed');
-          if (renameScope) void closePrompt.check({ albumId: renameScope.albumId, trackId: renameScope.trackId });
+          if (renameScope) {
+            pendingCloseCheckRef.current = { albumId: renameScope.albumId, trackId: renameScope.trackId };
+          }
         }}
       />
       <RetagModal
         scope={retagScope}
-        onClose={() => setRetagScope(null)}
+        onClose={() => {
+          const captured = pendingCloseCheckRef.current;
+          pendingCloseCheckRef.current = null;
+          setRetagScope(null);
+          if (captured) void closePrompt.check(captured);
+        }}
         onRetagged={() => {
           toolDone('Files retagged');
-          if (retagScope) void closePrompt.check({ albumId: retagScope.albumId, trackId: retagScope.trackId });
+          if (retagScope) {
+            pendingCloseCheckRef.current = { albumId: retagScope.albumId, trackId: retagScope.trackId };
+          }
         }}
       />
       <IssueClosePrompt

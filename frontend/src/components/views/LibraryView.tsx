@@ -6,6 +6,8 @@ import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
 import type { AlbumItem, ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
+import { useCloseIssuesPrompt, type CloseIssuesScope } from '@/hooks/useCloseIssuesPrompt';
+import { IssueClosePrompt } from '@/components/library/IssueClosePrompt';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
 import { useLibraryFacets } from '@/hooks/useLibraryFacets';
 import { useLibraryFilters } from '@/hooks/useLibraryFilters';
@@ -102,6 +104,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 }) => {
   const activeTab = route.sub;
   const [isSmartModalOpen, setIsSmartModalOpen] = useState<boolean>(false);
+  const pendingCloseCheckRef = useRef<CloseIssuesScope | null>(null);
   const {
     collections,
     stats,
@@ -125,6 +128,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   } = libraryHook;
 
   const { toast, showToast } = useToast();
+  const closePrompt = useCloseIssuesPrompt(isAdmin, showToast);
   const manager = useLibraryManager(isAdmin);
   const drill = useLibraryDrilldown(route, onNavigate, onNavigateUp, showToast);
   const { artistId: selectedArtistId, collectionId: selectedCollectionId, closeDetail } = drill;
@@ -378,24 +382,46 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       <RenameModal
         scope={renameScope}
         onClose={() => {
+          const captured = pendingCloseCheckRef.current;
+          pendingCloseCheckRef.current = null;
           setRenameScope(null);
           if (retagAfterRename) {
             setRetagScope(retagAfterRename);
             setRetagAfterRename(null);
           }
+          if (captured) void closePrompt.check(captured);
         }}
         onRenamed={() => {
           showToast('Files renamed');
           void reloadCatalog();
+          if (renameScope) {
+            pendingCloseCheckRef.current = { albumId: renameScope.albumId, trackId: renameScope.trackId };
+          }
         }}
       />
       <RetagModal
         scope={retagScope}
-        onClose={() => setRetagScope(null)}
+        onClose={() => {
+          const captured = pendingCloseCheckRef.current;
+          pendingCloseCheckRef.current = null;
+          setRetagScope(null);
+          if (captured) void closePrompt.check(captured);
+        }}
         onRetagged={() => {
           showToast('Files retagged');
           void reloadCatalog();
+          if (retagScope) {
+            pendingCloseCheckRef.current = { albumId: retagScope.albumId, trackId: retagScope.trackId };
+          }
         }}
+      />
+      <IssueClosePrompt
+        pending={closePrompt.pending}
+        comment={closePrompt.comment}
+        onCommentChange={closePrompt.setComment}
+        busy={closePrompt.busy}
+        onConfirm={() => void closePrompt.closeAll()}
+        onDismiss={closePrompt.dismiss}
       />
       <LibraryFilterSheet
         isOpen={isFilterSheetOpen}
