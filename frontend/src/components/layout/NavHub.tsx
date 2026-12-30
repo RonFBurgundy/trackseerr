@@ -651,16 +651,8 @@ const HubPanel: React.FC<NavHubProps> = ({
                   aria-label={`Notifications${unreadNotificationsCount > 0 ? ` (${unreadNotificationsCount} unread)` : ''}`}
                   icon={<Bell className="h-4 w-4 text-neutral-300" />}
                   className="relative w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0"
-                >
-                  {unreadNotificationsCount > 0 && (
-                    <span
-                      className="absolute -top-1 -right-1 min-w-[14px] px-0.5 rounded-[3px] bg-[var(--accent-amber)] text-micro leading-[14px] font-mono font-bold text-black text-center"
-                      aria-hidden="true"
-                    >
-                      {unreadNotificationsCount}
-                    </span>
-                  )}
-                </TapeDeckButton>
+                  badge={unreadNotificationsCount}
+                />
               )}
             </div>
             <QuotaBadge quota={quota} className="w-full justify-between" />

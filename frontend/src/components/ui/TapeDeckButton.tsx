@@ -7,6 +7,13 @@ export interface TapeDeckButtonProps extends React.ButtonHTMLAttributes<HTMLButt
   icon?: React.ReactNode;
   /** Icon-only below `sm` (the label stays in the DOM for assistive tech via aria-label). Needs `icon`. */
   collapseLabel?: boolean | 'sm' | 'lg' | 'xl';
+  /** Count overlaid on the top-right corner; never changes the key's size or glyph position. Hidden when 0. */
+  badge?: number;
+  /** Screen-reader text for the badge, for keys whose accessible name does not already include it. */
+  badgeLabel?: string;
+  /** Show the badge as a plain dot instead of the number. */
+  badgeDot?: boolean;
+  badgeClassName?: string;
   children?: React.ReactNode;
 }
 
@@ -18,6 +25,10 @@ export const TapeDeckButton: React.FC<TapeDeckButtonProps> = ({
   size = 'md',
   icon,
   collapseLabel = false,
+  badge = 0,
+  badgeLabel,
+  badgeDot = false,
+  badgeClassName = '',
   children,
   className = '',
   disabled = false,
@@ -62,6 +73,19 @@ export const TapeDeckButton: React.FC<TapeDeckButtonProps> = ({
       )}
       {icon && <span className="inline-flex shrink-0 items-center justify-center">{icon}</span>}
       {children && <span className={collapseLabel && icon ? COLLAPSE_CLASS[collapseLabel === true ? 'sm' : collapseLabel] : undefined}>{children}</span>}
+      {badge > 0 && (
+        <>
+          <span
+            className={`pointer-events-none absolute -top-1 -right-1 z-10 rounded-[3px] bg-[var(--accent-amber)] ${
+              badgeDot ? 'w-2 h-2' : 'min-w-[14px] px-0.5 text-micro leading-[14px] font-mono font-bold text-black text-center'
+            } ${badgeClassName}`}
+            aria-hidden="true"
+          >
+            {badgeDot ? null : badge > 99 ? '99+' : badge}
+          </span>
+          {badgeLabel && <span className="sr-only">{badgeLabel}</span>}
+        </>
+      )}
     </button>
   );
 };
