@@ -398,6 +398,8 @@ def list_issues(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     media_title: Optional[str] = Query(default=None, max_length=300),
     artist: Optional[str] = Query(default=None, max_length=300),
+    track_id: Optional[str] = Query(default=None, max_length=64),
+    album_id: Optional[str] = Query(default=None, max_length=64),
     db: Database = Depends(get_db),
     current_user: dict[str, Any] = Depends(require_user),
 ) -> list[dict[str, Any]]:
@@ -411,6 +413,8 @@ def list_issues(
         user_id=None if is_admin else current_user["id"],
         media_title=(media_title or "").strip() or None,
         artist=(artist or "").strip() or None,
+        track_id=(track_id or "").strip() or None,
+        album_id=(album_id or "").strip() or None,
     )
     native = get_library_mode(db) == MODE_NATIVE if is_admin else None
     return [_present_issue(db, row, current_user, is_admin, native) for row in rows]

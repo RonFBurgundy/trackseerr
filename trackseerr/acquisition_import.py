@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 import httpx
 
-from trackseerr import activity_service, delay_gate
+from trackseerr import activity_service, delay_gate, issue_autoclose
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
 from trackseerr.acquisition_coordinator import (
     _text_has_extra_recording_version as _shared_text_has_extra_recording_version,
@@ -254,6 +254,7 @@ def record_import_events(
             db, "upgraded", message=f"{old_quality} -> {quality}",
             details={"from_quality": old_quality, "to_quality": quality, "release": item.get("title")}, **common,
         )
+        issue_autoclose.resolve_after_replacement(db, track_id, old_quality, quality, codec, download_id)
 
 
 _download_artist_id = download_artist_id
