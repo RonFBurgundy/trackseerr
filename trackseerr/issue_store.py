@@ -541,12 +541,25 @@ class IssueStoreMixin:
             params.append(expected_status)
         with self._lock:
             cur = self.conn.execute(sql, params)
-            self.conn.commit()
             changed = cur.rowcount > 0
-        if changed and new_status == "resolved" and hasattr(self, "request_rating_clear"):
-            row = self.get_issue(issue_id)
-            if row is not None and row.get("issue_type") == "low_rating":
-                self.request_rating_clear(str(issue_id))
+            if changed:
+                row = self.conn.execute(
+                    "SELECT issue_type FROM media_issues WHERE id = ?", (str(issue_id),)
+                ).fetchone()
+                if row is not None and row[0] == "low_rating":
+                    if new_status == "resolved":
+                        self.conn.execute(
+                            "UPDATE media_rating_flags SET clear_requested = 1 "
+                            "WHERE issue_id = ? AND server_id IN ("
+                            "SELECT id FROM media_servers WHERE rating_issue_clear_on_fix = 1)",
+                            (str(issue_id),),
+                        )
+                    elif new_status in ("open", "in_progress"):
+                        self.conn.execute(
+                            "UPDATE media_rating_flags SET clear_requested = 0 WHERE issue_id = ?",
+                            (str(issue_id),),
+                        )
+            self.conn.commit()
         return changed
 
     def add_issue_comment(

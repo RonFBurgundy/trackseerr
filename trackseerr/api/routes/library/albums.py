@@ -701,6 +701,12 @@ def search_album(
     numeric = lidarr_numeric_id(album_id, "Album")
     lidarr = require_lidarr(client)
     _lidarr_mutation(db, lambda: lidarr_library.search_album(lidarr, numeric), "Album")
+    note_fix_started(
+        db,
+        actor_id(_admin),
+        album_id=album_id,
+        text="Admin searched for a replacement.",
+    )
     return {"success": True, "message": "Search queued in Lidarr"}
 
 @router.delete("/albums/{album_id}", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=SuccessResponse, response_model_exclude_unset=True)

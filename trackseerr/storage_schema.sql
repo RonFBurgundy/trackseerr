@@ -1082,7 +1082,9 @@ CREATE INDEX idx_lib_health_findings_group ON library_health_findings(group_key)
 CREATE UNIQUE INDEX idx_artist_links_library ON artist_links(library_artist_id) WHERE library_artist_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_artist_links_discovery ON artist_links(discovery_id) WHERE discovery_id IS NOT NULL;
 CREATE INDEX idx_issue_comments_issue ON issue_comments(issue_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_media_issues_track ON media_issues(track_id);
 CREATE INDEX idx_media_issues_album ON media_issues(album_id);
+CREATE INDEX IF NOT EXISTS idx_media_rating_flags_issue ON media_rating_flags(issue_id);
 CREATE INDEX idx_item_events_track ON item_events(track_id, created_at);
 CREATE INDEX idx_item_events_album ON item_events(album_id, created_at);
 CREATE INDEX idx_item_events_artist ON item_events(artist_id, created_at);

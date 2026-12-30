@@ -825,6 +825,7 @@ def _record_commit_file(
              "request_id": run.download_row.get("request_id") if run.download_row else None},
             str(track_id), placed_file, quality_name, meta,
             superseded + ([pre_recycled[1]] if pre_recycled is not None else []),
+            issue_driven=True,
         )
 
     if is_rematch:
@@ -980,7 +981,8 @@ def _commit_manual_import_with_provenance(
 
     if body.issue_id and (run.replaced_retired or run.replaced_kept):
         try:
-            if db.get_issue(body.issue_id):
+            issue = db.get_issue(body.issue_id)
+            if issue and issue.get("status") not in ("resolved", "wont_fix"):
                 comment = "Replacement imported"
                 for line in run.replaced_retired:
                     comment += f"\nRetired old file: {line}"

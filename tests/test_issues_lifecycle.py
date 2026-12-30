@@ -410,6 +410,11 @@ class TestActions:
         assert by_id[other["id"]]["available_actions"] == []
         assert "available_actions" not in client.get(f"/api/issues/{stuck['id']}", headers=hdr["alice"]).json()
 
+    def test_low_rating_issue_offers_blocklist_action(self, client, hdr, library, test_db):
+        low = _create(client, hdr["admin"], media_title="Low", issue_type="low_rating", track_id="trk-1")
+        got = client.get(f"/api/issues/{low['id']}", headers=hdr["admin"]).json()
+        assert got["available_actions"] == ["research", "blocklist_and_research", "rematch"]
+
     def test_retry_request_calls_requests_retry_and_comments(self, client, hdr, test_db, seeded_users):
         issue = self._stuck(client, hdr, test_db, seeded_users)
         with patch.object(issues_mod.requests_routes, "retry_request", return_value={"success": True, "status": "processing"}) as retry:

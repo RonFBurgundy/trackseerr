@@ -138,6 +138,7 @@ class MigrationsMixin:
                 (146, self._migration_v146),
                 (147, self._migration_v147),
                 (148, self._migration_v148),
+                (149, self._migration_v149),
             ]
 
             applied = 0
@@ -1096,6 +1097,12 @@ class MigrationsMixin:
             cur.execute(
                 "ALTER TABLE media_rating_flags ADD COLUMN clear_requested INTEGER NOT NULL DEFAULT 0"
             )
+
+    def _migration_v149(self, cur: sqlite3.Cursor) -> None:
+        """v149: add indexes on media_issues(track_id, album_id) and media_rating_flags(issue_id)."""
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_media_issues_track ON media_issues(track_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_media_issues_album ON media_issues(album_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_media_rating_flags_issue ON media_rating_flags(issue_id)")
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {
