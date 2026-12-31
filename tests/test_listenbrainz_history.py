@@ -247,6 +247,40 @@ def test_failure_midway_keeps_stored_pages_and_next_success_clears_error(
     assert state["imported_total"] == 5
 
 
+@pytest.mark.parametrize(
+    "change",
+    [{"listenbrainz_username": "other_lb"}, {"listenbrainz_username": None}, {"listenbrainz_import_enabled": False}],
+)
+@pytest.mark.parametrize("fetch_fails", [False, True])
+def test_account_change_mid_run_stops_without_saving(
+    db: Database,
+    uid: str,
+    lb: FakeListenBrainz,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, Any],
+    fetch_fails: bool,
+) -> None:
+    monkeypatch.setattr(listenbrainz_history, "PAGE_SIZE", 3)
+    lb.listens = _series(8)
+
+    def _change_during_second_page(url: str, *, params: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+        page = lb(url, params=params, headers=headers)
+        if "max_ts" in params:
+            # what PUT /config does while the request is in flight
+            db.upsert_scrobble_config(uid, **change)
+            db.delete_listenbrainz_history_state(uid)
+            if fetch_fails:
+                raise ImportListError("provider returned HTTP 503", status=503)
+        return page
+
+    monkeypatch.setattr(listenbrainz_history, "get_json", _change_during_second_page)
+    result = _run(db)
+    assert result["errors"] == int(fetch_fails)
+    assert len(lb.calls) == 2
+    assert len(_rows(db)) == 3
+    assert db.get_listenbrainz_history_state(uid) is None
+
+
 def test_cooling_down_skips_run(db: Database, uid: str, lb: FakeListenBrainz) -> None:
     listenbrainz_auth.note_failure(429)
     assert _run(db) == {"users": 0, "imported": 0, "duplicates": 0, "backfilling": 0, "errors": 0}

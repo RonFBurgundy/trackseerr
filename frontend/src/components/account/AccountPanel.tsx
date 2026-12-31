@@ -138,6 +138,7 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
                 onToggleEnabled={scrobbling.setScrobblingEnabled}
                 onSaveListenBrainz={scrobbling.saveListenBrainzToken}
                 onUnlinkListenBrainz={scrobbling.unlinkListenBrainz}
+                onToggleListenBrainzImport={scrobbling.setListenBrainzImport}
               />
               <RecentListens listens={scrobbling.listens} />
             </div>

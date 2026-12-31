@@ -34,6 +34,10 @@ MAX_PAGES_PER_RUN = 50
 OWN_CLIENT = "TrackSeerr"
 
 
+class _AccountChanged(Exception):
+    """The user changed or cleared their ListenBrainz account, or switched the import off, during a run."""
+
+
 @dataclass
 class _Progress:
     """One user's cursor and counters while a run is under way."""
@@ -182,10 +186,20 @@ def _save(db: Any, user_id: str, progress: _Progress, error: Optional[str] = Non
     progress.unsaved = 0
 
 
+def _account_unchanged(db: Any, user: dict[str, Any]) -> bool:
+    """True while the account this run started with is still linked and its import is still on."""
+    config = db.get_scrobble_config(user["user_id"]) or {}
+    username = str(config.get("listenbrainz_username") or "").strip()
+    return username == user["listenbrainz_username"] and bool(config.get("listenbrainz_import_enabled"))
+
+
 def _take_page(
-    db: Any, user_id: str, listens: list[dict[str, Any]], progress: _Progress, *, last_of_history: bool = False
+    db: Any, user: dict[str, Any], listens: list[dict[str, Any]], progress: _Progress, *, last_of_history: bool = False
 ) -> None:
     """Store one page and move the cursors over it, so a later failure keeps the work already done."""
+    if not _account_unchanged(db, user):
+        raise _AccountChanged
+    user_id = user["user_id"]
     plays = [play for play in (listen_to_play(row) for row in listens) if play is not None]
     imported, duplicates = store_listens(db, user_id, plays)
     # set only once the page is stored, so a failed write cannot mark an unfinished backfill as done
@@ -204,7 +218,7 @@ def _backfill(db: Any, user: dict[str, Any], progress: _Progress) -> None:
     for _ in range(MAX_PAGES_PER_RUN):
         before = progress.oldest_ts
         listens = fetch_page(db, user["listenbrainz_username"], user.get("listenbrainz_token"), max_ts=before)
-        _take_page(db, user["user_id"], listens, progress, last_of_history=len(listens) < PAGE_SIZE)
+        _take_page(db, user, listens, progress, last_of_history=len(listens) < PAGE_SIZE)
         # a page that does not move the cursor would be fetched again for ever
         if progress.backfill_done or progress.oldest_ts == before:
             return
@@ -220,7 +234,7 @@ def _follow(db: Any, user: dict[str, Any], progress: _Progress) -> None:
         # ListenBrainz reads min_ts=0 as "not given"
         after = progress.newest_ts or 1
         listens = fetch_page(db, user["listenbrainz_username"], user.get("listenbrainz_token"), min_ts=after)
-        _take_page(db, user["user_id"], listens, progress)
+        _take_page(db, user, listens, progress)
         if len(listens) < PAGE_SIZE or (progress.newest_ts or 0) <= after:
             return
 
@@ -238,11 +252,17 @@ def sync_user(db: Any, user: dict[str, Any]) -> dict[str, Any]:
         if not progress.backfill_done:
             _backfill(db, user, progress)
         _follow(db, user, progress)
+    except _AccountChanged:
+        # saving would write the old account's cursors back over the state the change just reset
+        logger.info("ListenBrainz settings of user %s changed during the import; stopping this run", user_id)
+        return {"imported": progress.imported, "duplicates": progress.duplicates, "backfilling": False}
     except ImportListError as exc:
-        _save(db, user_id, progress, error=str(exc))
+        if _account_unchanged(db, user):
+            _save(db, user_id, progress, error=str(exc))
         raise
     except sqlite3.Error as exc:
-        _save(db, user_id, progress, error=f"database error ({type(exc).__name__})")
+        if _account_unchanged(db, user):
+            _save(db, user_id, progress, error=f"database error ({type(exc).__name__})")
         raise
     finally:
         if progress.imported:

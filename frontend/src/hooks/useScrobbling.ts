@@ -40,6 +40,7 @@ export interface UseScrobblingReturn {
   connectLastfm: () => Promise<void>;
   disconnectLastfm: () => Promise<void>;
   setScrobblingEnabled: (enabled: boolean) => Promise<void>;
+  setListenBrainzImport: (enabled: boolean) => Promise<void>;
   saveListenBrainzToken: (token: string) => Promise<boolean>;
   unlinkListenBrainz: () => Promise<void>;
   refreshListens: () => Promise<void>;
@@ -239,6 +240,16 @@ export function useScrobbling(isAdmin: boolean): UseScrobblingReturn {
     [applyConfig]
   );
 
+  const setListenBrainzImport = useCallback(
+    async (enabled: boolean) => {
+      await applyConfig(
+        { listenbrainz_import_enabled: enabled },
+        enabled ? 'ListenBrainz history import on' : 'ListenBrainz history import off'
+      );
+    },
+    [applyConfig]
+  );
+
   const saveListenBrainzToken = useCallback(
     (token: string) => applyConfig({ listenbrainz_token: token.trim() }, 'ListenBrainz connected'),
     [applyConfig]
@@ -309,6 +320,7 @@ export function useScrobbling(isAdmin: boolean): UseScrobblingReturn {
     connectLastfm,
     disconnectLastfm,
     setScrobblingEnabled,
+    setListenBrainzImport,
     saveListenBrainzToken,
     unlinkListenBrainz,
     refreshListens,
