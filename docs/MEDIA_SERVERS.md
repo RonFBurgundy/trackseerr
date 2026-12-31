@@ -149,7 +149,10 @@ environment:
   **Settings > Players**, pick the TrackSeerr player, and turn on **Report Real Path**. Setting
   `ND_SUBSONIC_DEFAULTREPORTREALPATH=true` on the Navidrome container only changes the default for new players,
   so a TrackSeerr player that already exists still needs the switch.
-- Leave **Read play history** off: Navidrome can send plays to Last.fm and ListenBrainz itself.
+- Leave **Read play history** off: Navidrome can send plays to Last.fm and ListenBrainz itself. To have Navidrome
+  plays count toward each person's map and Discover, have them turn on ListenBrainz scrobbling in Navidrome and save
+  their ListenBrainz token in TrackSeerr; TrackSeerr copies the plays in every 15 minutes (see
+  [Plays from Navidrome and other players](LISTENING_HISTORY.md#plays-from-navidrome-and-other-players)).
 - **Low star ratings as issues.** Turn on **Turn low star ratings into issues** on the server and people can report
   a bad song by rating it low in any Subsonic app. Subsonic only shows a person's ratings to their own account, so
   TrackSeerr checks only the people who saved their own login (see above); everyone else is skipped. Each check reads

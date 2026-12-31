@@ -312,6 +312,7 @@ export interface ScrobbleServerConfigBody {
 export interface ScrobbleConfigBody {
   scrobbling_enabled?: boolean;
   listenbrainz_token?: string | null;
+  listenbrainz_import_enabled?: boolean;
   unlink_lastfm?: boolean;
 }
 

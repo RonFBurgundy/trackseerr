@@ -241,6 +241,8 @@ class ListenBrainzClient:
         metadata: dict[str, Any] = {"artist_name": artist, "track_name": track}
         if release:
             metadata["release_name"] = release
+        # Lets the ListenBrainz history import recognise (and skip) plays TrackSeerr itself sent.
+        metadata["additional_info"] = {"submission_client": "TrackSeerr"}
         entry: dict[str, Any] = {"track_metadata": metadata}
         listen_type = "single"
         if timestamp is not None:

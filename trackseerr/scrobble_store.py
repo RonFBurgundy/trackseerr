@@ -143,12 +143,15 @@ class ScrobbleStoreMixin:
         "lastfm_session_key",
         "listenbrainz_token",
         "listenbrainz_username",
+        "listenbrainz_import_enabled",
     )
+    _SCROBBLE_BOOL_FIELDS = ("scrobbling_enabled", "listenbrainz_import_enabled")
 
     @staticmethod
     def _scrobble_config_row(row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
         d["scrobbling_enabled"] = bool(d.get("scrobbling_enabled"))
+        d["listenbrainz_import_enabled"] = bool(d.get("listenbrainz_import_enabled", True))
         return d
 
     def get_scrobble_config(self, user_id: str) -> Optional[dict[str, Any]]:
@@ -167,7 +170,7 @@ class ScrobbleStoreMixin:
         uid = str(user_id)
         updates: dict[str, Any] = {}
         for k, v in fields.items():
-            updates[k] = (1 if v else 0) if k == "scrobbling_enabled" else v
+            updates[k] = (1 if v else 0) if k in self._SCROBBLE_BOOL_FIELDS else v
         with self._lock:
             self.conn.execute("INSERT OR IGNORE INTO user_scrobble_configs (user_id) VALUES (?)", (uid,))
             if updates:
@@ -180,6 +183,101 @@ class ScrobbleStoreMixin:
             row = self.conn.execute("SELECT * FROM user_scrobble_configs WHERE user_id = ?", (uid,)).fetchone()
             return self._scrobble_config_row(row)
 
+    # -------------------------------------------------------------------------
+    # ListenBrainz history import
+    # -------------------------------------------------------------------------
+
+    def get_listenbrainz_history_state(self, user_id: str) -> Optional[dict[str, Any]]:
+        """The user's import cursor and last result, or None before the first run."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM listenbrainz_history_state WHERE user_id = ?", (str(user_id),)
+            ).fetchone()
+        if row is None:
+            return None
+        return self._listenbrainz_state_row(row)
+
+    @staticmethod
+    def _listenbrainz_state_row(row: sqlite3.Row) -> dict[str, Any]:
+        state = dict(row)
+        state["backfill_done"] = bool(state["backfill_done"])
+        return state
+
+    def list_listenbrainz_history_states(self) -> dict[str, dict[str, Any]]:
+        """Every user's import state, keyed by user id."""
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM listenbrainz_history_state").fetchall()
+        return {str(row["user_id"]): self._listenbrainz_state_row(row) for row in rows}
+
+    def delete_listenbrainz_history_state(self, user_id: str) -> None:
+        """Forget the user's import cursor so the next run backfills from scratch. Imported listens stay."""
+        with self._lock:
+            self.conn.execute("DELETE FROM listenbrainz_history_state WHERE user_id = ?", (str(user_id),))
+            self.conn.commit()
+
+    def listenbrainz_history_complete(self, user_id: str) -> bool:
+        """True when the import is on for a connected account and its backfill has finished."""
+        with self._lock:
+            row = self.conn.execute(
+                """
+                SELECT 1 FROM user_scrobble_configs c
+                JOIN listenbrainz_history_state s ON s.user_id = c.user_id
+                WHERE c.user_id = ?
+                  AND TRIM(COALESCE(c.listenbrainz_username, '')) != ''
+                  AND c.listenbrainz_import_enabled = 1
+                  AND s.backfill_done = 1
+                """,
+                (str(user_id),),
+            ).fetchone()
+        return row is not None
+
+    def save_listenbrainz_history_state(
+        self,
+        user_id: str,
+        *,
+        newest_ts: Optional[int],
+        oldest_ts: Optional[int],
+        backfill_done: bool,
+        last_run_at: Optional[str],
+        last_error: Optional[str],
+        imported_delta: int,
+    ) -> None:
+        """Upsert the user's import state; ``imported_delta`` is added to ``imported_total``."""
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO listenbrainz_history_state
+                    (user_id, newest_ts, oldest_ts, backfill_done, last_run_at, last_error, imported_total)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    newest_ts = excluded.newest_ts,
+                    oldest_ts = excluded.oldest_ts,
+                    backfill_done = excluded.backfill_done,
+                    last_run_at = excluded.last_run_at,
+                    last_error = excluded.last_error,
+                    imported_total = listenbrainz_history_state.imported_total + excluded.imported_total
+                """,
+                (str(user_id), newest_ts, oldest_ts, 1 if backfill_done else 0, last_run_at, last_error,
+                 int(imported_delta)),
+            )
+            self.conn.commit()
+
+    def list_listenbrainz_import_users(self) -> list[dict[str, Any]]:
+        """Enabled users with a ListenBrainz username and the import switched on. Includes tokens; internal use."""
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT u.id AS user_id, TRIM(c.listenbrainz_username) AS listenbrainz_username,
+                       c.listenbrainz_token AS listenbrainz_token
+                FROM users u JOIN user_scrobble_configs c ON c.user_id = u.id
+                WHERE TRIM(COALESCE(c.listenbrainz_username, '')) != ''
+                  AND c.listenbrainz_import_enabled = 1
+                  AND u.disabled = 0
+                ORDER BY u.id
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def list_scrobble_configs(self) -> list[dict[str, Any]]:
         """Every user joined with their scrobble config (defaults when unset). Includes secrets; internal use."""
         with self._lock:
@@ -188,7 +286,8 @@ class ScrobbleStoreMixin:
                 SELECT u.id AS user_id, u.username AS username,
                        COALESCE(c.scrobbling_enabled, 1) AS scrobbling_enabled,
                        c.lastfm_username, c.lastfm_session_key,
-                       c.listenbrainz_token, c.listenbrainz_username, c.updated_at
+                       c.listenbrainz_token, c.listenbrainz_username, c.updated_at,
+                       COALESCE(c.listenbrainz_import_enabled, 1) AS listenbrainz_import_enabled
                 FROM users u LEFT JOIN user_scrobble_configs c ON c.user_id = u.id
                 ORDER BY u.username COLLATE NOCASE ASC
                 """

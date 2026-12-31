@@ -335,9 +335,19 @@ TASKS: dict[str, TaskSpec] = {
             group=GROUP_MAINTENANCE,
         ),
         TaskSpec(
+            "listenbrainz_history",
+            "ListenBrainz History",
+            "Copies each user's ListenBrainz listens into TrackSeerr so plays from Navidrome and other players "
+            "count like Plex plays.",
+            KIND_INTERVAL,
+            15 * _MIN,
+            _presets(15 * _MIN),
+            group=GROUP_LIBRARY,
+        ),
+        TaskSpec(
             "rating_issue_sweep",
             "Low Rating Check",
-            "Reads star ratings from Plex and opens an issue for each song rated at or below the threshold set on the media server.",
+            "Reads star ratings from Plex and Navidrome and opens an issue for each song or album rated at or below the threshold set on the media server.",
             KIND_INTERVAL,
             _HOUR,
             _presets(15 * _MIN),
@@ -546,6 +556,8 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "ManualUpdateCheckTask": "update_check",
     "RatingIssueWorkerThread": "rating_issue_sweep",
     "ManualRatingIssueTask": "rating_issue_sweep",
+    "ListenBrainzHistoryWorkerThread": "listenbrainz_history",
+    "ManualListenBrainzHistoryTask": "listenbrainz_history",
     "HealthCheckWorkerThread": "health_check",
     "ManualHealthCheckTask": "health_check",
     "ManualTrackCreditsTask": "track_credits_backfill",
@@ -881,6 +893,7 @@ PAUSABLE_TASKS: frozenset[str] = frozenset({
     "backup",
     "update_check",
     "rating_issue_sweep",
+    "listenbrainz_history",
     "health_check",
     "library_self_heal",
 })

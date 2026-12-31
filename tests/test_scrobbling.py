@@ -158,6 +158,7 @@ def test_migration_v25_tables_and_columns(db):
     assert {
         "user_id", "scrobbling_enabled", "lastfm_username", "lastfm_session_key",
         "listenbrainz_token", "listenbrainz_username", "created_at", "updated_at",
+        "listenbrainz_import_enabled",
     } == cols("user_scrobble_configs")
     assert {
         "id", "user_id", "artist", "title", "album", "rating_key", "duration_ms", "played_at", "source",
@@ -429,7 +430,12 @@ def test_listenbrainz_submit_listen():
     assert kw["json"]["listen_type"] == "single"
     entry = kw["json"]["payload"][0]
     assert entry["listened_at"] == 1700000000
-    assert entry["track_metadata"] == {"artist_name": "A", "track_name": "T", "release_name": "R"}
+    assert entry["track_metadata"] == {
+        "artist_name": "A",
+        "track_name": "T",
+        "release_name": "R",
+        "additional_info": {"submission_client": "TrackSeerr"},
+    }
 
 
 def test_listenbrainz_submit_rejected_and_retry():
@@ -1032,7 +1038,9 @@ def test_config_and_users_never_leak_secrets(db, config, users):
     assert body == {
         "user_id": "1001", "username": "Alice", "scrobbling_enabled": True, "lastfm_connected": True,
         "lastfm_username": "al_fm", "listenbrainz_connected": True, "listenbrainz_username": "al_lb",
-        "updated_at": body["updated_at"],
+        "updated_at": body["updated_at"], "listenbrainz_import_enabled": True, "listenbrainz_import_total": None,
+        "listenbrainz_import_last_run_at": None, "listenbrainz_import_error": None,
+        "listenbrainz_import_backfilling": True,
     }
     rows = {r["user_id"]: r for r in everyone.json()}
     assert set(rows) == {"u-admin", "1001", "u-bob"}
@@ -1331,3 +1339,108 @@ def test_listens_acting_non_admin_cannot_read_other_user(acting_key_env):
         headers={**acting_key_env["key"], "X-Api-User": "1001"},
     )
     assert r.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# ListenBrainz history import: switch and status
+# ---------------------------------------------------------------------------
+
+
+def _import_state(db, uid, done=True, error=None, total=7):
+    db.save_listenbrainz_history_state(
+        uid,
+        newest_ts=200,
+        oldest_ts=100,
+        backfill_done=done,
+        last_run_at="2026-12-31T00:00:00+00:00",
+        last_error=error,
+        imported_delta=total,
+    )
+
+
+def _put_token(tc, headers, token, account):
+    with patch.object(ListenBrainzClient, "validate_token", return_value=account):
+        response = tc.put("/api/scrobbles/config", json={"listenbrainz_token": token}, headers=headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_put_config_toggles_listenbrainz_import(db, config, users):
+    tc = make_client(db, config)
+    alice, _ = auth_headers(users["alice"], db, config)
+    assert tc.get("/api/scrobbles/config", headers=alice).json()["listenbrainz_import_enabled"] is True
+    off = tc.put("/api/scrobbles/config", json={"listenbrainz_import_enabled": False}, headers=alice)
+    assert off.status_code == 200 and off.json()["listenbrainz_import_enabled"] is False
+    assert db.get_scrobble_config("1001")["listenbrainz_import_enabled"] is False
+    other = tc.put("/api/scrobbles/config", json={"scrobbling_enabled": False}, headers=alice)
+    assert other.json()["listenbrainz_import_enabled"] is False
+    on = tc.put("/api/scrobbles/config", json={"listenbrainz_import_enabled": True}, headers=alice)
+    assert on.json()["listenbrainz_import_enabled"] is True
+
+
+def test_config_includes_import_status(db, config, users):
+    tc = make_client(db, config)
+    alice, _ = auth_headers(users["alice"], db, config)
+    empty = tc.get("/api/scrobbles/config", headers=alice).json()
+    assert empty["listenbrainz_import_backfilling"] is False and empty["listenbrainz_import_total"] is None
+    db.upsert_scrobble_config("1001", listenbrainz_username="al_lb", listenbrainz_token=LB_SECRET)
+    waiting = tc.get("/api/scrobbles/config", headers=alice).json()
+    assert waiting["listenbrainz_import_backfilling"] is True and waiting["listenbrainz_import_last_run_at"] is None
+    _import_state(db, "1001", done=False, error="ListenBrainz is unavailable")
+    running = tc.get("/api/scrobbles/config", headers=alice)
+    body = running.json()
+    assert body["listenbrainz_import_backfilling"] is True and body["listenbrainz_import_total"] == 7
+    assert body["listenbrainz_import_last_run_at"] == "2026-12-31T00:00:00+00:00"
+    assert body["listenbrainz_import_error"] == "ListenBrainz is unavailable"
+    assert LB_SECRET not in running.text
+    _import_state(db, "1001", done=True, total=0)
+    done = tc.get("/api/scrobbles/config", headers=alice).json()
+    assert done["listenbrainz_import_backfilling"] is False and done["listenbrainz_import_error"] is None
+
+
+def test_new_listenbrainz_account_resets_import_state(db, config, users):
+    tc = make_client(db, config)
+    alice, _ = auth_headers(users["alice"], db, config)
+    _put_token(tc, alice, "first", "al_lb")
+    _import_state(db, "1001")
+    db.insert_listen("1001", "Band", "Song", source="listenbrainz_import")
+    body = _put_token(tc, alice, "second", "other_lb")
+    assert db.get_listenbrainz_history_state("1001") is None
+    assert body["listenbrainz_import_backfilling"] is True and body["listenbrainz_import_total"] is None
+    assert len(db.list_listens("1001", 10, 0)) == 1  # imported plays stay
+
+
+def test_clearing_token_resets_import_state(db, config, users):
+    tc = make_client(db, config)
+    alice, _ = auth_headers(users["alice"], db, config)
+    _put_token(tc, alice, "first", "al_lb")
+    _import_state(db, "1001")
+    body = _put_token(tc, alice, "", None)
+    assert db.get_listenbrainz_history_state("1001") is None
+    assert body["listenbrainz_import_backfilling"] is False
+
+
+def test_same_account_keeps_import_state(db, config, users):
+    tc = make_client(db, config)
+    alice, _ = auth_headers(users["alice"], db, config)
+    _put_token(tc, alice, "first", "al_lb")
+    _import_state(db, "1001")
+    body = _put_token(tc, alice, "rotated", "al_lb")
+    assert db.get_listenbrainz_history_state("1001")["newest_ts"] == 200
+    assert body["listenbrainz_import_total"] == 7
+    tc.put("/api/scrobbles/config", json={"listenbrainz_import_enabled": False}, headers=alice)
+    assert db.get_listenbrainz_history_state("1001") is not None
+
+
+def test_admin_users_list_carries_import_status(db, config, users):
+    tc = make_client(db, config)
+    admin, _ = auth_headers(users["admin"], db, config)
+    db.upsert_scrobble_config("1001", listenbrainz_username="al_lb")
+    _import_state(db, "1001")
+    rows = {r["user_id"]: r for r in tc.get("/api/scrobbles/users", headers=admin).json()}
+    assert rows["1001"]["listenbrainz_import_total"] == 7
+    assert rows["1001"]["listenbrainz_import_backfilling"] is False
+    assert rows["u-bob"]["listenbrainz_import_enabled"] is True
+    assert rows["u-bob"]["listenbrainz_import_total"] is None
+    put = tc.put("/api/scrobbles/users/1001/config", json={"listenbrainz_import_enabled": False}, headers=admin)
+    assert put.json()["listenbrainz_import_enabled"] is False and put.json()["listenbrainz_import_total"] == 7

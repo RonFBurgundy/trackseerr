@@ -189,6 +189,15 @@ CREATE TABLE lidarr_settings (
                 auto_trickle_interval_minutes INTEGER NOT NULL DEFAULT 30,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             , monitor_option TEXT NOT NULL DEFAULT 'all', tag_ids TEXT NOT NULL DEFAULT '[]', prefer_singles INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE listenbrainz_history_state (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                newest_ts INTEGER,
+                oldest_ts INTEGER,
+                backfill_done INTEGER NOT NULL DEFAULT 0,
+                last_run_at TEXT,
+                last_error TEXT,
+                imported_total INTEGER NOT NULL DEFAULT 0
+            );
 CREATE TABLE login_attempts (key TEXT NOT NULL, attempted_at INTEGER NOT NULL);
 CREATE TABLE mb_id_redirects (
                 old_id TEXT PRIMARY KEY,
@@ -625,7 +634,7 @@ CREATE TABLE user_scrobble_configs (
                 listenbrainz_username TEXT,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            );
+            , listenbrainz_import_enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE artist_tags (
                 artist_id TEXT NOT NULL REFERENCES library_artists(id) ON DELETE CASCADE,
                 tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
