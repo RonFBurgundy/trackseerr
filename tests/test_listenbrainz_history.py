@@ -315,3 +315,24 @@ def test_task_registered_pausable_and_manual() -> None:
     assert "listenbrainz_history" in task_manager.PAUSABLE_TASKS
     source = Path(task_routes.__file__).read_text(encoding="utf-8")
     assert 'elif task_id == "listenbrainz_history":' in source
+
+
+def test_history_complete_flags(db: Database, uid: str) -> None:
+    def save(done: bool) -> None:
+        db.save_listenbrainz_history_state(
+            uid, newest_ts=2, oldest_ts=1, backfill_done=done, last_run_at=None, last_error=None, imported_delta=0
+        )
+
+    assert db.listenbrainz_history_complete(uid) is False  # no state row yet
+    save(False)
+    assert db.listenbrainz_history_complete(uid) is False
+    save(True)
+    assert db.listenbrainz_history_complete(uid) is True
+    db.upsert_scrobble_config(uid, listenbrainz_import_enabled=False)
+    assert db.listenbrainz_history_complete(uid) is False
+    db.upsert_scrobble_config(uid, listenbrainz_import_enabled=True, listenbrainz_username="  ")
+    assert db.listenbrainz_history_complete(uid) is False
+    db.upsert_scrobble_config(uid, listenbrainz_username="alice_lb")
+    db.delete_listenbrainz_history_state(uid)
+    assert db.get_listenbrainz_history_state(uid) is None
+    assert db.listenbrainz_history_complete(uid) is False

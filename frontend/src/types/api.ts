@@ -8599,6 +8599,8 @@ export interface components {
             lastfm_session_key?: string | null;
             /** Lastfm Username */
             lastfm_username?: string | null;
+            /** Listenbrainz Import Enabled */
+            listenbrainz_import_enabled?: boolean | null;
             /** Listenbrainz Token */
             listenbrainz_token?: string | null;
             /** Scrobbling Enabled */
@@ -17129,6 +17131,19 @@ export interface components {
             lastfm_username?: string | null;
             /** Listenbrainz Connected */
             listenbrainz_connected: boolean;
+            /** Listenbrainz Import Backfilling */
+            listenbrainz_import_backfilling?: boolean | null;
+            /**
+             * Listenbrainz Import Enabled
+             * @default true
+             */
+            listenbrainz_import_enabled: boolean;
+            /** Listenbrainz Import Error */
+            listenbrainz_import_error?: string | null;
+            /** Listenbrainz Import Last Run At */
+            listenbrainz_import_last_run_at?: string | null;
+            /** Listenbrainz Import Total */
+            listenbrainz_import_total?: number | null;
             /** Listenbrainz Username */
             listenbrainz_username?: string | null;
             /** Scrobbling Enabled */
@@ -17142,6 +17157,8 @@ export interface components {
         };
         /** ScrobbleConfigUpdate */
         ScrobbleConfigUpdate: {
+            /** Listenbrainz Import Enabled */
+            listenbrainz_import_enabled?: boolean | null;
             /** Listenbrainz Token */
             listenbrainz_token?: string | null;
             /** Scrobbling Enabled */

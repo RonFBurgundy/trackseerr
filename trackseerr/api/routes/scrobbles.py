@@ -165,13 +165,15 @@ def _redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
 
 
-def _public_config(row: dict[str, Any], username: Optional[str]) -> dict[str, Any]:
-    return UserScrobbleConfig.from_row(row, username=username).to_dict()
+def _public_config(
+    row: dict[str, Any], username: Optional[str], import_state: Optional[dict[str, Any]]
+) -> dict[str, Any]:
+    return UserScrobbleConfig.from_row(row, username=username, import_state=import_state).to_dict()
 
 
 def _config_for_user(db: Database, user_id: str, username: Optional[str]) -> dict[str, Any]:
     row = db.get_scrobble_config(user_id) or {"user_id": user_id, "scrobbling_enabled": True}
-    return _public_config(row, username)
+    return _public_config(row, username, db.get_listenbrainz_history_state(user_id))
 
 
 def _mask_key(key: str) -> str:
@@ -193,6 +195,7 @@ def _is_admin(user: dict[str, Any]) -> bool:
 
 class ScrobbleConfigUpdate(BaseModel):
     scrobbling_enabled: Optional[bool] = None
+    listenbrainz_import_enabled: Optional[bool] = None
     listenbrainz_token: Optional[str] = None
     unlink_lastfm: bool = False
 
@@ -215,6 +218,8 @@ def _apply_config_update(
     sent = body.model_fields_set
     if body.scrobbling_enabled is not None:
         fields["scrobbling_enabled"] = body.scrobbling_enabled
+    if body.listenbrainz_import_enabled is not None:
+        fields["listenbrainz_import_enabled"] = body.listenbrainz_import_enabled
     if body.unlink_lastfm:
         fields["lastfm_username"] = None
         fields["lastfm_session_key"] = None
@@ -242,7 +247,11 @@ def _apply_config_update(
             fields["lastfm_username"] = (body.lastfm_username or "").strip() or None
         if "lastfm_session_key" in sent:
             fields["lastfm_session_key"] = (body.lastfm_session_key or "").strip() or None
+    previous = db.get_scrobble_config(user_id) or {}
     db.upsert_scrobble_config(user_id, **fields)
+    if "listenbrainz_username" in fields and fields["listenbrainz_username"] != previous.get("listenbrainz_username"):
+        # another account (or none): its history has to be backfilled from the start
+        db.delete_listenbrainz_history_state(user_id)
     if "listenbrainz_token" in fields or "listenbrainz_username" in fields:
         listenbrainz_auth.reset()
 
@@ -692,8 +701,10 @@ def list_user_configs(
     db: Database = Depends(get_db),
     admin: dict[str, Any] = Depends(require_admin),
 ) -> list[dict[str, Any]]:
+    states = db.list_listenbrainz_history_states()
     return [
-        _public_config(row, row.get("username")) for row in db.list_scrobble_configs()
+        _public_config(row, row.get("username"), states.get(str(row["user_id"])))
+        for row in db.list_scrobble_configs()
     ]
 
 
