@@ -32,6 +32,11 @@ SOURCE = "listenbrainz_import"
 PAGE_SIZE = 1000
 MAX_PAGES_PER_RUN = 50
 OWN_CLIENT = "TrackSeerr"
+# consecutive runs a user's import may hit a busy ListenBrainz before the run is marked failed (about 1 hour)
+TRANSIENT_FAIL_AFTER = 4
+
+_transient_streak: dict[str, int] = {}
+_transient_streak_lock = threading.Lock()
 
 
 class _AccountChanged(Exception):
@@ -274,9 +279,33 @@ def sync_user(db: Any, user: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _clear_streak(user_id: str) -> None:
+    with _transient_streak_lock:
+        _transient_streak.pop(user_id, None)
+
+
+def _note_user_error(user_id: str, exc: Exception, totals: dict[str, int]) -> None:
+    """Count a user's failed import, giving a busy ListenBrainz a few runs before calling it an error."""
+    reason = safe_exc(exc, safe_types=(ImportListError,))
+    suffix = ""
+    if isinstance(exc, ImportListError) and exc.transient:
+        with _transient_streak_lock:
+            streak = _transient_streak.get(user_id, 0) + 1
+            _transient_streak[user_id] = streak
+        if streak < TRANSIENT_FAIL_AFTER:
+            logger.info("ListenBrainz was busy for user %s (%s); trying again next run", user_id, reason)
+            totals["retrying"] += 1
+            return
+        suffix = f" (failing for {streak} runs in a row)"
+    else:
+        _clear_streak(user_id)
+    logger.warning("ListenBrainz history import for user %s failed: %s%s", user_id, reason, suffix)
+    totals["errors"] += 1
+
+
 def run_listenbrainz_history(db: Any, config: Any) -> dict[str, int]:
     """Import for every user who has it on. One user's failure does not stop the others."""
-    totals = {"users": 0, "imported": 0, "duplicates": 0, "backfilling": 0, "errors": 0}
+    totals = {"users": 0, "imported": 0, "duplicates": 0, "backfilling": 0, "errors": 0, "retrying": 0}
     for user in db.list_listenbrainz_import_users():
         if listenbrainz_auth.cooling_down():
             logger.info("ListenBrainz is cooling down; leaving the history import for a later run")
@@ -285,17 +314,27 @@ def run_listenbrainz_history(db: Any, config: Any) -> dict[str, int]:
         try:
             result = sync_user(db, user)
         except (ImportListError, sqlite3.Error) as exc:
-            logger.warning(
-                "ListenBrainz history import for user %s failed: %s",
-                user["user_id"],
-                safe_exc(exc, safe_types=(ImportListError,)),
-            )
-            totals["errors"] += 1
+            _note_user_error(str(user["user_id"]), exc, totals)
             continue
+        _clear_streak(str(user["user_id"]))
         totals["imported"] += result["imported"]
         totals["duplicates"] += result["duplicates"]
         totals["backfilling"] += 1 if result["backfilling"] else 0
     return totals
+
+
+def summarize_run(outcome: dict[str, int]) -> tuple[str, Optional[str]]:
+    """The task run message for ``run_listenbrainz_history`` totals, and the failure reason if the run failed."""
+    imported = outcome["imported"]
+    message = (
+        f"users={outcome['users']}, imported={imported}, duplicates={outcome['duplicates']}, "
+        f"backfilling={outcome['backfilling']}"
+    )
+    if outcome.get("retrying"):
+        message += f", retrying={outcome['retrying']}"
+    errors = outcome["errors"]
+    failed = f"{errors} user import(s) failed" if errors and not imported else None
+    return message, failed
 
 
 class ListenBrainzHistoryWorker:
@@ -343,14 +382,9 @@ class ListenBrainzHistoryWorker:
         """Run one scheduled import under record_task_run."""
         try:
             with record_task_run(db, "listenbrainz_history", TRIGGER_SCHEDULED) as run:
-                result = run_listenbrainz_history(db, config)
-                u = result["users"]
-                i = result["imported"]
-                d = result["duplicates"]
-                b = result["backfilling"]
-                run.message = f"users={u}, imported={i}, duplicates={d}, backfilling={b}"
-                if result["errors"] and not i:
-                    run.failed = f"{result['errors']} user import(s) failed"
+                run.message, failed = summarize_run(run_listenbrainz_history(db, config))
+                if failed:
+                    run.failed = failed
             return True
         except (requests.RequestException, sqlite3.Error) as exc:
             logger.error("ListenBrainzHistoryWorker: import failed: %s", safe_exc(exc))
