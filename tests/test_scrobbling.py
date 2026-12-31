@@ -158,6 +158,7 @@ def test_migration_v25_tables_and_columns(db):
     assert {
         "user_id", "scrobbling_enabled", "lastfm_username", "lastfm_session_key",
         "listenbrainz_token", "listenbrainz_username", "created_at", "updated_at",
+        "listenbrainz_import_enabled",
     } == cols("user_scrobble_configs")
     assert {
         "id", "user_id", "artist", "title", "album", "rating_key", "duration_ms", "played_at", "source",
@@ -429,7 +430,12 @@ def test_listenbrainz_submit_listen():
     assert kw["json"]["listen_type"] == "single"
     entry = kw["json"]["payload"][0]
     assert entry["listened_at"] == 1700000000
-    assert entry["track_metadata"] == {"artist_name": "A", "track_name": "T", "release_name": "R"}
+    assert entry["track_metadata"] == {
+        "artist_name": "A",
+        "track_name": "T",
+        "release_name": "R",
+        "additional_info": {"submission_client": "TrackSeerr"},
+    }
 
 
 def test_listenbrainz_submit_rejected_and_retry():

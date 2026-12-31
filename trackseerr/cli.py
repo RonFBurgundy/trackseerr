@@ -603,6 +603,11 @@ def _start_local_workers(db: Database, config: Config) -> None:
     logger.info("Starting RatingIssueWorker (low star ratings to issues)")
     rating_issue_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "rating_issue_sweep"))
 
+    from .listenbrainz_history import listenbrainz_history_worker
+
+    logger.info("Starting ListenBrainzHistoryWorker (ListenBrainz listens into the play log)")
+    listenbrainz_history_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "listenbrainz_history"))
+
     from .system_health import health_check_worker
 
     logger.info("Starting HealthCheckWorker (service health checks)")

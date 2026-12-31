@@ -141,6 +141,7 @@ class MigrationsMixin:
                 (149, self._migration_v149),
                 (150, self._migration_v150),
                 (151, self._migration_v151),
+                (152, self._migration_v152),
             ]
 
             applied = 0
@@ -1119,6 +1120,28 @@ class MigrationsMixin:
         server_cols = {row[1] for row in cur.fetchall()}
         if "rating_issue_albums" not in server_cols:
             cur.execute("ALTER TABLE media_servers ADD COLUMN rating_issue_albums INTEGER NOT NULL DEFAULT 0")
+
+    def _migration_v152(self, cur: sqlite3.Cursor) -> None:
+        """v152: ListenBrainz history import state and the per-user import switch."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS listenbrainz_history_state (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                newest_ts INTEGER,
+                oldest_ts INTEGER,
+                backfill_done INTEGER NOT NULL DEFAULT 0,
+                last_run_at TEXT,
+                last_error TEXT,
+                imported_total INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        cur.execute("PRAGMA table_info(user_scrobble_configs)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "listenbrainz_import_enabled" not in cols:
+            cur.execute(
+                "ALTER TABLE user_scrobble_configs ADD COLUMN listenbrainz_import_enabled INTEGER NOT NULL DEFAULT 1"
+            )
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {
