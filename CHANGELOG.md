@@ -21,6 +21,7 @@ heading becomes the version and date.
 - **Like or hide an artist from anywhere.** Discover search results now have the same ⋯ menu as the other Discover cards. The Discover artist page has a Discover-icon button, and the Library artist toolbox has More like this and Not for me. Each one shows where you stand and can undo it.
 
 ### Fixed
+- **ListenBrainz History no longer shows failed runs when ListenBrainz has a hiccup.** A broken or busy reply from ListenBrainz is now retried, and a run only shows as failed if ListenBrainz keeps failing for about an hour. No plays were lost before; the next run always caught up.
 - **Low-rating issues no longer come back after you fix them.** When your Plex owner account is linked to two TrackSeerr users, the rating check kept switching between them and reopened resolved songs as new issues without clearing their stars. It now sticks with one user, carries pending star clears over, and won't reopen a song whose star is waiting to be cleared.
 - **No more second admin user for the Plex owner.** When plex.tv couldn't be reached, TrackSeerr could add the server owner again as a separate admin that never signs in. It now links the owner to the existing admin instead. Merge any duplicate you already have from Users.
 - **Needs review shows each media server's own file count.** With Plex and Navidrome both checked it used to add them together ("62,767 in Plex"); it now lists each server separately.
