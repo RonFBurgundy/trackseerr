@@ -1,6 +1,6 @@
 # ListenBrainz history import
 
-Status: built 2026-12-31 on feat/listenbrainz-history-import.
+Status: shipped to dev 2026-12-31. User guide: docs/LISTENING_HISTORY.md#plays-from-navidrome-and-other-players.
 
 ## Goal
 
