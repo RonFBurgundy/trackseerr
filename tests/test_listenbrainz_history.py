@@ -59,6 +59,13 @@ def _reset_auth():
     listenbrainz_auth.reset()
 
 
+@pytest.fixture(autouse=True)
+def _reset_streaks():
+    listenbrainz_history._transient_streak.clear()
+    yield
+    listenbrainz_history._transient_streak.clear()
+
+
 @pytest.fixture
 def db(tmp_path: Path):
     database = Database(str(tmp_path / "lbh.db"))
@@ -283,7 +290,7 @@ def test_account_change_mid_run_stops_without_saving(
 
 def test_cooling_down_skips_run(db: Database, uid: str, lb: FakeListenBrainz) -> None:
     listenbrainz_auth.note_failure(429)
-    assert _run(db) == {"users": 0, "imported": 0, "duplicates": 0, "backfilling": 0, "errors": 0}
+    assert _run(db) == {"users": 0, "imported": 0, "duplicates": 0, "backfilling": 0, "errors": 0, "retrying": 0}
     assert lb.calls == []
 
 
@@ -313,6 +320,61 @@ def test_worker_records_task_run(db: Database, uid: str, lb: FakeListenBrainz) -
         "SELECT * FROM task_runs WHERE task_id = 'listenbrainz_history' ORDER BY id DESC"
     ).fetchone()
     assert "imported=2" in dict(row)["message"]
+
+
+def _busy() -> MagicMock:
+    return MagicMock(side_effect=ImportListError("provider returned HTTP 502", status=502, transient=True))
+
+
+def test_transient_error_not_counted_until_streak(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(listenbrainz_history, "get_json", _busy())
+    for _ in range(3):
+        result = _run(db)
+        assert (result["errors"], result["retrying"]) == (0, 1)
+    assert db.get_listenbrainz_history_state(uid)["last_error"] == "provider returned HTTP 502"
+    result = _run(db)
+    assert (result["errors"], result["retrying"]) == (1, 0)
+
+
+def test_success_resets_transient_streak(
+    db: Database, uid: str, lb: FakeListenBrainz, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(listenbrainz_history, "get_json", _busy())
+    for _ in range(3):
+        _run(db)
+    monkeypatch.setattr(listenbrainz_history, "get_json", lb)
+    _run(db)
+    monkeypatch.setattr(listenbrainz_history, "get_json", _busy())
+    result = _run(db)
+    assert (result["errors"], result["retrying"]) == (0, 1)
+
+
+def test_non_transient_error_counts_immediately(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    failing = MagicMock(side_effect=ImportListError("provider returned HTTP 404", status=404))
+    monkeypatch.setattr(listenbrainz_history, "get_json", failing)
+    result = _run(db)
+    assert (result["errors"], result["retrying"]) == (1, 0)
+
+
+def test_worker_transient_run_succeeds_with_retrying_message(
+    db: Database, uid: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(listenbrainz_history, "get_json", _busy())
+    assert listenbrainz_history.ListenBrainzHistoryWorker().run_once(db, MagicMock()) is True
+    row = db.conn.execute(
+        "SELECT * FROM task_runs WHERE task_id = 'listenbrainz_history' ORDER BY id DESC"
+    ).fetchone()
+    assert dict(row)["status"] == task_manager.STATUS_SUCCESS
+    assert "retrying=1" in dict(row)["message"]
+
+
+def test_summarize_run() -> None:
+    base = {"users": 2, "imported": 0, "duplicates": 1, "backfilling": 0, "errors": 0, "retrying": 0}
+    plain = "users=2, imported=0, duplicates=1, backfilling=0"
+    assert listenbrainz_history.summarize_run(base) == (plain, None)
+    assert listenbrainz_history.summarize_run({**base, "retrying": 1}) == (f"{plain}, retrying=1", None)
+    assert listenbrainz_history.summarize_run({**base, "errors": 1}) == (plain, "1 user import(s) failed")
+    assert listenbrainz_history.summarize_run({**base, "errors": 1, "imported": 3})[1] is None
 
 
 def test_migration_v152_idempotent(tmp_path: Path) -> None:

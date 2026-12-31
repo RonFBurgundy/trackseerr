@@ -1052,17 +1052,12 @@ def run_scheduled_task(  # noqa: C901, PLR0915
         _run_manual(db, task_id, "ManualRatingIssueTask", _rating_issues)
 
     elif task_id == "listenbrainz_history":
-        from trackseerr.listenbrainz_history import run_listenbrainz_history
+        from trackseerr.listenbrainz_history import run_listenbrainz_history, summarize_run
 
         def _listenbrainz_history(run: RunHandle) -> None:
-            outcome = run_listenbrainz_history(db, config)
-            u = outcome["users"]
-            i = outcome["imported"]
-            d = outcome["duplicates"]
-            b = outcome["backfilling"]
-            run.message = f"users={u}, imported={i}, duplicates={d}, backfilling={b}"
-            if outcome["errors"] and not i:
-                run.failed = f"{outcome['errors']} user import(s) failed"
+            run.message, failed = summarize_run(run_listenbrainz_history(db, config))
+            if failed:
+                run.failed = failed
 
         _run_manual(db, task_id, "ManualListenBrainzHistoryTask", _listenbrainz_history)
 
