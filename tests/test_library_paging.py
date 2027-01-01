@@ -14,7 +14,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from trackseerr import library_paging
+from trackseerr import library_paging, list_index
 from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db
 from trackseerr.auth import create_session_token, get_or_create_secret_key
@@ -23,7 +23,6 @@ from trackseerr.list_index import (
     NULL_LABEL,
     SortDef,
     _event_label,
-    _utcnow,
     build_index,
     client_utc_offset,
     format_size,
@@ -228,7 +227,7 @@ def _assert_index(api, headers, base, params, value_of, kind, records_key: str =
         label_of = lambda rec: _date_label(value_of(rec), mode)  # noqa: E731
     elif kind == "event":
         offset = parse_utc_offset(str(params["tz_offset"])) if "tz_offset" in params else client_utc_offset.get()
-        today = (_utcnow() + timedelta(minutes=offset)).date()
+        today = (list_index._utcnow() + timedelta(minutes=offset)).date()
 
         def _ev_lbl(rec):
             val = value_of(rec)
