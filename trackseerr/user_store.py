@@ -16,6 +16,7 @@ from trackseerr import local_auth
 from trackseerr.models import (
     UserPermission,
 )
+from trackseerr.redaction import safe_exc
 from trackseerr.storage_common import (
     RESERVED_USER_IDS,
     _KNOWN_PERMISSION_MASK,
@@ -23,6 +24,54 @@ from trackseerr.storage_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+_USER_REF_COLUMNS = (
+    "user_id",
+    "owner_user_id",
+    "actor_user_id",
+    "creator_id",
+    "created_by",
+    "requested_by",
+    "resolved_by",
+    "assigned_to",
+    "suggested_by",
+    "decided_by",
+)
+# Columns where a row the target already has (same key) makes the source's row redundant.
+_OWNERSHIP_COLUMNS = ("user_id", "owner_user_id")
+_MERGE_SKIP_TABLES = frozenset({"users", "user_tombstones", "sessions", "user_recovery_codes"})
+# Sign-in secrets: moving them would let whoever holds the source's token act as the target.
+_MERGE_SKIP_COLUMNS = frozenset({("user_invites", "user_id"), ("lastfm_auth_states", "user_id")})
+
+
+def _user_ref_columns(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Every ``(table, column)`` in the live schema that names a user and takes part in a merge."""
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+    found: list[tuple[str, str]] = []
+    for table in tables:
+        if table in _MERGE_SKIP_TABLES:
+            continue
+        for info in conn.execute(f'PRAGMA table_info("{table}")').fetchall():
+            column = info[1]
+            if column in _USER_REF_COLUMNS and (table, column) not in _MERGE_SKIP_COLUMNS:
+                found.append((table, column))
+    return found
+
+
+def _move_user_rows(conn: sqlite3.Connection, source: str, target: str) -> dict[str, int]:
+    """Repoint every user reference from ``source`` to ``target``; on a key clash the target's row wins."""
+    counts: dict[str, int] = {}
+    for table, column in _user_ref_columns(conn):
+        moved = conn.execute(
+            f'UPDATE OR IGNORE "{table}" SET "{column}" = ? WHERE "{column}" = ?', (target, source)
+        ).rowcount
+        dropped = 0
+        if column in _OWNERSHIP_COLUMNS:
+            dropped = conn.execute(f'DELETE FROM "{table}" WHERE "{column}" = ?', (source,)).rowcount
+        for key, count in ((f"{table}.moved", moved), (f"{table}.dropped", dropped)):
+            if count > 0:
+                counts[key] = counts.get(key, 0) + count
+    return counts
 
 
 class UserStoreMixin:
@@ -451,6 +500,46 @@ class UserStoreMixin:
                 self.conn.rollback()
                 raise
         return True
+
+    def merge_user_into(self, source_id: str, target_id: str, merged_by: Optional[str]) -> dict[str, int]:
+        """Moves everything ``source_id`` owns to ``target_id``, then deletes and tombstones the source.
+
+        One transaction. The target keeps its own profile, admin flag and permissions; where both users hold a row
+        with the same key, the target's row is kept. The source's sessions and sign-in secrets are not moved.
+        Returns ``{"<table>.moved": n, "<table>.dropped": n}`` (non-zero entries only). Raises ValueError when the
+        two ids are the same, either user is missing, or the target is disabled.
+        """
+        source, target = str(source_id), str(target_id)
+        if source == target:
+            raise ValueError("Cannot merge a user into itself")
+        with self._lock:
+            if self.conn.execute("SELECT 1 FROM users WHERE id = ?", (source,)).fetchone() is None:
+                raise ValueError("User to merge was not found")
+            row = self.conn.execute("SELECT disabled FROM users WHERE id = ?", (target,)).fetchone()
+            if row is None:
+                raise ValueError("User to merge into was not found")
+            if row["disabled"]:
+                raise ValueError("Cannot merge into a disabled user")
+            try:
+                counts = _move_user_rows(self.conn, source, target)
+                self.conn.execute("DELETE FROM sessions WHERE user_id = ?", (source,))
+                self.conn.execute("DELETE FROM users WHERE id = ?", (source,))
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO user_tombstones (user_id, deleted_by) VALUES (?, ?)", (source, merged_by)
+                )
+                self.conn.commit()
+            except sqlite3.Error as exc:
+                self.conn.rollback()
+                logger.error("Merging user %s into %s failed and was rolled back: %s", source, target, safe_exc(exc))
+                raise
+        logger.info(
+            "Merged user %s into %s: %d rows moved, %d dropped",
+            source,
+            target,
+            sum(n for k, n in counts.items() if k.endswith(".moved")),
+            sum(n for k, n in counts.items() if k.endswith(".dropped")),
+        )
+        return counts
 
     def update_account_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
         """Updates ``require_mfa_local`` and the ``default_quota_*`` settings (singleton row)."""

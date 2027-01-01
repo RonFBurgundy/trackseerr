@@ -26,6 +26,11 @@ LOCKED_EDITABLE = (
     "use_users",
     "use_scrobbles",
     "use_ratings",
+    "use_rating_issues",
+    "rating_issue_max_stars",
+    "rating_issue_existing",
+    "rating_issue_clear_on_fix",
+    "rating_issue_albums",
     "link_url",
     "sort_order",
 )
@@ -90,6 +95,13 @@ def present(row: dict[str, Any], record: Optional[registry.ServerRecord] = None)
         "use_users": bool(row["use_users"]),
         "use_scrobbles": bool(row["use_scrobbles"]),
         "use_ratings": bool(row["use_ratings"]),
+        "use_rating_issues": bool(row.get("use_rating_issues", False)),
+        "rating_issue_max_stars": int(
+            row.get("rating_issue_max_stars") if row.get("rating_issue_max_stars") is not None else 1
+        ),
+        "rating_issue_existing": bool(row.get("rating_issue_existing", True)),
+        "rating_issue_clear_on_fix": bool(row.get("rating_issue_clear_on_fix", True)),
+        "rating_issue_albums": bool(row.get("rating_issue_albums", False)),
         "is_login": bool(row["is_login"]),
         "sort_order": int(row["sort_order"]),
         "locked": row["source"] == MEDIA_SERVER_SOURCE_ENV,
@@ -133,6 +145,24 @@ def resolve_secrets(incoming: dict[str, Any], stored: Optional[dict[str, Any]]) 
     return resolved
 
 
+def _validate_rating_issue_settings(kind: str, use_rating_issues: bool, raw_stars: Any) -> int:
+    """Validate low-rating issue threshold (1..5) and the Plex or Subsonic restriction."""
+    if raw_stars is None:
+        stars = 1
+    elif isinstance(raw_stars, bool):
+        raise ServerSettingsError("Star threshold must be between 1 and 5")
+    else:
+        try:
+            stars = int(raw_stars)
+        except (TypeError, ValueError) as exc:
+            raise ServerSettingsError("Star threshold must be between 1 and 5") from exc
+    if stars < 1 or stars > 5:
+        raise ServerSettingsError("Star threshold must be between 1 and 5")
+    if use_rating_issues and kind not in (MEDIA_SERVER_PLEX, MEDIA_SERVER_SUBSONIC):
+        raise ServerSettingsError("Low-rating issues work with Plex and Navidrome/Subsonic only")
+    return stars
+
+
 def validate(values: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalise media-server settings for any supported kind."""
     kind = str(values.get("kind") or "").strip().lower()
@@ -164,6 +194,13 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
             raise ServerSettingsError("Enter a username and password, or an API key")
 
     link_url = _clean_link_url(values.get("link_url"))
+    use_rating_issues = bool(values.get("use_rating_issues", False))
+    rating_issue_existing = bool(values.get("rating_issue_existing", True))
+    rating_issue_clear_on_fix = bool(values.get("rating_issue_clear_on_fix", True))
+    rating_issue_albums = bool(values.get("rating_issue_albums", False))
+    rating_issue_max_stars = _validate_rating_issue_settings(
+        kind, use_rating_issues, values.get("rating_issue_max_stars", 1)
+    )
 
     return {
         "kind": kind,
@@ -181,6 +218,11 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
         "use_users": bool(values.get("use_users", True)),
         "use_scrobbles": bool(values.get("use_scrobbles", True)),
         "use_ratings": bool(values.get("use_ratings", False)),
+        "use_rating_issues": use_rating_issues,
+        "rating_issue_max_stars": rating_issue_max_stars,
+        "rating_issue_existing": rating_issue_existing,
+        "rating_issue_clear_on_fix": rating_issue_clear_on_fix,
+        "rating_issue_albums": rating_issue_albums,
         "sort_order": int(values.get("sort_order") or 0),
     }
 
@@ -242,6 +284,18 @@ def _save_locked(
         updates["name"] = cleaned_name
     if "link_url" in updates:
         updates["link_url"] = _clean_link_url(updates["link_url"])
+    if "use_rating_issues" in updates or "rating_issue_max_stars" in updates:
+        effective_flag = bool(
+            updates["use_rating_issues"] if "use_rating_issues" in updates else stored.get("use_rating_issues", False)
+        )
+        effective_stars = (
+            updates["rating_issue_max_stars"]
+            if "rating_issue_max_stars" in updates
+            else stored.get("rating_issue_max_stars", 1)
+        )
+        validated_stars = _validate_rating_issue_settings(stored["kind"], effective_flag, effective_stars)
+        if "rating_issue_max_stars" in updates:
+            updates["rating_issue_max_stars"] = validated_stars
     if not updates:
         return stored
     updated = db.update_media_server_row(server_id, updates)

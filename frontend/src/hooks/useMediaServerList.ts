@@ -23,6 +23,11 @@ export interface MediaServerListState {
   useUsers: boolean;
   useScrobbles: boolean;
   useRatings: boolean;
+  useRatingIssues: boolean;
+  ratingIssueMaxStars: number;
+  ratingIssueExisting: boolean;
+  ratingIssueClearOnFix: boolean;
+  ratingIssueAlbums: boolean;
   setKind: (v: MediaServerKind) => void;
   setName: (v: string) => void;
   setUrl: (v: string) => void;
@@ -37,6 +42,11 @@ export interface MediaServerListState {
   setUseUsers: (v: boolean) => void;
   setUseScrobbles: (v: boolean) => void;
   setUseRatings: (v: boolean) => void;
+  setUseRatingIssues: (v: boolean) => void;
+  setRatingIssueMaxStars: (v: number) => void;
+  setRatingIssueExisting: (v: boolean) => void;
+  setRatingIssueClearOnFix: (v: boolean) => void;
+  setRatingIssueAlbums: (v: boolean) => void;
   startEdit: (item: MediaServerItem) => void;
   reset: () => void;
   toPayload: (editing: MediaServerItem | null) => MediaServerPayload;
@@ -63,6 +73,11 @@ export function useMediaServerList(): MediaServerListState {
   const [useUsers, setUseUsers] = useState<boolean>(true);
   const [useScrobbles, setUseScrobbles] = useState<boolean>(true);
   const [useRatings, setUseRatings] = useState<boolean>(false);
+  const [useRatingIssues, setUseRatingIssues] = useState<boolean>(false);
+  const [ratingIssueMaxStars, setRatingIssueMaxStars] = useState<number>(1);
+  const [ratingIssueExisting, setRatingIssueExisting] = useState<boolean>(true);
+  const [ratingIssueClearOnFix, setRatingIssueClearOnFix] = useState<boolean>(true);
+  const [ratingIssueAlbums, setRatingIssueAlbums] = useState<boolean>(false);
 
   const reload = useCallback(async () => {
     try {
@@ -110,6 +125,11 @@ export function useMediaServerList(): MediaServerListState {
     setUseUsers(item.use_users);
     setUseScrobbles(item.use_scrobbles);
     setUseRatings(item.use_ratings);
+    setUseRatingIssues(item.use_rating_issues);
+    setRatingIssueMaxStars(item.rating_issue_max_stars);
+    setRatingIssueExisting(item.rating_issue_existing);
+    setRatingIssueClearOnFix(item.rating_issue_clear_on_fix);
+    setRatingIssueAlbums(item.rating_issue_albums);
   }, []);
 
   const reset = useCallback(() => {
@@ -128,6 +148,11 @@ export function useMediaServerList(): MediaServerListState {
     setUseUsers(true);
     setUseScrobbles(true);
     setUseRatings(false);
+    setUseRatingIssues(false);
+    setRatingIssueMaxStars(1);
+    setRatingIssueExisting(true);
+    setRatingIssueClearOnFix(true);
+    setRatingIssueAlbums(false);
   }, []);
 
   const toPayload = useCallback(
@@ -148,9 +173,14 @@ export function useMediaServerList(): MediaServerListState {
       use_users: useUsers,
       use_scrobbles: useScrobbles,
       use_ratings: useRatings,
+      use_rating_issues: kind === 'plex' || kind === 'subsonic' ? useRatingIssues : false,
+      rating_issue_max_stars: ratingIssueMaxStars,
+      rating_issue_existing: ratingIssueExisting,
+      rating_issue_clear_on_fix: ratingIssueClearOnFix,
+      rating_issue_albums: ratingIssueAlbums,
       sort_order: editing ? editing.sort_order : 0,
     }),
-    [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles, useRatings]
+    [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles, useRatings, useRatingIssues, ratingIssueMaxStars, ratingIssueExisting, ratingIssueClearOnFix, ratingIssueAlbums]
   );
 
   return {
@@ -173,6 +203,11 @@ export function useMediaServerList(): MediaServerListState {
     useUsers,
     useScrobbles,
     useRatings,
+    useRatingIssues,
+    ratingIssueMaxStars,
+    ratingIssueExisting,
+    ratingIssueClearOnFix,
+    ratingIssueAlbums,
     setKind,
     setName,
     setUrl,
@@ -187,6 +222,11 @@ export function useMediaServerList(): MediaServerListState {
     setUseUsers,
     setUseScrobbles,
     setUseRatings,
+    setUseRatingIssues,
+    setRatingIssueMaxStars,
+    setRatingIssueExisting,
+    setRatingIssueClearOnFix,
+    setRatingIssueAlbums,
     startEdit,
     reset,
     toPayload,

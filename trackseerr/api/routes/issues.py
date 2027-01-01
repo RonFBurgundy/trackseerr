@@ -60,11 +60,22 @@ ACTION_REMATCH = "rematch"
 ACTION_LABELS: dict[str, str] = {
     ACTION_RETRY_REQUEST: "Retry request",
     ACTION_RESEARCH: "Search again",
-    ACTION_BLOCKLIST_AND_RESEARCH: "Blocklist release and search again",
+    ACTION_BLOCKLIST_AND_RESEARCH: "Reject current release",
     ACTION_REMATCH: "Manual import (rematch)",
 }
 _RESEARCH_TYPES = frozenset(
-    {IssueType.CORRUPTED_FILE.value, IssueType.MISSING_TRACKS.value, IssueType.AUDIO_QUALITY.value}
+    {
+        IssueType.CORRUPTED_FILE.value,
+        IssueType.MISSING_TRACKS.value,
+        IssueType.AUDIO_QUALITY.value,
+        IssueType.LOW_RATING.value,
+    }
+)
+_BLOCKLIST_AND_RESEARCH_TYPES = frozenset(
+    {
+        IssueType.WRONG_RELEASE.value,
+        IssueType.LOW_RATING.value,
+    }
 )
 
 _Stripped = Annotated[str, StringConstraints(strip_whitespace=True)]
@@ -231,7 +242,7 @@ def _available_actions(db: Database, issue: dict[str, Any], native: bool) -> lis
     if native and _resolve_album_id(db, issue) is not None:
         if issue["issue_type"] in _RESEARCH_TYPES:
             actions.append(ACTION_RESEARCH)
-        if issue["issue_type"] == IssueType.WRONG_RELEASE.value:
+        if issue["issue_type"] in _BLOCKLIST_AND_RESEARCH_TYPES:
             actions.append(ACTION_BLOCKLIST_AND_RESEARCH)
         actions.append(ACTION_REMATCH)
     return actions
@@ -398,6 +409,8 @@ def list_issues(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     media_title: Optional[str] = Query(default=None, max_length=300),
     artist: Optional[str] = Query(default=None, max_length=300),
+    track_id: Optional[str] = Query(default=None, max_length=64),
+    album_id: Optional[str] = Query(default=None, max_length=64),
     db: Database = Depends(get_db),
     current_user: dict[str, Any] = Depends(require_user),
 ) -> list[dict[str, Any]]:
@@ -411,6 +424,8 @@ def list_issues(
         user_id=None if is_admin else current_user["id"],
         media_title=(media_title or "").strip() or None,
         artist=(artist or "").strip() or None,
+        track_id=(track_id or "").strip() or None,
+        album_id=(album_id or "").strip() or None,
     )
     native = get_library_mode(db) == MODE_NATIVE if is_admin else None
     return [_present_issue(db, row, current_user, is_admin, native) for row in rows]
@@ -752,17 +767,22 @@ def _queue_album_search(
 
 
 def _blocklist_current_release(db: Database, issue: dict[str, Any], album_id: str) -> dict[str, Any]:
-    """Blocklists the release behind the album's current files; 409 when the import history does not name one."""
+    """Blocklists the release behind the album's current files when known; otherwise logs and continues."""
     track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=album_id, limit=1000)]
     result = blocklist_current_release(
         db, album_id, track_ids, issue.get("request_id"), f"Wrong release reported in issue {issue['id']}"
     )
     if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The release that produced this album's files is not on record, so it cannot be blocklisted. "
-            "Use manual import to replace the files instead.",
-        )
+        logger.info("no imported release on record for album %s; searching anyway", album_id)
+        return {
+            "blocklisted": False,
+            "release": None,
+            "releases": [],
+            "message": (
+                "The release that produced these files could not be identified, "
+                "so nothing was blocklisted. Searching for a replacement."
+            ),
+        }
     return result
 
 
@@ -773,11 +793,18 @@ def _blocklist_and_research_album(
     track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=album_id, limit=1000)]
     sources = db.list_current_release_sources(album_id, track_ids)
     if not sources:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The release that produced this album's files is not on record, so it cannot be blocklisted. "
-            "Use manual import to replace the files instead.",
-        )
+        logger.info("no imported release on record for album %s; searching anyway", album_id)
+        search = backlog_worker.queue_album_replacement(db, album_id, actor_user_id)
+        return {
+            "blocklisted": False,
+            "release": None,
+            "releases": [],
+            "message": (
+                "The release that produced these files could not be identified, "
+                "so nothing was blocklisted. Searching for a replacement."
+            ),
+            "search": search,
+        }
     titles = blocklist_album_releases(
         db, album_id, track_ids, f"Wrong release reported in issue {issue['id']}", sources=sources
     )

@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from typing import Any, Optional, Union
+from typing import Any, Optional, Sequence, Union
 
 from trackseerr.models import (
     MediaIssue,
@@ -265,11 +265,13 @@ class IssueStoreMixin:
         return [dict(r) for r in rows]
 
     def record_library_health_run(self, run: dict[str, Any]) -> dict[str, Any]:
+        server_counts = run.get("server_counts")
+        server_counts_json = json.dumps(server_counts) if server_counts is not None else None
         with self._lock:
             cur = self.conn.execute(
                 "INSERT INTO library_health_runs "
-                "(started_at, finished_at, server_kind, disk_files, server_files, unindexed, stale, error) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "(started_at, finished_at, server_kind, disk_files, server_files, unindexed, stale, error, server_counts) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run["started_at"],
                     run.get("finished_at"),
@@ -279,6 +281,7 @@ class IssueStoreMixin:
                     int(run.get("unindexed") or 0),
                     int(run.get("stale") or 0),
                     run.get("error"),
+                    server_counts_json,
                 ),
             )
             self.conn.commit()
@@ -287,7 +290,20 @@ class IssueStoreMixin:
     def get_last_library_health_run(self) -> Optional[dict[str, Any]]:
         with self.reader() as conn:
             row = conn.execute("SELECT * FROM library_health_runs ORDER BY id DESC LIMIT 1").fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        d = dict(row)
+        raw_counts = d.get("server_counts")
+        if not raw_counts:
+            d["server_counts"] = []
+        else:
+            try:
+                parsed = json.loads(raw_counts)
+                d["server_counts"] = parsed if isinstance(parsed, list) else []
+            except json.JSONDecodeError as exc:
+                logger.warning("Invalid server_counts JSON in library_health_runs id=%s: %s", d.get("id"), exc)
+                d["server_counts"] = []
+        return d
 
     # -------------------------------------------------------------------------
     # Media Issues CRUD
@@ -414,12 +430,39 @@ class IssueStoreMixin:
             row = cur.fetchone()
             return dict(row) if row else None
 
+    def list_open_issues_for_items(
+        self,
+        track_ids: Sequence[str] = (),
+        album_ids: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
+        """Open or in-progress issues linked to any of ``track_ids`` or ``album_ids``."""
+        t_ids = list(dict.fromkeys(str(t) for t in track_ids if t))
+        a_ids = list(dict.fromkeys(str(a) for a in album_ids if a))
+        if not t_ids and not a_ids:
+            return []
+        seen: dict[str, dict[str, Any]] = {}
+        with self.reader() as conn:
+            for col, vals in (("i.track_id", t_ids), ("i.album_id", a_ids)):
+                for start in range(0, len(vals), 500):
+                    chunk = vals[start : start + 500]
+                    marks = ", ".join("?" for _ in chunk)
+                    rows = conn.execute(
+                        f"{self._ISSUE_SELECT} WHERE i.status IN ('open', 'in_progress') AND {col} IN ({marks})",
+                        chunk,
+                    ).fetchall()
+                    for row in rows:
+                        d = dict(row)
+                        seen.setdefault(str(d["id"]), d)
+        return list(seen.values())
+
     def list_issues(
         self,
         status: Optional[str] = None,
         user_id: Optional[str] = None,
         media_title: Optional[str] = None,
         artist: Optional[str] = None,
+        track_id: Optional[str] = None,
+        album_id: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Lists media issues filtered by status and/or user_id with username joined."""
         query = self._ISSUE_SELECT + " WHERE 1=1"
@@ -436,6 +479,12 @@ class IssueStoreMixin:
         if artist:
             query += " AND lower(i.artist) = lower(?)"
             params.append(str(artist))
+        if track_id:
+            query += " AND i.track_id = ?"
+            params.append(str(track_id))
+        if album_id:
+            query += " AND i.album_id = ?"
+            params.append(str(album_id))
         query += " ORDER BY i.created_at DESC, i.rowid DESC"
 
         with self.reader() as conn:
@@ -508,8 +557,26 @@ class IssueStoreMixin:
             params.append(expected_status)
         with self._lock:
             cur = self.conn.execute(sql, params)
+            changed = cur.rowcount > 0
+            if changed:
+                row = self.conn.execute(
+                    "SELECT issue_type FROM media_issues WHERE id = ?", (str(issue_id),)
+                ).fetchone()
+                if row is not None and row[0] == "low_rating":
+                    if new_status == "resolved":
+                        self.conn.execute(
+                            "UPDATE media_rating_flags SET clear_requested = 1 "
+                            "WHERE issue_id = ? AND server_id IN ("
+                            "SELECT id FROM media_servers WHERE rating_issue_clear_on_fix = 1)",
+                            (str(issue_id),),
+                        )
+                    elif new_status in ("open", "in_progress"):
+                        self.conn.execute(
+                            "UPDATE media_rating_flags SET clear_requested = 0 WHERE issue_id = ?",
+                            (str(issue_id),),
+                        )
             self.conn.commit()
-            return cur.rowcount > 0
+        return changed
 
     def add_issue_comment(
         self,

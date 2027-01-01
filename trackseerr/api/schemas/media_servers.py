@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from trackseerr.api.response_models import ApiModel
 
@@ -27,6 +27,11 @@ class MediaServerItem(ApiModel):
     use_users: bool
     use_scrobbles: bool
     use_ratings: bool
+    use_rating_issues: bool
+    rating_issue_max_stars: int
+    rating_issue_existing: bool
+    rating_issue_clear_on_fix: bool
+    rating_issue_albums: bool
     is_login: bool
     sort_order: int
     locked: bool
@@ -50,6 +55,11 @@ class MediaServerPayload(BaseModel):
     use_users: bool = True
     use_scrobbles: bool = True
     use_ratings: bool = False
+    use_rating_issues: bool = False
+    rating_issue_max_stars: int = Field(1, ge=1, le=5)
+    rating_issue_existing: bool = True
+    rating_issue_clear_on_fix: bool = True
+    rating_issue_albums: bool = Field(False, description="Also turn low album ratings into album issues")
     sort_order: int = 0
 
 

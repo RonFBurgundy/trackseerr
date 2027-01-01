@@ -11,6 +11,27 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.14.3] - 2027-01-01 "Feedback"
+
+### Added
+- **Report a song by rating it low.** Turn it on per Plex server and pick a limit (1 to 5 stars): songs your users rate at or under it in Plexamp or Plex show up in Issues, linked to the song, in that user's name. A new **Low Rating Check** task runs hourly; with Plex Pass the webhook reports ratings at once. Optionally includes songs rated before you turned it on, and clears the star once the issue is fixed.
+- **Rating a song low works on Navidrome and other Subsonic servers too.** Same switch and star limit, checked hourly for each person who saved their own login for that server; the star is cleared once the issue is fixed, unless they've rated the song higher since.
+- **Album ratings can open issues too.** A new **Include album ratings** switch (off by default) on Plex and Subsonic servers turns a low album rating into one issue for the whole album; low song ratings on that album are added to it.
+- **Issues close themselves when the file is replaced.** A new file for a song resolves that song's file issues (quality, corrupted, wrong release, tags, rated low) with a note. Blocklist and search from the album or song window now update linked issues too, and Retag or Rename asks whether to close them.
+- **Merge a duplicate user into another.** In Users, open a user and choose Merge into another user…: their requests, issues, history, favourites and server links move to the user you pick, and the duplicate is deleted. A new health warning points it out when your Plex account has a second admin user.
+- **Plays from Navidrome and other players count toward your map and Discover.** If you've connected ListenBrainz, a new **ListenBrainz History** task copies your ListenBrainz plays into TrackSeerr every 15 minutes, starting with your full history. Plays TrackSeerr already has (from Plex or a Spotify/YouTube Music import) aren't counted twice. Turn it off per person with **Count my ListenBrainz plays** in Account > Music Identity.
+- **Like or hide an artist from anywhere.** Discover search results now have the same ⋯ menu as the other Discover cards. The Discover artist page has a Discover-icon button, and the Library artist toolbox has More like this and Not for me. Each one shows where you stand and can undo it.
+
+### Fixed
+- **ListenBrainz History no longer shows failed runs when ListenBrainz has a hiccup.** A broken or busy reply from ListenBrainz is now retried, and a run only shows as failed if ListenBrainz keeps failing for about an hour. No plays were lost before; the next run always caught up.
+- **Low-rating issues no longer come back after you fix them.** When your Plex owner account is linked to two TrackSeerr users, the rating check kept switching between them and reopened resolved songs as new issues without clearing their stars. It now sticks with one user, carries pending star clears over, and won't reopen a song whose star is waiting to be cleared.
+- **No more second admin user for the Plex owner.** When plex.tv couldn't be reached, TrackSeerr could add the server owner again as a separate admin that never signs in. It now links the owner to the existing admin instead. Merge any duplicate you already have from Users.
+- **Needs review shows each media server's own file count.** With Plex and Navidrome both checked it used to add them together ("62,767 in Plex"); it now lists each server separately.
+- **Albums opened from Issues have their file tools back.** Delete files… and Reject current release were greyed out or hidden there.
+- **Reject current release on an issue always searches.** It was called "Blocklist & search again" and refused when TrackSeerr didn't know which release the files came from (files from before TrackSeerr). Now it blocklists the release when it's known and searches for another either way, like it does in the Library.
+- **Alert badges on the navigation keys no longer push the icon aside.** The Requests and Activity counts and the bell's unread count now sit on the corner of the icon, on phones and desktop, and the counts also show at tablet and laptop widths where they used to be hidden.
+- **History shows where older files came from.** Songs that were in your library before TrackSeerr say so at the top of History instead of starting at a later action like a retag. New files found by a library scan get a "Found in library scan" entry.
+
 ## [0.13.7] - 2026-12-29 "Discovery"
 
 ### Added

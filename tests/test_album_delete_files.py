@@ -449,3 +449,20 @@ def test_b9_delete_album_files_marks_already_unmonitored_requests_deleted(
     assert resp2.status_code == 200
     assert test_db.get_request("req-t1")["status_reason"] == "files_deleted"
     assert test_db.get_request("req-alb")["status_reason"] == "files_deleted"
+
+
+def test_get_album_reports_track_file_count(
+    app_and_client, test_db, test_config, seeded_users, tmp_path: Path
+):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _seed_two_tracks(test_db, tmp_path)
+    test_db.upsert_library_track(
+        {"id": "trk-3", "album_id": "alb-1", "artist_id": "art-1", "title": "Track 3", "monitored": True}
+    )
+
+    resp = client.get("/api/library/albums/alb-1", headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["track_count"] == 3
+    assert body["track_file_count"] == 2

@@ -97,6 +97,15 @@ def _add_listenbrainz(
     acc.merge_max(lb)
 
 
+def _history_imported(db: Any, user_id: str) -> bool:
+    """True when the user's ListenBrainz plays are all in the play log, so its stats would count them twice."""
+    try:
+        return db.listenbrainz_history_complete(user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Taste profile could not read the ListenBrainz import state for user %s: %s", user_id, exc)
+        return False
+
+
 def _add_favorites(db: Any, user_id: str, acc: _Weights) -> dict[str, float]:
     """Adds the picks and returns each one's weight by clean name (so More like this on a pick counts once)."""
     try:
@@ -160,7 +169,8 @@ def _artist_weights(
     acc = _Weights()
     _add_listens(db, user_id, now, acc, windows)
     if not listens_only:
-        _add_listenbrainz(db, user_id, acc, windows, fetch_remote)
+        if not _history_imported(db, user_id):
+            _add_listenbrainz(db, user_id, acc, windows, fetch_remote)
         fav_weights = _add_favorites(db, user_id, acc)
         _add_saved_shows(db, user_id, now, acc)
         for name in view.more_artists:

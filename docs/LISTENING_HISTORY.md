@@ -40,6 +40,17 @@ If you have saved your ListenBrainz token (see [Connect ListenBrainz](USERS_AND_
 
 ListenBrainz can also keep recording your Spotify listening from now on: connect Spotify in your ListenBrainz settings.
 
+## Plays from Navidrome and other players
+
+If your player sends plays to ListenBrainz (Navidrome, a phone app, the ListenBrainz app), TrackSeerr copies them in every 15 minutes, so they count toward your map and Discover the same as Plex plays. The first time, it copies your whole ListenBrainz history, which can take a few runs for a big one.
+
+- It needs your ListenBrainz token saved under **Account** (see [Connect ListenBrainz](USERS_AND_REQUESTS.md#connect-listenbrainz)). It's on by default; turn off **Count my ListenBrainz plays** in the Music Identity card to stop it. Plays already copied stay.
+- A play TrackSeerr already has isn't counted twice. That covers Plex plays TrackSeerr sent to ListenBrainz for you, and Spotify or YouTube Music history you imported and also added to ListenBrainz. The same song played again within 10 minutes counts once.
+- Copied plays are never sent back to ListenBrainz or to Last.fm.
+- The card shows how many plays were copied and when it last checked. If ListenBrainz is down, it says so and tries again next time without losing its place.
+- Admins can run it now, change how often it runs or pause it in **Settings > System > Tasks** (**ListenBrainz History**).
+- Linking a different ListenBrainz account starts the copy again from the beginning for that account.
+
 ## During setup
 
 The **Make Discover yours** steps on Discover offer the same import, so a new user can bring their history before their first Discover page is built.

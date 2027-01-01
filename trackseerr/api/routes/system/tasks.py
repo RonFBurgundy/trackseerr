@@ -183,6 +183,8 @@ _MANUAL_RUNNABLE = {
     "mix_generation",
     "backup",
     "update_check",
+    "rating_issue_sweep",
+    "listenbrainz_history",
     "health_check",
     "track_credits_backfill",
     "acoustid_contribute",
@@ -1032,6 +1034,32 @@ def run_scheduled_task(  # noqa: C901, PLR0915
                 run.message = "no releases found"
 
         _run_manual(db, task_id, "ManualUpdateCheckTask", _update)
+
+    elif task_id == "rating_issue_sweep":
+        from trackseerr.rating_issues import run_rating_issue_sweep
+
+        def _rating_issues(run: RunHandle) -> None:
+            outcome = run_rating_issue_sweep(db, config)
+            s = outcome["servers"]
+            u = outcome["users"]
+            r = outcome["rated"]
+            i = outcome["issues"]
+            c = outcome["cleared"]
+            run.message = f"servers={s}, users={u}, low ratings={r}, issues={i}, cleared={c}"
+            if outcome["errors"] and not (r or i or c):
+                run.failed = f"{outcome['errors']} user sweep(s) failed"
+
+        _run_manual(db, task_id, "ManualRatingIssueTask", _rating_issues)
+
+    elif task_id == "listenbrainz_history":
+        from trackseerr.listenbrainz_history import run_listenbrainz_history, summarize_run
+
+        def _listenbrainz_history(run: RunHandle) -> None:
+            run.message, failed = summarize_run(run_listenbrainz_history(db, config))
+            if failed:
+                run.failed = failed
+
+        _run_manual(db, task_id, "ManualListenBrainzHistoryTask", _listenbrainz_history)
 
     elif task_id == "health_check":
         from trackseerr.system_health import run_health_checks

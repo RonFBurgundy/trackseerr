@@ -199,3 +199,28 @@ def test_lb_stats_204_not_ready(db: Database, lb_user: str) -> None:
         build_taste_profile(db, lb_user, FeedbackView(), now=NOW, fetch_remote=True)
     assert first.source == "library"
     assert fake.call_count == calls_after_first  # the short failure cache stops an immediate retry
+
+
+def test_listenbrainz_stats_skipped_when_history_imported(db: Database, lb_user: str) -> None:
+    def save(done: bool) -> None:
+        db.save_listenbrainz_history_state(
+            lb_user, newest_ts=2, oldest_ts=1, backfill_done=done, last_run_at=None, last_error=None, imported_delta=0
+        )
+
+    def build(fake) -> None:
+        fake.reset_mock()
+        build_taste_profile(db, lb_user, FeedbackView(), now=NOW, fetch_remote=True)
+
+    _listen(db, lb_user, "Alpha", 3, 5)
+    with patch("trackseerr.listenbrainz_user_stats.user_artist_stats", return_value=[]) as fake:
+        build(fake)
+        fake.assert_called()  # no import yet
+        save(False)
+        build(fake)
+        fake.assert_called()  # backfill still running
+        save(True)
+        build(fake)
+        fake.assert_not_called()
+        db.upsert_scrobble_config(lb_user, listenbrainz_import_enabled=False)
+        build(fake)
+        fake.assert_called()

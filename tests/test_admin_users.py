@@ -638,6 +638,44 @@ def test_delete_writes_tombstone_cascades_data_and_blocks_return(env):
     assert db.get_user("1001") is None
 
 
+def test_merge_endpoint_requires_matching_username(env):
+    client, admin, db = env["client"], env["admin"], env["db"]
+    url = "/api/admin/users/1001/merge"
+    assert client.post(url, headers=env["alice"], json={"into_user_id": "1002", "confirm_username": "alice"}).status_code == 403
+    for wrong in ("", "Alice", "bob"):
+        res = client.post(url, headers=admin, json={"into_user_id": "1002", "confirm_username": wrong})
+        assert res.status_code == 400, wrong
+    body = {"into_user_id": "nope", "confirm_username": "alice"}
+    assert client.post(url, headers=admin, json=body).status_code == 404
+    same = {"into_user_id": "1001", "confirm_username": "alice"}
+    assert client.post(url, headers=admin, json=same).status_code == 400
+    assert db.get_user("1001") is not None and not db.is_tombstoned("1001")
+
+
+def test_merge_endpoint_rejects_merging_yourself(env):
+    client, admin, db = env["client"], env["admin"], env["db"]
+    res = client.post(
+        "/api/admin/users/admin-1/merge", headers=admin, json={"into_user_id": "1001", "confirm_username": "root"}
+    )
+    assert res.status_code == 400
+    assert db.get_user("admin-1") is not None
+
+
+def test_merge_endpoint_happy_path(env):
+    client, admin, db = env["client"], env["admin"], env["db"]
+    db.create_request(MusicRequest(id="req-a", user_id="1001", item_type="track", title="T", artist="A",
+                                   status=RequestStatus.PENDING))
+    res = client.post(
+        "/api/admin/users/1001/merge", headers=admin, json={"into_user_id": "1002", "confirm_username": "alice"}
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert (body["status"], body["id"], body["into"], body["dropped"]) == ("merged", "1001", "1002", 0)
+    assert body["moved"] >= 1
+    assert db.get_user("1001") is None and db.is_tombstoned("1001")
+    assert db.get_request("req-a")["user_id"] == "1002"
+
+
 def test_deleted_local_user_cannot_sign_in(env):
     client, db = env["client"], env["db"]
     user = _mk_local(db)

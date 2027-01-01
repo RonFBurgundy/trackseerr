@@ -65,6 +65,8 @@ export interface ArtistToolboxHost extends ToolboxHostBase {
   onExcluded?: (artist: ArtistItem) => void;
   /** Ranked store links; the artist page loads them. */
   storeLinks?: readonly StoreLinkItem[];
+  /** Per-user taste feedback for this artist (artist page). */
+  taste?: { state: 'more' | 'hidden' | 'none'; onMore: () => void; onHide: () => void; onClear: () => void };
 }
 
 /** What a place that shows songs (a tracklist or the Tracks tab) supplies. */

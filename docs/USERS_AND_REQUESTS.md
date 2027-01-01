@@ -107,9 +107,9 @@ Follow requests in **Requests**. Each request moves through these states:
 
 [ListenBrainz](https://listenbrainz.org) is a free, open service that keeps your listening history. Connecting it is the single biggest thing you can do to make TrackSeerr's recommendations better.
 
-**What you get from your own token.** "Picked by listeners like you", hidden gems from listeners with taste like yours, ListenBrainz's own picks and recommendations for you, and scrobbling of what you play.
+**What you get from your own token.** "Picked by listeners like you", hidden gems from listeners with taste like yours, ListenBrainz's own picks and recommendations for you, scrobbling of what you play, and plays you send to ListenBrainz from other players (like Navidrome) counting toward your map and Discover (see [Plays from Navidrome and other players](LISTENING_HISTORY.md#plays-from-navidrome-and-other-players)).
 
-**What one saved token does for everyone.** TrackSeerr looks up similar artists, top tracks and how popular an artist is from ListenBrainz. ListenBrainz limits anonymous requests and can refuse them. When any user has saved a token, TrackSeerr uses one (an admin's first) to make those shared, public lookups reliable for every user. It only identifies TrackSeerr for those lookups. It never reads or writes anyone's listens. Your scrobbles and personal picks always use your own token, and nobody sees anyone else's listening. If no token is saved at all, admins see a warning in **Settings > System > Status**.
+**What one saved token does for everyone.** TrackSeerr looks up similar artists, top tracks and how popular an artist is from ListenBrainz. ListenBrainz limits anonymous requests and can refuse them. When any user has saved a token, TrackSeerr uses one (an admin's first) to make those shared, public lookups reliable for every user. It only identifies TrackSeerr for those lookups. It never reads or writes anyone's listens. Your scrobbles, the copy of your own ListenBrainz plays, and your personal picks always use your own token, and nobody sees anyone else's listening. If no token is saved at all, admins see a warning in **Settings > System > Status**.
 
 **How to get a token.** Sign in at listenbrainz.org, open **Settings**, and copy your **User token**. Paste it in **Account > ListenBrainz**, or in the step that appears when you tap **Make Discover yours**.
 
@@ -131,9 +131,27 @@ Users with **Report issues** can flag a problem with an album or track from its 
 - missing tracks
 - incorrect tags
 - request stuck
+- rated low (made for you from a low star rating, see below)
 - other
 
 Users follow their reports in **Requests > My issues**. Admins handle them in **Activity > Issues**. From an issue an admin can comment, resolve it, or blocklist the release and search for a new one. Users get a notice when their issue has new activity.
+
+### Report a song by rating it low
+
+With Plex or a Subsonic server such as Navidrome, users can report a bad song without opening TrackSeerr: rate it low in Plexamp, Plex or their Subsonic app. An admin turns this on per server under **Settings > Media Management > Media Server > Turn low star ratings into issues** and picks the limit (1 to 5 stars; 1 star by default). Every hour the **Low Rating Check** task reads each user's star ratings and opens a **Rated low** issue in that user's name for every song at or under the limit, linked to the song in your library. If two people rate the same song low, the second one is added to the first issue as a comment.
+
+- **Include songs already rated** (on by default) also picks up songs rated before you turned it on. Turn it off to flag only new ratings.
+- **Include album ratings** (off by default): an album rated at or under the limit opens one issue for the whole album. While that issue is open, a low rating on one of its songs is added to it as a comment instead of opening a new issue. It is off by default because people often rate an album low for taste, not because the files are bad. Turning it on also picks up albums rated before, even when **Include songs already rated** is off. Resolving an album issue counts as fixing the whole album: with **Clear the star when the issue is fixed** on, the album star and the low song stars added to that issue are all cleared.
+- A song is reported once. Closing its issue never brings it back while the rating stays the same. If someone raises the rating and lowers it again later, that is a new report.
+- **Clear the star when the issue is fixed** (on by default): once the issue is resolved, TrackSeerr removes the low rating from that person's account on the server, so the replaced song starts fresh. If they have rated the song higher since, their rating is left alone.
+- On Plex, only users linked to a Plex account on that server are checked (see [Users on each server](MEDIA_SERVERS.md#users-on-each-server)); people who sign in with Plex are linked already. On Subsonic servers, only people who saved their own login under **Settings > Account > Media server logins** are checked. Disabled users are skipped.
+- With Plex Pass, the Plex webhook (see [Media servers](MEDIA_SERVERS.md#plex)) reports a low rating the moment it is made. The hourly check still runs and catches anything the webhook missed.
+
+### Issues close themselves
+
+- When a new file replaces a song's file (a download or a manual import), that song's open issues about the file are resolved with a note: audio quality, corrupted file, wrong release, incorrect tags and rated low. An issue about the whole album gets a note and moves to In progress instead, since one new song doesn't fix an album.
+- Blocklisting a release or searching for a replacement from the album or song window updates the issues linked to it, the same as doing it from the issue: a note, and In progress.
+- After **Retag** or **Rename** on a song or album with open issues, TrackSeerr asks whether to close them, with an optional comment. Fixed tags can't be checked automatically, so it never closes these on its own.
 
 ## Account security
 

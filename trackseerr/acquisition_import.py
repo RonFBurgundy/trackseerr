@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 import httpx
 
-from trackseerr import activity_service, delay_gate
+from trackseerr import activity_service, delay_gate, issue_autoclose
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
 from trackseerr.acquisition_coordinator import (
     _text_has_extra_recording_version as _shared_text_has_extra_recording_version,
@@ -218,6 +218,20 @@ def _scan_monitor_option(media_settings: dict[str, Any]) -> str:
     return option if option in NATIVE_MONITOR_OPTIONS else "existing"
 
 
+def _is_issue_driven_replacement(db: Any, download_id: Optional[str], issue_driven: bool) -> bool:
+    """True when the replacement was initiated manually or for an issue (not an automatic cutoff upgrade)."""
+    if issue_driven or not download_id:
+        return issue_driven
+    try:
+        if db.get_download_replacement_issue(download_id):
+            return True
+        if db.get_download_grab_trigger(download_id) in (TRIGGER_MANUAL, TRIGGER_ISSUE):
+            return True
+    except sqlite3.Error as exc:
+        logger.warning("Could not check issue-driven replacement state for %s: %s", download_id, safe_exc(exc))
+    return False
+
+
 def record_import_events(
     db: Any,
     item: dict[str, Any],
@@ -226,6 +240,8 @@ def record_import_events(
     quality: Optional[str],
     meta: dict[str, Any],
     replaced_rows: list[dict[str, Any]],
+    *,
+    issue_driven: bool = False,
 ) -> None:
     """``imported`` for a freshly linked file, plus ``upgraded`` (old -> new quality) when it replaced other files."""
     download_id = str(item.get("id") or "") or None
@@ -253,6 +269,15 @@ def record_import_events(
         emit(
             db, "upgraded", message=f"{old_quality} -> {quality}",
             details={"from_quality": old_quality, "to_quality": quality, "release": item.get("title")}, **common,
+        )
+        issue_autoclose.resolve_after_replacement(
+            db,
+            track_id,
+            old_quality,
+            quality,
+            codec,
+            download_id,
+            issue_driven=_is_issue_driven_replacement(db, download_id, issue_driven),
         )
 
 

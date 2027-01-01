@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from trackseerr import album_editions as album_editions_service
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
+from trackseerr.issue_autoclose import note_fix_started
 from trackseerr.api.routes.library.tagging import (
     retag_album_files_in_background,
     retag_files_in_background,
@@ -146,6 +147,9 @@ def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any
     result["missing_track_count"] = _missing_monitored_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["collecting_missing_track_count"] = _collecting_missing_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     _attach_album_at_home(db, [result])
+    if result.get("track_count") is None:
+        result["track_count"] = len(tracks)
+    result["track_file_count"] = sum(1 for t in tracks if t.get("has_file"))
     result["tracks"] = tracks
     return result
 
@@ -689,10 +693,23 @@ def search_album(
     if not _is_lidarr(db):
         if db.get_library_album(album_id) is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
-        return _search_wanted_for_albums(db, [album_id], _admin)
+        result = _search_wanted_for_albums(db, [album_id], _admin)
+        note_fix_started(
+            db,
+            actor_id(_admin),
+            album_id=album_id,
+            text="Admin searched for a replacement.",
+        )
+        return result
     numeric = lidarr_numeric_id(album_id, "Album")
     lidarr = require_lidarr(client)
     _lidarr_mutation(db, lambda: lidarr_library.search_album(lidarr, numeric), "Album")
+    note_fix_started(
+        db,
+        actor_id(_admin),
+        album_id=album_id,
+        text="Admin searched for a replacement.",
+    )
     return {"success": True, "message": "Search queued in Lidarr"}
 
 @router.delete("/albums/{album_id}", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=SuccessResponse, response_model_exclude_unset=True)

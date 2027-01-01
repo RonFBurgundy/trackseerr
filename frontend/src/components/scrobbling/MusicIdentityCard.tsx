@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Loader2, Radio } from 'lucide-react';
 import type { ScrobbleConfig } from '@/types/models';
 import { MachinedCard, TapeDeckButton, TactileSwitch } from '@/components/ui';
+import { relativeTime } from '@/components/issues/issueFormat';
 import { routeToHash, settingsRouteFor } from '@/hooks/useAppRoute';
 import { SpotifyHistoryImport } from './SpotifyHistoryImport';
 
@@ -18,10 +19,24 @@ export interface MusicIdentityCardProps {
   onToggleEnabled: (enabled: boolean) => Promise<void>;
   onSaveListenBrainz: (token: string) => Promise<boolean>;
   onUnlinkListenBrainz: () => Promise<void>;
+  onToggleListenBrainzImport: (enabled: boolean) => Promise<void>;
 }
 
 const inputClass =
   'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]';
+
+function importStatusLine(config: ScrobbleConfig): string {
+  const total = config.listenbrainz_import_total;
+  if (config.listenbrainz_import_error) return `Last check failed: ${config.listenbrainz_import_error}`;
+  if (!(config.listenbrainz_import_enabled ?? true)) return 'Plays from other players (like Navidrome) are not counted.';
+  if (total === null || total === undefined) {
+    return 'Plays you send to ListenBrainz from other players (like Navidrome) count toward your map and Discover.';
+  }
+  if (config.listenbrainz_import_backfilling) {
+    return `Copying your listening history… ${total.toLocaleString()} plays so far.`;
+  }
+  return `${total.toLocaleString()} plays copied · checked ${relativeTime(config.listenbrainz_import_last_run_at)}`;
+}
 
 export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
   config,
@@ -34,6 +49,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
   onToggleEnabled,
   onSaveListenBrainz,
   onUnlinkListenBrainz,
+  onToggleListenBrainzImport,
 }) => {
   const [lastfmOpen, setLastfmOpen] = useState<boolean>(config.lastfm_connected);
   const [lbToken, setLbToken] = useState<string>('');
@@ -65,14 +81,23 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
       <div className="space-y-3">
         <div className="text-xs uppercase font-mono tracking-wider text-neutral-400">ListenBrainz</div>
         {config.listenbrainz_connected ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-white">
-            <span>
-              Connected as{' '}
-              <span className="font-mono text-[#e5a00d]">{config.listenbrainz_username ?? 'unknown'}</span>
-            </span>
-            <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onUnlinkListenBrainz()}>
-              Disconnect
-            </TapeDeckButton>
+          <div className="space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-white">
+              <span>
+                Connected as{' '}
+                <span className="font-mono text-[#e5a00d]">{config.listenbrainz_username ?? 'unknown'}</span>
+              </span>
+              <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onUnlinkListenBrainz()}>
+                Disconnect
+              </TapeDeckButton>
+            </div>
+            <TactileSwitch
+              checked={config.listenbrainz_import_enabled ?? true}
+              disabled={isSaving}
+              onChange={(v) => void onToggleListenBrainzImport(v)}
+              label="Count my ListenBrainz plays"
+            />
+            <p className="text-xs text-neutral-400">{importStatusLine(config)}</p>
           </div>
         ) : (
           <div className="space-y-3">

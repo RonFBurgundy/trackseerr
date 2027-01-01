@@ -719,3 +719,21 @@ def test_history_api_origin_is_the_earliest_origin_event_in_scope(db, users, lib
         e["id"] for e in db.list_item_events("album", "alb-1", limit=500)
         if e["event"] in ("added_to_library", "requested", "grabbed")
     )
+
+
+def test_history_origin_falls_back_for_preexisting_files(db, users, library, client, config):
+    db.upsert_library_file(
+        {"id": "fl-pre-1", "track_id": "trk-1", "file_path": "/music/Nirvana/Nevermind/03 - Lithium.flac"}
+    )
+    body = client.get("/api/library/track/trk-1/history", headers=headers(users["admin"], db, config)).json()
+    origin = body["origin"]
+    assert origin is not None
+    assert origin["trigger"] == "scan"
+    assert origin["trigger_label"] == "In your library before TrackSeerr tracked it"
+    assert origin["actor_display"] == "Library scan"
+    assert origin["created_at"]
+
+
+def test_history_origin_none_without_files(db, users, library, client, config):
+    body = client.get("/api/library/track/trk-1/history", headers=headers(users["admin"], db, config)).json()
+    assert body["origin"] is None

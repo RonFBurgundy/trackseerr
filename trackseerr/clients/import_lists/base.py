@@ -22,11 +22,14 @@ class ImportListError(Exception):
     """A provider fetch failed. The message is safe to show to the admin (it never carries credentials).
 
     ``status`` is the HTTP status behind the failure when there was one (None for network or parsing errors).
+    ``transient`` means the provider was busy or unreachable (network error, 429/5xx, unparseable body) after all
+    retries, so the same request may work later.
     """
 
-    def __init__(self, message: str = "", status: Optional[int] = None) -> None:
+    def __init__(self, message: str = "", status: Optional[int] = None, *, transient: bool = False) -> None:
         super().__init__(message)
         self.status = status
+        self.transient = transient
 
 
 @dataclass
@@ -88,7 +91,7 @@ def get_json(
     headers: Optional[dict[str, str]] = None,
     ok_statuses: tuple[int, ...] = (200,),
 ) -> Optional[Any]:
-    """GET ``url`` and return the parsed JSON body, retrying 429/5xx and network errors with backoff.
+    """GET ``url`` and return the parsed JSON body, retrying 429/5xx, network errors and invalid JSON with backoff.
 
     A status in ``ok_statuses`` other than 200 (for example 204 "no content") returns ``None``. Anything else raises
     ImportListError with a message carrying only the status code, never the URL, which can hold an API key.
@@ -117,12 +120,18 @@ def get_json(
                     return None
                 try:
                     return resp.json()
-                except ValueError as exc:
-                    raise ImportListError("provider returned invalid JSON") from exc
-            raise ImportListError(f"provider returned HTTP {resp.status_code}", status=resp.status_code)
+                except ValueError:
+                    # e.g. an HTML error page served with HTTP 200; retried like a 5xx
+                    last_error = "provider returned invalid JSON"
+                    last_status = None
+                    logger.warning(
+                        "Import list provider returned invalid JSON (attempt %d/%d)", attempt + 1, MAX_ATTEMPTS
+                    )
+            else:
+                raise ImportListError(f"provider returned HTTP {resp.status_code}", status=resp.status_code)
         if attempt + 1 < MAX_ATTEMPTS:
             time.sleep(min(_MAX_BACKOFF_SECONDS, 2.0**attempt))
-    raise ImportListError(last_error, status=last_status)
+    raise ImportListError(last_error, status=last_status, transient=True)
 
 
 def _backoff_seconds(resp: "requests.Response", attempt: int) -> float:

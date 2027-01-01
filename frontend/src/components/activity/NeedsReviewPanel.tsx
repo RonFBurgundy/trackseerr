@@ -41,8 +41,17 @@ function serverLabel(kind: string): string {
   return kind.charAt(0).toUpperCase() + kind.slice(1);
 }
 
-function statsLine(run: LibraryHealthRun, serverName: string): string {
-  return `${num(run.disk_files)} files on disk · ${num(run.server_files)} in ${serverName} · ${num(run.unindexed)} not indexed · ${num(run.stale)} stale`;
+type RunWithCounts = LibraryHealthRun & {
+  server_counts?: ReadonlyArray<{ server: string; files: number }>;
+};
+
+function statsLine(run: RunWithCounts, serverName: string): string {
+  const counts = run.server_counts;
+  const serverPart =
+    counts && counts.length > 0
+      ? counts.map((c) => `${num(c.files)} in ${c.server}`).join(' · ')
+      : `${num(run.server_files)} in ${serverName}`;
+  return `${num(run.disk_files)} files on disk · ${serverPart} · ${num(run.unindexed)} not indexed · ${num(run.stale)} stale`;
 }
 
 export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onChanged, issuesHook, onToggleTrackMonitored, onNavigate }) => {
@@ -144,7 +153,7 @@ export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onC
           </h4>
           {server && (
             <p className="text-xs text-neutral-400 font-mono mt-0.5">
-              {serverName}
+              {run?.server_kind || serverName}
               {run ? ` · last check ${formatDateTime(run.finished_at ?? run.started_at)}` : ' · never checked'}
             </p>
           )}

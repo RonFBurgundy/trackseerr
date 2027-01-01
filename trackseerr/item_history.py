@@ -799,6 +799,24 @@ class ItemHistoryMixin:
                 f"SELECT 1 FROM item_events WHERE {entity}_id = ? LIMIT 1", (str(entity_id),)
             ).fetchone() is not None
 
+    def track_ids_with_origin_events(self, track_ids: Iterable[str]) -> set[str]:
+        """Returns the subset of ``track_ids`` that already have an origin or import event."""
+        ids = [str(tid) for tid in track_ids if tid]
+        if not ids:
+            return set()
+        found: set[str] = set()
+        with self._lock:
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = self.conn.execute(
+                    f"SELECT DISTINCT track_id FROM item_events WHERE track_id IN ({placeholders}) "
+                    "AND event IN ('added_to_library', 'requested', 'grabbed', 'imported')",
+                    chunk,
+                ).fetchall()
+                found.update(str(r[0]) for r in rows if r[0])
+        return found
+
     @staticmethod
     def _item_event_row(row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
@@ -1028,9 +1046,22 @@ class HistoryPresenter:
             "details": details,
         }
 
-    def present_origin(self, event: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    def present_origin(
+        self,
+        event: Optional[dict[str, Any]],
+        *,
+        has_files: bool = False,
+        fallback_created_at: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
         if event is None:
-            return None
+            if not has_files:
+                return None
+            return {
+                "trigger": TRIGGER_SCAN,
+                "trigger_label": "In your library before TrackSeerr tracked it",
+                "actor_display": "Library scan",
+                "created_at": _iso(fallback_created_at) if fallback_created_at else None,
+            }
         return {
             "trigger": event.get("trigger"),
             "trigger_label": self._trigger_label(event),

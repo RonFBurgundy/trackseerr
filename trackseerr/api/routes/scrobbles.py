@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from trackseerr.api.dependencies import (
     get_config,
@@ -20,6 +21,7 @@ from trackseerr.api.dependencies import (
     get_db,
     require_admin,
 )
+from trackseerr.api.routes.account import account_user_or_acting_key
 from trackseerr.api.schemas.scrobbles import (
     AuthUrl,
     LastfmComplete,
@@ -38,6 +40,7 @@ from trackseerr import listenbrainz_auth, local_auth
 from trackseerr.config import Config
 from trackseerr.internal_auth import HEADER_SIGNATURE
 from trackseerr.models import UserListen, UserScrobbleConfig
+from trackseerr.redaction import safe_exc
 from trackseerr.scrobbling import (
     build_lastfm_client,
     forward_listen,
@@ -162,13 +165,15 @@ def _redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
 
 
-def _public_config(row: dict[str, Any], username: Optional[str]) -> dict[str, Any]:
-    return UserScrobbleConfig.from_row(row, username=username).to_dict()
+def _public_config(
+    row: dict[str, Any], username: Optional[str], import_state: Optional[dict[str, Any]]
+) -> dict[str, Any]:
+    return UserScrobbleConfig.from_row(row, username=username, import_state=import_state).to_dict()
 
 
 def _config_for_user(db: Database, user_id: str, username: Optional[str]) -> dict[str, Any]:
     row = db.get_scrobble_config(user_id) or {"user_id": user_id, "scrobbling_enabled": True}
-    return _public_config(row, username)
+    return _public_config(row, username, db.get_listenbrainz_history_state(user_id))
 
 
 def _mask_key(key: str) -> str:
@@ -190,6 +195,7 @@ def _is_admin(user: dict[str, Any]) -> bool:
 
 class ScrobbleConfigUpdate(BaseModel):
     scrobbling_enabled: Optional[bool] = None
+    listenbrainz_import_enabled: Optional[bool] = None
     listenbrainz_token: Optional[str] = None
     unlink_lastfm: bool = False
 
@@ -212,6 +218,8 @@ def _apply_config_update(
     sent = body.model_fields_set
     if body.scrobbling_enabled is not None:
         fields["scrobbling_enabled"] = body.scrobbling_enabled
+    if body.listenbrainz_import_enabled is not None:
+        fields["listenbrainz_import_enabled"] = body.listenbrainz_import_enabled
     if body.unlink_lastfm:
         fields["lastfm_username"] = None
         fields["lastfm_session_key"] = None
@@ -239,7 +247,11 @@ def _apply_config_update(
             fields["lastfm_username"] = (body.lastfm_username or "").strip() or None
         if "lastfm_session_key" in sent:
             fields["lastfm_session_key"] = (body.lastfm_session_key or "").strip() or None
+    previous = db.get_scrobble_config(user_id) or {}
     db.upsert_scrobble_config(user_id, **fields)
+    if "listenbrainz_username" in fields and fields["listenbrainz_username"] != previous.get("listenbrainz_username"):
+        # another account (or none): its history has to be backfilled from the start
+        db.delete_listenbrainz_history_state(user_id)
     if "listenbrainz_token" in fields or "listenbrainz_username" in fields:
         listenbrainz_auth.reset()
 
@@ -275,22 +287,167 @@ def _extract_webhook_payload(content_type: str, body: bytes) -> dict[str, Any]:
     return payload
 
 
+def _plex_client_for(rec: Any) -> Optional[Any]:
+    """Return the PlexClient for ``rec`` from cache or by building its adapter, or None."""
+    from trackseerr.media_servers import registry
+
+    adapter = registry.cached_adapter(rec)
+    if adapter is None:
+        adapter = registry.build_adapter(rec)
+    plex_extras = getattr(adapter, "plex_extras", None) if adapter is not None else None
+    return plex_extras() if callable(plex_extras) else None
+
+
 def _match_plex_webhook_record(
     plex_records: list[Any], payload: dict[str, Any]
 ) -> Optional[Any]:
-    """Match ``payload['Server']['uuid']`` to an already-built Plex adapter's record without connecting."""
-    from trackseerr.media_servers import registry
-
+    """Match ``payload['Server']['uuid']`` to a configured Plex adapter's record."""
     server_info = payload.get("Server") if isinstance(payload.get("Server"), dict) else {}
     server_uuid = str(server_info.get("uuid") or "").strip()
     if not server_uuid:
         return None
     for rec in plex_records:
-        adapter = registry.cached_adapter(rec)
-        plex_extras = getattr(adapter, "plex_extras", None) if adapter is not None else None
-        if callable(plex_extras) and plex_extras().machine_identifier == server_uuid:
+        client = _plex_client_for(rec)
+        if client is not None and client.machine_identifier == server_uuid:
             return rec
     return None
+
+
+def _fetch_plex_track_path(config: Config, matched_rec: Any, rating_key: Any) -> str:
+    """Best-effort lookup of a Plex track's first media part file path."""
+    del config
+    if rating_key in (None, ""):
+        return ""
+    import requests
+    from plexapi.exceptions import PlexApiException
+
+    client = _plex_client_for(matched_rec)
+    if client is None:
+        return ""
+    try:
+        item = client.server.fetchItem(int(rating_key))
+        media = getattr(item, "media", None) or []
+        parts = (getattr(media[0], "parts", None) or []) if media else []
+        return str(getattr(parts[0], "file", "") or "") if parts else ""
+    except (PlexApiException, requests.RequestException, ValueError) as exc:
+        logger.debug("Failed to fetch Plex item path: %s", safe_exc(exc))
+        return ""
+
+
+def _parse_webhook_rating(payload: dict[str, Any]) -> Optional[float]:
+    """Parse Plex webhook ``rating`` as a float (0.0 when cleared/missing), or None if invalid."""
+    raw = payload.get("rating")
+    if raw is None:
+        return 0.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_rate_user(
+    db: Database,
+    matched_rec: Any,
+    plex_records: list[Any],
+    installed: bool,
+    account: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Resolve the TrackSeerr user for a Plex ``media.rate`` webhook."""
+    title = str(account.get("title") or "").strip()
+    if title:
+        title_cf = title.casefold()
+        for link in db.list_server_user_links(server_id=matched_rec.id):
+            if str(link.get("server_username") or "").strip().casefold() == title_cf:
+                linked_user = db.get_user(str(link["user_id"]))
+                if linked_user is not None and not linked_user.get("disabled"):
+                    return linked_user
+    owner_is_admin = _resolve_owner_is_admin(matched_rec, plex_records, installed)
+    return resolve_plex_user(
+        db,
+        account.get("id"),
+        account.get("title"),
+        admin_username=get_cached_admin_username(db) if owner_is_admin else None,
+        owner_is_admin=owner_is_admin,
+    )
+
+
+def _handle_plex_rate(
+    db: Database,
+    config: Config,
+    matched_rec: Any,
+    plex_records: list[Any],
+    installed: bool,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Handle a Plex ``media.rate`` webhook event for low-rating issue reporting."""
+    from trackseerr.media_servers import registry
+    from trackseerr.rating_issues import RatedTrack, flag_rating
+
+    meta = payload.get("Metadata") if isinstance(payload.get("Metadata"), dict) else {}
+    if (
+        matched_rec is None
+        or matched_rec.kind != "plex"
+        or registry.ROLE_RATING_ISSUES not in matched_rec.roles
+        or meta.get("type") != "track"
+    ):
+        return {"status": "ignored"}
+
+    rating_key = str(meta.get("ratingKey") or "").strip()
+    rating = _parse_webhook_rating(payload)
+    if not rating_key or rating is None:
+        return {"status": "ignored"}
+
+    account = payload.get("Account") if isinstance(payload.get("Account"), dict) else {}
+    user = _resolve_rate_user(db, matched_rec, plex_records, installed, account)
+    if user is None:
+        return {"status": "ignored"}
+
+    if not (0 < rating <= matched_rec.rating_issue_max_stars * 2):
+        flag = db.get_rating_flag(matched_rec.id, user["id"], rating_key)
+        if flag is not None and not flag.get("clear_requested"):
+            db.delete_rating_flag(matched_rec.id, user["id"], rating_key)
+        return {"status": "ignored"}
+
+    path = _fetch_plex_track_path(config, matched_rec, rating_key)
+    rt = RatedTrack(
+        item_id=rating_key,
+        stars=rating / 2,
+        title=str(meta.get("title") or ""),
+        artist=str(meta.get("originalTitle") or meta.get("grandparentTitle") or ""),
+        album=str(meta.get("parentTitle") or ""),
+        path=path,
+    )
+    issue_id = flag_rating(db, matched_rec, user, rt, create_issue=True)
+    if issue_id is None:
+        return {"status": "known"}
+    return {"status": "flagged", "issue_id": issue_id}
+
+
+async def _read_webhook_body(request: Request) -> bytes:
+    """Read and size-cap the incoming Plex webhook request body."""
+    too_large = HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Payload too large")
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            if int(declared) > MAX_WEBHOOK_BYTES:
+                raise too_large
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Content-Length") from exc
+    chunks: list[bytes] = []
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > MAX_WEBHOOK_BYTES:
+            raise too_large
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _has_webhook_role(rec: Any) -> bool:
+    """Return True if the server record accepts Plex webhook events."""
+    from trackseerr.media_servers import registry
+
+    return registry.ROLE_SCROBBLES in rec.roles or registry.ROLE_RATING_ISSUES in rec.roles
 
 
 def _resolve_owner_is_admin(
@@ -329,32 +486,25 @@ async def plex_webhook(
         if installed
         else []
     )
-    if installed and not any(registry.ROLE_SCROBBLES in rec.roles for rec in plex_records):
+    if installed and not any(_has_webhook_role(rec) for rec in plex_records):
         return {"status": "ignored"}
 
-    too_large = HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Payload too large")
-    declared = request.headers.get("content-length")
-    if declared is not None:
-        try:
-            if int(declared) > MAX_WEBHOOK_BYTES:
-                raise too_large
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Content-Length") from exc
-    chunks: list[bytes] = []
-    received = 0
-    async for chunk in request.stream():
-        received += len(chunk)
-        if received > MAX_WEBHOOK_BYTES:
-            raise too_large
-        chunks.append(chunk)
-    body = b"".join(chunks)
+    body = await _read_webhook_body(request)
     try:
         payload = _extract_webhook_payload(request.headers.get("content-type", ""), body)
     except ValueError as exc:
         logger.warning("Rejected malformed Plex webhook: %s", exc)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed webhook payload") from exc
 
-    matched_rec = _match_plex_webhook_record(plex_records, payload) if installed else None
+    matched_rec = (
+        await run_in_threadpool(_match_plex_webhook_record, plex_records, payload)
+        if installed
+        else None
+    )
+    if payload.get("event") == "media.rate":
+        return await run_in_threadpool(
+            _handle_plex_rate, db, config, matched_rec, plex_records, installed, payload
+        )
     if matched_rec is not None and registry.ROLE_SCROBBLES not in matched_rec.roles:
         return {"status": "ignored"}
 
@@ -531,7 +681,7 @@ def lastfm_complete(
 @router.get("/config", response_model=ScrobbleConfig, response_model_exclude_unset=True, summary="Own scrobble configuration (masked)")
 def get_my_config(
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     return _config_for_user(db, current_user["id"], current_user.get("username"))
 
@@ -540,7 +690,7 @@ def get_my_config(
 def update_my_config(
     body: ScrobbleConfigUpdate,
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     _apply_config_update(db, current_user["id"], body, admin=False)
     return _config_for_user(db, current_user["id"], current_user.get("username"))
@@ -551,8 +701,10 @@ def list_user_configs(
     db: Database = Depends(get_db),
     admin: dict[str, Any] = Depends(require_admin),
 ) -> list[dict[str, Any]]:
+    states = db.list_listenbrainz_history_states()
     return [
-        _public_config(row, row.get("username")) for row in db.list_scrobble_configs()
+        _public_config(row, row.get("username"), states.get(str(row["user_id"])))
+        for row in db.list_scrobble_configs()
     ]
 
 
@@ -576,7 +728,7 @@ def list_my_listens(
     offset: int = Query(default=0, ge=0),
     user_id: Optional[str] = Query(default=None),
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(get_current_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> list[dict[str, Any]]:
     target_id = current_user["id"]
     if user_id and str(user_id) != str(current_user["id"]):

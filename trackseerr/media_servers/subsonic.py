@@ -845,11 +845,9 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
             for s in songs
         ]
 
-    def iter_library_files(self) -> Iterator[ServerFileRef]:
-        """Every song via ``search3`` with an empty query, paged on ``songOffset``. Paths are relative to the music
-        folder. Raises :class:`MediaServerUnsupported` when the server's songs carry no ``path``."""
+    def _iter_all_songs(self) -> Iterator[list[dict[str, Any]]]:
+        """Walk every song via ``search3`` with an empty query, yielding one page of raw song dicts at a time."""
         offset = 0
-        first = True
         while True:
             body = self._request(
                 "search3",
@@ -863,6 +861,16 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
             )
             result = body.get("searchResult3")
             songs = [x for x in (result.get("song") if isinstance(result, dict) else None) or [] if isinstance(x, dict)]
+            yield songs
+            if len(songs) < _FILE_PAGE:
+                return
+            offset += len(songs)
+
+    def iter_library_files(self) -> Iterator[ServerFileRef]:
+        """Every song via ``search3`` with an empty query, paged on ``songOffset``. Paths are relative to the music
+        folder. Raises :class:`MediaServerUnsupported` when the server's songs carry no ``path``."""
+        first = True
+        for songs in self._iter_all_songs():
             if first and songs and not any(x.get("path") for x in songs):
                 detail = "server does not expose file paths"
                 raise MediaServerUnsupported(detail, safe_detail=detail)
@@ -880,9 +888,41 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
                     album=str(song.get("album") or ""),
                     container=container,
                 )
-            if len(songs) < _FILE_PAGE:
+
+    def iter_rated_songs(self, max_stars: int) -> Iterator[dict[str, Any]]:
+        """Raw song dicts the signed-in account rated from 1 to ``max_stars`` stars (``userRating``)."""
+        for songs in self._iter_all_songs():
+            for song in songs:
+                rating = song.get("userRating")
+                if isinstance(rating, (int, float)) and 0 < rating <= max_stars:
+                    yield song
+
+    def iter_rated_albums(self, max_stars: int) -> Iterator[dict[str, Any]]:
+        """Raw album dicts the signed-in account rated from 1 to ``max_stars`` stars (``userRating``)."""
+        offset = 0
+        while True:
+            body = self._request(
+                "getAlbumList2",
+                [("type", "alphabeticalByName"), ("size", _FILE_PAGE), ("offset", offset)],
+            )
+            result = body.get("albumList2")
+            albums = [a for a in (result.get("album") if isinstance(result, dict) else None) or [] if isinstance(a, dict)]
+            for album in albums:
+                rating = album.get("userRating")
+                if isinstance(rating, (int, float)) and 0 < rating <= max_stars:
+                    yield album
+            if len(albums) < _FILE_PAGE:
                 return
-            offset += len(songs)
+            offset += len(albums)
+
+    def get_album(self, album_id: str) -> Optional[dict[str, Any]]:
+        """The raw album dict with its ``song`` list (``getAlbum``), or None when the album is gone."""
+        try:
+            body = self._request("getAlbum", [("id", album_id)])
+        except MediaServerNotFound:
+            return None
+        album = body.get("album")
+        return album if isinstance(album, dict) else None
 
     def last_scan_at(self) -> Optional[datetime]:
         body = self._request("getScanStatus")
@@ -1095,9 +1135,12 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
         return created_id, True
 
     def set_rating(self, item_id: str, rating: int) -> None:
-        """Rate an artist, album or song 1-5 stars as the account this adapter is signed in with (``setRating``)."""
-        if not 1 <= int(rating) <= 5:
-            raise ValueError(f"rating must be between 1 and 5, got {rating}")
+        """Rate an artist, album or song 1-5 stars as the account this adapter is signed in with (``setRating``).
+
+        A rating of 0 clears it.
+        """
+        if not 0 <= int(rating) <= 5:
+            raise ValueError(f"rating must be between 0 and 5, got {rating}")
         self._request("setRating", [("id", item_id), ("rating", int(rating))], mutating=True)
 
     def delete_playlist(self, playlist_id: str) -> None:

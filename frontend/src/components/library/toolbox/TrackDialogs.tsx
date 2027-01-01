@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type { TrackItem } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ConfirmDialog } from '@/components/ui';
@@ -13,6 +13,8 @@ import { DeleteFilesModal } from '../DeleteFilesModal';
 import { ItemHistoryModal } from '../ItemHistoryModal';
 import { RenameModal } from '../RenameModal';
 import { RetagModal } from '../RetagModal';
+import { IssueClosePrompt } from '../IssueClosePrompt';
+import { useCloseIssuesPrompt, type CloseIssuesScope } from '@/hooks/useCloseIssuesPrompt';
 import type { TrackToolboxHost } from './hosts';
 import { trackArtistName, trackExcludedWithAlbum, trackExcludedWithArtist } from './tools';
 import type { UseToolboxReturn } from './useToolbox';
@@ -52,6 +54,8 @@ const ViewReportDialog: React.FC<ViewReportProps> = ({ track, host, issues, onCl
 export const TrackDialogs: React.FC<TrackDialogsProps> = ({ track, host, toolbox }) => {
   const { dialog, closeDialog } = toolbox;
   const { onToast, onChanged, issues } = host;
+  const closePrompt = useCloseIssuesPrompt(host.isAdmin, onToast);
+  const pendingCloseCheckRef = useRef<CloseIssuesScope | null>(null);
   const [removeBusy, setRemoveBusy] = useState<boolean>(false);
   const artist = trackArtistName(track, host);
   const albumId = host.parent?.albumId ?? track.album_id ?? null;
@@ -103,20 +107,32 @@ export const TrackDialogs: React.FC<TrackDialogsProps> = ({ track, host, toolbox
       {dialog === 'rename-file' && (
         <RenameModal
           scope={{ trackId: String(track.id), trackTitle: track.title ?? undefined }}
-          onClose={closeDialog}
+          onClose={() => {
+            const captured = pendingCloseCheckRef.current;
+            pendingCloseCheckRef.current = null;
+            closeDialog();
+            if (captured) void closePrompt.check(captured);
+          }}
           onRenamed={() => {
             onToast('File renamed', 'ok');
             onChanged();
+            pendingCloseCheckRef.current = { trackId: String(track.id) };
           }}
         />
       )}
       {dialog === 'retag-file' && (
         <RetagModal
           scope={{ trackId: String(track.id), trackTitle: track.title ?? undefined }}
-          onClose={closeDialog}
+          onClose={() => {
+            const captured = pendingCloseCheckRef.current;
+            pendingCloseCheckRef.current = null;
+            closeDialog();
+            if (captured) void closePrompt.check(captured);
+          }}
           onRetagged={() => {
             onToast('File retagged', 'ok');
             onChanged();
+            pendingCloseCheckRef.current = { trackId: String(track.id) };
           }}
         />
       )}
@@ -133,6 +149,14 @@ export const TrackDialogs: React.FC<TrackDialogsProps> = ({ track, host, toolbox
       {dialog === 'manual-search' && (
         <ManualSearchModal target={searchTarget} onClose={closeDialog} onToast={onToast} onGrabbed={onChanged} onRejected={onChanged} />
       )}
+      <IssueClosePrompt
+        pending={closePrompt.pending}
+        comment={closePrompt.comment}
+        onCommentChange={closePrompt.setComment}
+        busy={closePrompt.busy}
+        onConfirm={() => void closePrompt.closeAll()}
+        onDismiss={closePrompt.dismiss}
+      />
       {dialog === 'exclude' && (
         <ExcludeConfirm
           isOpen

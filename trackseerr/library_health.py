@@ -879,7 +879,8 @@ def _execute(db: Any, server: Optional[Any], music_root: Path, now: datetime) ->
     )
     run["server_kind"] = ", ".join(label for _, label, _, _ in results)
     run["disk_files"] = max((c["disk_files"] for _, _, _, c in results), default=0)
-    run["server_files"] = sum(c["server_files"] for _, _, _, c in results)
+    run["server_files"] = max((c["server_files"] for _, _, _, c in results), default=0)
+    run["server_counts"] = [{"server": label, "files": c["server_files"]} for _, label, _, c in results]
     run["unindexed"] = sum(1 for r in rows if r["kind"] == KIND_UNINDEXED)
     run["stale"] = sum(1 for r in rows if r["kind"] == KIND_STALE)
     run["mapping_auto"] = any(c["mapping_auto"] for _, _, _, c in results)

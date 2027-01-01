@@ -172,7 +172,8 @@ CREATE TABLE library_health_runs (
                 server_files INTEGER NOT NULL DEFAULT 0,
                 unindexed INTEGER NOT NULL DEFAULT 0,
                 stale INTEGER NOT NULL DEFAULT 0,
-                error TEXT
+                error TEXT,
+                server_counts TEXT
             );
 CREATE TABLE lidarr_settings (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -188,6 +189,15 @@ CREATE TABLE lidarr_settings (
                 auto_trickle_interval_minutes INTEGER NOT NULL DEFAULT 30,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             , monitor_option TEXT NOT NULL DEFAULT 'all', tag_ids TEXT NOT NULL DEFAULT '[]', prefer_singles INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE listenbrainz_history_state (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                newest_ts INTEGER,
+                oldest_ts INTEGER,
+                backfill_done INTEGER NOT NULL DEFAULT 0,
+                last_run_at TEXT,
+                last_error TEXT,
+                imported_total INTEGER NOT NULL DEFAULT 0
+            );
 CREATE TABLE login_attempts (key TEXT NOT NULL, attempted_at INTEGER NOT NULL);
 CREATE TABLE mb_id_redirects (
                 old_id TEXT PRIMARY KEY,
@@ -243,12 +253,36 @@ CREATE TABLE media_servers (
                 use_users INTEGER NOT NULL DEFAULT 1,
                 use_scrobbles INTEGER NOT NULL DEFAULT 1,
                 use_ratings INTEGER NOT NULL DEFAULT 0,
+                use_rating_issues INTEGER NOT NULL DEFAULT 0,
+                rating_issue_max_stars INTEGER NOT NULL DEFAULT 1,
+                rating_issue_existing INTEGER NOT NULL DEFAULT 1,
+                rating_issue_clear_on_fix INTEGER NOT NULL DEFAULT 1,
+                rating_issue_albums INTEGER NOT NULL DEFAULT 0,
                 is_login INTEGER NOT NULL DEFAULT 0,
                 path_mapping_json TEXT NOT NULL DEFAULT '',
                 link_url TEXT NOT NULL DEFAULT '',
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            );
+CREATE TABLE media_rating_flags (
+                server_id TEXT NOT NULL,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                item_id TEXT NOT NULL,
+                stars REAL NOT NULL,
+                track_id TEXT,
+                issue_id TEXT,
+                clear_requested INTEGER NOT NULL DEFAULT 0,
+                first_seen_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                PRIMARY KEY (server_id, user_id, item_id)
+            );
+CREATE TABLE media_rating_sweeps (
+                server_id TEXT NOT NULL,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                seeded_at TEXT NOT NULL,
+                last_swept_at TEXT NOT NULL,
+                PRIMARY KEY (server_id, user_id)
             );
 CREATE TABLE "native_metadata_profiles" (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -600,7 +634,7 @@ CREATE TABLE user_scrobble_configs (
                 listenbrainz_username TEXT,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            );
+            , listenbrainz_import_enabled INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE artist_tags (
                 artist_id TEXT NOT NULL REFERENCES library_artists(id) ON DELETE CASCADE,
                 tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
@@ -1059,7 +1093,9 @@ CREATE INDEX idx_lib_health_findings_group ON library_health_findings(group_key)
 CREATE UNIQUE INDEX idx_artist_links_library ON artist_links(library_artist_id) WHERE library_artist_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_artist_links_discovery ON artist_links(discovery_id) WHERE discovery_id IS NOT NULL;
 CREATE INDEX idx_issue_comments_issue ON issue_comments(issue_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_media_issues_track ON media_issues(track_id);
 CREATE INDEX idx_media_issues_album ON media_issues(album_id);
+CREATE INDEX IF NOT EXISTS idx_media_rating_flags_issue ON media_rating_flags(issue_id);
 CREATE INDEX idx_item_events_track ON item_events(track_id, created_at);
 CREATE INDEX idx_item_events_album ON item_events(album_id, created_at);
 CREATE INDEX idx_item_events_artist ON item_events(artist_id, created_at);

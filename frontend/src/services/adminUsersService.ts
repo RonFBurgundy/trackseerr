@@ -123,6 +123,18 @@ export async function deleteAdminUser(id: string, confirmUsername: string): Prom
   });
 }
 
+export async function mergeAdminUser(
+  id: string,
+  intoUserId: string,
+  confirmUsername: string
+): Promise<Schema<'AdminUserMergeResult'>> {
+  const body: Schema<'MergeAdminUserBody'> = {
+    into_user_id: intoUserId,
+    confirm_username: confirmUsername,
+  };
+  return apiRequest<Schema<'AdminUserMergeResult'>>(`${base(id)}/merge`, { method: 'POST', body });
+}
+
 export async function restoreAdminUser(id: string): Promise<void> {
   await apiRequest<unknown>(`${base(id)}/restore`, { method: 'POST' });
 }

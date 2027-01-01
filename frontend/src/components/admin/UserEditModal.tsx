@@ -8,6 +8,7 @@ import {
   StatusMessage,
   TactileSwitch,
   TapeDeckButton,
+  ToastBanner,
   inputClass,
 } from '@/components/ui';
 import {
@@ -208,6 +209,18 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
   const [deleteBusy, setDeleteBusy] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [unlinkingServerId, setUnlinkingServerId] = useState<string | null>(null);
+  const [mergeOpen, setMergeOpen] = useState<boolean>(false);
+  const [mergeTargetId, setMergeTargetId] = useState<string>('');
+  const [mergeName, setMergeName] = useState<string>('');
+  const [mergeBusy, setMergeBusy] = useState<boolean>(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const [mergedMessage, setMergedMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!mergedMessage) return undefined;
+    const timer = window.setTimeout(() => setMergedMessage(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [mergedMessage]);
 
   const userId = user?.id;
   useEffect(() => {
@@ -221,11 +234,16 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
     // Re-seed only when a different user is opened or the server copy changes identity.
   }, [userId]);
 
-  if (!user) return null;
+  // The panel keeps this component mounted with no user, so the toast outlives the closed modals.
+  const mergedToast = mergedMessage ? <ToastBanner message={mergedMessage} tone="ok" /> : null;
+
+  if (!user) return mergedToast;
 
   const isSelf = String(currentUserId) === user.id;
   const isLocal = user.auth_type === 'local';
   const userIsAdmin = (permissions & PERMISSION_ADMIN) !== 0;
+  const mergeTargets = adminHook.users.filter((u) => u.id !== user.id && !u.disabled);
+  const mergeTarget = mergeTargets.find((u) => u.id === mergeTargetId);
 
   const run = async (fn: () => Promise<void>, okMsg: string) => {
     setError(null);
@@ -277,8 +295,28 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
     }
   };
 
+  const handleMerge = async () => {
+    if (!mergeTarget) return;
+    setMergeBusy(true);
+    setMergeError(null);
+    try {
+      await adminHook.merge(user.id, mergeTarget.id, mergeName);
+      setMergeOpen(false);
+      setMergeName('');
+      setMergedMessage(`Merged ${user.username} into ${mergeTarget.username}`);
+      // Server links moved to the target user.
+      void serverLinksHook?.reload();
+      onClose();
+    } catch (err: unknown) {
+      setMergeError(errorMessage(err, 'Failed to merge user'));
+    } finally {
+      setMergeBusy(false);
+    }
+  };
+
   return (
     <>
+      {mergedToast}
       <ObsidianModal
         isOpen
         onClose={onClose}
@@ -500,6 +538,20 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
                 <TapeDeckButton
                   type="button"
                   size="sm"
+                  onClick={() => {
+                    setMergeTargetId('');
+                    setMergeName('');
+                    setMergeError(null);
+                    setMergeOpen(true);
+                  }}
+                >
+                  Merge into another user…
+                </TapeDeckButton>
+              )}
+              {!isSelf && (
+                <TapeDeckButton
+                  type="button"
+                  size="sm"
                   variant="danger"
                   onClick={() => {
                     setDeleteName('');
@@ -563,6 +615,69 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
             className={inputClass}
           />
           {deleteError && <StatusMessage variant="error">{deleteError}</StatusMessage>}
+        </div>
+      </ObsidianModal>
+
+      <ObsidianModal
+        isOpen={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        title="Merge user"
+        maxWidth="sm:max-w-md"
+        footer={
+          <>
+            <TapeDeckButton type="button" onClick={() => setMergeOpen(false)}>
+              Cancel
+            </TapeDeckButton>
+            <TapeDeckButton
+              type="button"
+              variant="danger"
+              disabled={!mergeTarget || mergeName !== user.username || mergeBusy}
+              onClick={handleMerge}
+              icon={mergeBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}
+            >
+              Merge and delete
+            </TapeDeckButton>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <FormField
+            label="Merge into"
+            htmlFor="merge-user-target"
+            hint="Moves this user's requests, issues, history, favourites and server links to the chosen user, then deletes this user. Where both have the same item, the chosen user's copy is kept. This can't be undone."
+          >
+            <select
+              id="merge-user-target"
+              name="merge-user-target"
+              value={mergeTargetId}
+              onChange={(e) => setMergeTargetId(e.target.value)}
+              className={inputClass}
+            >
+              <option value="">Choose a user</option>
+              {mergeTargets.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.username}
+                  {u.email ? ` (${u.email})` : ''}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <p className="text-xs font-mono text-[var(--text-secondary)]">
+            Type <span className="text-[var(--text-primary)] font-bold">{user.username}</span> to
+            confirm.
+          </p>
+          <input
+            id="merge-user-confirm"
+            name="merge-user-confirm"
+            type="text"
+            aria-label="Type the username to confirm"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={mergeName}
+            onChange={(e) => setMergeName(e.target.value)}
+            className={inputClass}
+          />
+          {mergeError && <StatusMessage variant="error">{mergeError}</StatusMessage>}
         </div>
       </ObsidianModal>
     </>

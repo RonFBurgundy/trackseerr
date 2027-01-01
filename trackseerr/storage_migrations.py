@@ -136,6 +136,12 @@ class MigrationsMixin:
                 (144, self._migration_v144),
                 (145, self._migration_v145),
                 (146, self._migration_v146),
+                (147, self._migration_v147),
+                (148, self._migration_v148),
+                (149, self._migration_v149),
+                (150, self._migration_v150),
+                (151, self._migration_v151),
+                (152, self._migration_v152),
             ]
 
             applied = 0
@@ -1044,6 +1050,98 @@ class MigrationsMixin:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_tracks_owned_album ON library_tracks(album_id) WHERE has_file = 1")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_albums_monitored_id ON library_albums(monitored, id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_artists_monitored_id ON library_artists(monitored, id)")
+
+    def _migration_v147(self, cur: sqlite3.Cursor) -> None:
+        """v147: low-rating issues: per-server switch, star threshold, existing-ratings switch; rating flag + sweep tables."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        cols = {row[1] for row in cur.fetchall()}
+        additions = (
+            ("use_rating_issues", "INTEGER NOT NULL DEFAULT 0"),
+            ("rating_issue_max_stars", "INTEGER NOT NULL DEFAULT 1"),
+            ("rating_issue_existing", "INTEGER NOT NULL DEFAULT 1"),
+        )
+        for col_name, col_def in additions:
+            if col_name not in cols:
+                cur.execute(f"ALTER TABLE media_servers ADD COLUMN {col_name} {col_def}")
+
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS media_rating_flags ("
+            "server_id TEXT NOT NULL, "
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "item_id TEXT NOT NULL, "
+            "stars REAL NOT NULL, "
+            "track_id TEXT, "
+            "issue_id TEXT, "
+            "first_seen_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (server_id, user_id, item_id))"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS media_rating_sweeps ("
+            "server_id TEXT NOT NULL, "
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "seeded_at TEXT NOT NULL, "
+            "last_swept_at TEXT NOT NULL, "
+            "PRIMARY KEY (server_id, user_id))"
+        )
+
+    def _migration_v148(self, cur: sqlite3.Cursor) -> None:
+        """v148: clear-on-fix switch for media servers and clear_requested flag on media_rating_flags."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        server_cols = {row[1] for row in cur.fetchall()}
+        if "rating_issue_clear_on_fix" not in server_cols:
+            cur.execute(
+                "ALTER TABLE media_servers ADD COLUMN rating_issue_clear_on_fix INTEGER NOT NULL DEFAULT 1"
+            )
+
+        cur.execute("PRAGMA table_info(media_rating_flags)")
+        flag_cols = {row[1] for row in cur.fetchall()}
+        if "clear_requested" not in flag_cols:
+            cur.execute(
+                "ALTER TABLE media_rating_flags ADD COLUMN clear_requested INTEGER NOT NULL DEFAULT 0"
+            )
+
+    def _migration_v149(self, cur: sqlite3.Cursor) -> None:
+        """v149: add indexes on media_issues(track_id, album_id) and media_rating_flags(issue_id)."""
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_media_issues_track ON media_issues(track_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_media_issues_album ON media_issues(album_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_media_rating_flags_issue ON media_rating_flags(issue_id)")
+
+    def _migration_v150(self, cur: sqlite3.Cursor) -> None:
+        """v150: store per-server file counts as JSON on library_health_runs."""
+        cur.execute("PRAGMA table_info(library_health_runs)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "server_counts" not in cols:
+            cur.execute("ALTER TABLE library_health_runs ADD COLUMN server_counts TEXT")
+
+    def _migration_v151(self, cur: sqlite3.Cursor) -> None:
+        """v151: per-server switch to turn low album ratings into issues."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        server_cols = {row[1] for row in cur.fetchall()}
+        if "rating_issue_albums" not in server_cols:
+            cur.execute("ALTER TABLE media_servers ADD COLUMN rating_issue_albums INTEGER NOT NULL DEFAULT 0")
+
+    def _migration_v152(self, cur: sqlite3.Cursor) -> None:
+        """v152: ListenBrainz history import state and the per-user import switch."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS listenbrainz_history_state (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                newest_ts INTEGER,
+                oldest_ts INTEGER,
+                backfill_done INTEGER NOT NULL DEFAULT 0,
+                last_run_at TEXT,
+                last_error TEXT,
+                imported_total INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        cur.execute("PRAGMA table_info(user_scrobble_configs)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "listenbrainz_import_enabled" not in cols:
+            cur.execute(
+                "ALTER TABLE user_scrobble_configs ADD COLUMN listenbrainz_import_enabled INTEGER NOT NULL DEFAULT 1"
+            )
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {

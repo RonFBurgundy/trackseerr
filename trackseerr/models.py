@@ -35,6 +35,7 @@ class IssueType(StrEnum):
     INCORRECT_TAGS = "incorrect_tags"
     REQUEST_STUCK = "request_stuck"
     PLAYLIST_MATCH = "playlist_match"
+    LOW_RATING = "low_rating"
     OTHER = "other"
 
 
@@ -982,10 +983,33 @@ class UserScrobbleConfig:
     listenbrainz_token: Optional[str] = field(default=None, repr=False)
     listenbrainz_username: Optional[str] = None
     updated_at: Optional[str] = None
+    listenbrainz_import_enabled: bool = True
+    listenbrainz_import_total: Optional[int] = None
+    listenbrainz_import_last_run_at: Optional[str] = None
+    listenbrainz_import_error: Optional[str] = None
+    listenbrainz_import_backfilling: Optional[bool] = None
 
     @classmethod
-    def from_row(cls, row: dict[str, Any], username: Optional[str] = None) -> "UserScrobbleConfig":
+    def from_row(
+        cls,
+        row: dict[str, Any],
+        username: Optional[str] = None,
+        import_state: Optional[dict[str, Any]] = None,
+    ) -> "UserScrobbleConfig":
+        """Build from a config row; ``import_state`` is the user's ListenBrainz history state row, if any."""
+        enabled = bool(row.get("listenbrainz_import_enabled", True))
+        if import_state is None:
+            backfilling = enabled and bool(str(row.get("listenbrainz_username") or "").strip())
+            state: dict[str, Any] = {}
+        else:
+            backfilling = not import_state.get("backfill_done")
+            state = import_state
         return cls(
+            listenbrainz_import_enabled=enabled,
+            listenbrainz_import_total=state.get("imported_total"),
+            listenbrainz_import_last_run_at=state.get("last_run_at"),
+            listenbrainz_import_error=state.get("last_error"),
+            listenbrainz_import_backfilling=backfilling,
             user_id=str(row["user_id"]),
             username=username if username is not None else row.get("username"),
             scrobbling_enabled=bool(row.get("scrobbling_enabled", True)),
@@ -1015,6 +1039,11 @@ class UserScrobbleConfig:
             "listenbrainz_connected": self.listenbrainz_connected,
             "listenbrainz_username": self.listenbrainz_username,
             "updated_at": self.updated_at,
+            "listenbrainz_import_enabled": self.listenbrainz_import_enabled,
+            "listenbrainz_import_total": self.listenbrainz_import_total,
+            "listenbrainz_import_last_run_at": self.listenbrainz_import_last_run_at,
+            "listenbrainz_import_error": self.listenbrainz_import_error,
+            "listenbrainz_import_backfilling": self.listenbrainz_import_backfilling,
         }
 
 

@@ -12,6 +12,7 @@ from trackseerr.api.response_models import ApiModel
 
 class WebhookStatus(ApiModel):
     status: str
+    issue_id: Optional[str] = None
 
 
 class WebhookUrl(ApiModel):
@@ -36,6 +37,11 @@ class ScrobbleConfig(ApiModel):
     listenbrainz_connected: bool
     listenbrainz_username: Optional[str] = None
     updated_at: Optional[str] = None
+    listenbrainz_import_enabled: bool = True
+    listenbrainz_import_total: Optional[int] = None
+    listenbrainz_import_last_run_at: Optional[str] = None
+    listenbrainz_import_error: Optional[str] = None
+    listenbrainz_import_backfilling: Optional[bool] = None
 
 
 class Listen(ApiModel):

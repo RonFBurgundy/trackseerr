@@ -12,7 +12,7 @@ import sqlite3
 from collections.abc import Iterable
 from typing import Any, Optional
 
-from trackseerr.config import MEDIA_SERVER_PLEX, MEDIA_SERVER_SUBSONIC
+from trackseerr.config import MEDIA_SERVER_PLEX, MEDIA_SERVER_SUBSONIC, PLEX_PLACEHOLDER_OWNER_ID
 from trackseerr.media_servers.base import ServerUser
 from trackseerr.redaction import safe_exc
 
@@ -43,6 +43,37 @@ def _find_existing_user(db: Any, username: str, email: str) -> Optional[dict[str
     return None
 
 
+def match_plex_admin(users: Iterable[dict[str, Any]], name: str, email: str) -> Optional[dict[str, Any]]:
+    """The enabled Plex-auth admin (never the placeholder itself) whose username or email is ``name`` or ``email``.
+
+    The placeholder's name can be the owner's email address, so both values are compared against both fields.
+    """
+    wanted = {str(v or "").strip().casefold() for v in (name, email)} - {""}
+    for user in sorted(users, key=lambda u: (str(u.get("created_at") or ""), str(u.get("id") or ""))):
+        if str(user.get("id")) == PLEX_PLACEHOLDER_OWNER_ID or user.get("disabled") or not user.get("is_admin"):
+            continue
+        if str(user.get("auth_type") or MEDIA_SERVER_PLEX) != MEDIA_SERVER_PLEX:
+            continue
+        if wanted & {str(user.get(k) or "").strip().casefold() for k in ("username", "email")}:
+            return user
+    return None
+
+
+def link_plex_placeholder_owner(db: Any, name: str, email: str, server_id: Optional[str]) -> bool:
+    """Handle the owner listed without its plex.tv id: never creates a user.
+
+    Returns True when an existing Plex admin matches. That admin gets a server link only if it has none yet, so a
+    link holding the real Plex id is not replaced by the placeholder.
+    """
+    existing = match_plex_admin(db.list_users(), name, email)
+    if existing is None:
+        logger.info("Plex owner listed without its plex.tv id; it will be added when the owner signs in with Plex")
+        return False
+    if server_id is not None and db.get_server_user_link(existing["id"], server_id) is None:
+        db.link_server_user(existing["id"], server_id, PLEX_PLACEHOLDER_OWNER_ID, name, source="imported")
+    return True
+
+
 def _import_one_user(
     db: Any,
     kind: str,
@@ -54,6 +85,8 @@ def _import_one_user(
     if db.is_tombstoned(user.id):
         return None
     email = str(user.extra.get("email") or "").strip()
+    if kind == MEDIA_SERVER_PLEX and user.id == PLEX_PLACEHOLDER_OWNER_ID:
+        return link_plex_placeholder_owner(db, user.name, email, server_id if has_server_row else None)
     if kind == MEDIA_SERVER_SUBSONIC and db.get_user(user.id) is None:
         existing = _find_existing_user(db, user.name, email)
         if existing is not None:

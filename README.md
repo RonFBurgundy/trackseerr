@@ -103,7 +103,7 @@ Run `docker compose up -d` and open `http://<server-ip>:5250`. Media servers (se
 
 ## Status
 
-1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, the last thing 1.0.0 was waiting on. The newest tagged release is 0.13.7 ("Discovery"), and the `:dev` image has what is coming next.
+1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, the last thing 1.0.0 was waiting on. The newest tagged release is 0.14.3 ("Feedback"), and the `:dev` image has what is coming next.
 
 Settings and the API have held steady since 0.7.7, but until 1.0.0 that is not a promise. Updates only play forward: you can't roll back to an older version, so take a backup before you update.
 
@@ -262,6 +262,8 @@ With Lidarr as the library manager, Lidarr does steps 3 to 5 and TrackSeerr is t
 **Setup:** [Install guide](docs/INSTALL.md) (Docker Compose, folders, networking, reverse proxies, two containers) · [Unraid guide](docs/UNRAID_INSTALL_GUIDE.md) · [Configuration reference](docs/CONFIGURATION.md) (every environment variable) · [Media servers](docs/MEDIA_SERVERS.md) (Plex, Jellyfin, Subsonic, or none)
 
 **Using TrackSeerr:** [Discover and the taste map](docs/DISCOVER.md) · [Bring your listening history](docs/LISTENING_HISTORY.md) (Spotify, YouTube Music) · [Users and requests](docs/USERS_AND_REQUESTS.md) · [Playlists](docs/PLAYLISTS.md) · [Downloading music](docs/ACQUISITION.md) (clients, indexers, profiles, seeding, Lidarr) · [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md) · [Upcoming shows near you](docs/CONCERTS.md) · [Library management](docs/LIBRARY.md) (scanning, importing, tagging, renaming, MusicBrainz linking, quality, cleanup) · [Webhooks for scripts and tools](docs/WEBHOOKS.md)
+
+**Sister project:** [Home Lobby](https://github.com/RonFBurgundy/homelobby) is one site where your users request movies, TV, music and books, with TrackSeerr handling the music. It can also be your secure front door instead of the TrackSeerr gateway: see [Use Home Lobby as the front door](docs/INSTALL.md#use-home-lobby-as-the-front-door).
 
 **Reference:** [Architecture and security](docs/ARCHITECTURE_AND_SECURITY.md) · [External services](docs/EXTERNAL_SERVICES.md) (every outside service, the MusicBrainz mirror, using your own) · [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 

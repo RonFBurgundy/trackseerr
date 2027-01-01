@@ -25,6 +25,7 @@ PL_2 = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 
 class FakeResp:
     def __init__(self, payload: Any = None, status: int = 200, headers: Optional[dict[str, str]] = None):
+        # a payload of None makes ``json()`` raise, like an HTML error page served with HTTP 200
         self._payload = payload
         self.status_code = status
         self.headers = headers or {}
@@ -153,6 +154,37 @@ def test_retry_on_429_then_success_and_exhaustion(_no_sleep):
         with pytest.raises(ImportListError, match="HTTP 500"):
             lastfm.fetch({"username": "u", "api_key": "SECRETKEY", "source": "loved_tracks"})
     assert get.call_count == 4
+
+
+_LOVED = {"username": "u", "api_key": "k", "source": "loved_tracks"}
+
+
+def test_invalid_json_retried_then_success(_no_sleep):
+    with _get([FakeResp(), _lf_tracks([("T", "A", "")], 1, 1)]) as get:
+        items = lastfm.fetch(_LOVED)
+    assert len(items) == 1 and get.call_count == 2
+    _no_sleep.assert_called_once_with(1.0)
+
+
+def test_invalid_json_exhausted_is_transient():
+    with _get([FakeResp()] * 4) as get:
+        with pytest.raises(ImportListError) as exc:
+            lastfm.fetch(_LOVED)
+    assert str(exc.value) == "provider returned invalid JSON"
+    assert exc.value.transient is True and exc.value.status is None
+    assert get.call_count == 4
+
+
+def test_5xx_exhaustion_is_transient_but_404_is_not():
+    with _get([FakeResp(status=500)] * 4):
+        with pytest.raises(ImportListError) as exc:
+            lastfm.fetch(_LOVED)
+    assert exc.value.transient is True
+
+    with _get([FakeResp(status=404)]) as get:
+        with pytest.raises(ImportListError) as exc:
+            lastfm.fetch(_LOVED)
+    assert exc.value.transient is False and get.call_count == 1
 
 
 def test_timeouts_are_passed_and_network_errors_retried():

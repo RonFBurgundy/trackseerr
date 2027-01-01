@@ -1422,6 +1422,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/{user_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Admin User
+         * @description Moves this user's data into another account, then deletes and tombstones it.
+         */
+        post: operations["merge_admin_user_api_admin_users__user_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{user_id}/reset-mfa": {
         parameters: {
             query?: never;
@@ -8579,6 +8599,8 @@ export interface components {
             lastfm_session_key?: string | null;
             /** Lastfm Username */
             lastfm_username?: string | null;
+            /** Listenbrainz Import Enabled */
+            listenbrainz_import_enabled?: boolean | null;
             /** Listenbrainz Token */
             listenbrainz_token?: string | null;
             /** Scrobbling Enabled */
@@ -8625,6 +8647,22 @@ export interface components {
             id: string;
             /** Status */
             status: string;
+        };
+        /** AdminUserMergeResult */
+        AdminUserMergeResult: {
+            /** Dropped */
+            dropped: number;
+            /** Id */
+            id: string;
+            /** Into */
+            into: string;
+            /** Moved */
+            moved: number;
+            /**
+             * Status
+             * @constant
+             */
+            status: "merged";
         };
         /** AdminUserQuotas */
         AdminUserQuotas: {
@@ -11820,7 +11858,7 @@ export interface components {
          * IssueType
          * @enum {string}
          */
-        IssueType: "audio_quality" | "corrupted_file" | "wrong_release" | "missing_tracks" | "incorrect_tags" | "request_stuck" | "playlist_match" | "other";
+        IssueType: "audio_quality" | "corrupted_file" | "wrong_release" | "missing_tracks" | "incorrect_tags" | "request_stuck" | "playlist_match" | "low_rating" | "other";
         /** ItemHistoryEvent */
         ItemHistoryEvent: {
             /** Actor Display */
@@ -12455,6 +12493,11 @@ export interface components {
             /** Id */
             id: number;
             /**
+             * Server Counts
+             * @default []
+             */
+            server_counts: components["schemas"]["LibraryHealthServerCount"][];
+            /**
              * Server Files
              * @default 0
              */
@@ -12480,6 +12523,13 @@ export interface components {
             file_paths: boolean;
             /** Kind */
             kind: string;
+        };
+        /** LibraryHealthServerCount */
+        LibraryHealthServerCount: {
+            /** Files */
+            files: number;
+            /** Server */
+            server: string;
         };
         /** LibraryHealthServerMapping */
         LibraryHealthServerMapping: {
@@ -14342,6 +14392,14 @@ export interface components {
             name: string;
             /** Password */
             password: string;
+            /** Rating Issue Albums */
+            rating_issue_albums: boolean;
+            /** Rating Issue Clear On Fix */
+            rating_issue_clear_on_fix: boolean;
+            /** Rating Issue Existing */
+            rating_issue_existing: boolean;
+            /** Rating Issue Max Stars */
+            rating_issue_max_stars: number;
             /** Sort Order */
             sort_order: number;
             /** Source */
@@ -14350,6 +14408,8 @@ export interface components {
             url: string;
             /** Use Playlists */
             use_playlists: boolean;
+            /** Use Rating Issues */
+            use_rating_issues: boolean;
             /** Use Ratings */
             use_ratings: boolean;
             /** Use Refresh */
@@ -14429,6 +14489,27 @@ export interface components {
              */
             password: string;
             /**
+             * Rating Issue Albums
+             * @description Also turn low album ratings into album issues
+             * @default false
+             */
+            rating_issue_albums: boolean;
+            /**
+             * Rating Issue Clear On Fix
+             * @default true
+             */
+            rating_issue_clear_on_fix: boolean;
+            /**
+             * Rating Issue Existing
+             * @default true
+             */
+            rating_issue_existing: boolean;
+            /**
+             * Rating Issue Max Stars
+             * @default 1
+             */
+            rating_issue_max_stars: number;
+            /**
              * Sort Order
              * @default 0
              */
@@ -14443,6 +14524,11 @@ export interface components {
              * @default true
              */
             use_playlists: boolean;
+            /**
+             * Use Rating Issues
+             * @default false
+             */
+            use_rating_issues: boolean;
             /**
              * Use Ratings
              * @default false
@@ -14516,6 +14602,13 @@ export interface components {
             title: string;
             /** Track Id */
             track_id?: string | null;
+        };
+        /** MergeAdminUserBody */
+        MergeAdminUserBody: {
+            /** Confirm Username */
+            confirm_username: string;
+            /** Into User Id */
+            into_user_id: string;
         };
         /** MetadataProfile */
         MetadataProfile: {
@@ -17038,6 +17131,19 @@ export interface components {
             lastfm_username?: string | null;
             /** Listenbrainz Connected */
             listenbrainz_connected: boolean;
+            /** Listenbrainz Import Backfilling */
+            listenbrainz_import_backfilling?: boolean | null;
+            /**
+             * Listenbrainz Import Enabled
+             * @default true
+             */
+            listenbrainz_import_enabled: boolean;
+            /** Listenbrainz Import Error */
+            listenbrainz_import_error?: string | null;
+            /** Listenbrainz Import Last Run At */
+            listenbrainz_import_last_run_at?: string | null;
+            /** Listenbrainz Import Total */
+            listenbrainz_import_total?: number | null;
             /** Listenbrainz Username */
             listenbrainz_username?: string | null;
             /** Scrobbling Enabled */
@@ -17051,6 +17157,8 @@ export interface components {
         };
         /** ScrobbleConfigUpdate */
         ScrobbleConfigUpdate: {
+            /** Listenbrainz Import Enabled */
+            listenbrainz_import_enabled?: boolean | null;
             /** Listenbrainz Token */
             listenbrainz_token?: string | null;
             /** Scrobbling Enabled */
@@ -18941,6 +19049,8 @@ export interface components {
         };
         /** WebhookStatus */
         WebhookStatus: {
+            /** Issue Id */
+            issue_id?: string | null;
             /** Status */
             status: string;
         };
@@ -21619,6 +21729,41 @@ export interface operations {
             };
         };
     };
+    merge_admin_user_api_admin_users__user_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeAdminUserBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserMergeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reset_admin_user_mfa_api_admin_users__user_id__reset_mfa_post: {
         parameters: {
             query?: never;
@@ -23374,6 +23519,8 @@ export interface operations {
                 status?: string | null;
                 media_title?: string | null;
                 artist?: string | null;
+                track_id?: string | null;
+                album_id?: string | null;
             };
             header?: never;
             path?: never;

@@ -6,6 +6,7 @@ import {
   Ban,
   BookmarkPlus,
   CheckSquare,
+  Compass,
   Copy,
   Disc,
   Disc3,
@@ -68,7 +69,8 @@ export type ToolHandlerKey =
   | 'onOpenMbUnlinked'
   | 'selectAction'
   | 'sortAction'
-  | 'issues';
+  | 'issues'
+  | 'taste';
 
 export interface ToolEnabled {
   disabled: boolean;
@@ -124,6 +126,8 @@ export type ArtistToolId =
   | 'retag'
   | 'where-to-buy'
   | 'open-in'
+  | 'taste-more'
+  | 'taste-hide'
   | 'refresh'
   | 'mb-unlinked'
   | 'exclude';
@@ -582,6 +586,48 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
       })),
     }),
     act: { kind: 'none' },
+  },
+  {
+    id: 'taste-more',
+    entity: 'artist',
+    section: 'library',
+    label: 'More like this',
+    icon: <Compass className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    needs: 'taste',
+    view: (_artist, host) => ({
+      checked: host.taste?.state === 'more',
+      title: 'Mark as favourite and lift similar artists in Discover',
+    }),
+    act: {
+      kind: 'call',
+      call: (_artist, host) => {
+        if (host.taste?.state === 'more') host.taste.onClear();
+        else host.taste?.onMore();
+      },
+    },
+  },
+  {
+    id: 'taste-hide',
+    entity: 'artist',
+    section: 'library',
+    label: 'Not for me',
+    icon: <Compass className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    needs: 'taste',
+    view: (_artist, host) => ({
+      checked: host.taste?.state === 'hidden',
+      title: 'Lower similar artists in Discover',
+    }),
+    act: {
+      kind: 'call',
+      call: (_artist, host) => {
+        if (host.taste?.state === 'hidden') host.taste.onClear();
+        else host.taste?.onHide();
+      },
+    },
   },
   {
     id: 'refresh',

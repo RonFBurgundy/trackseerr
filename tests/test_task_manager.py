@@ -291,6 +291,8 @@ def test_pausable_tasks_are_interval_tasks():
         "inbox_import",
         "backup",
         "update_check",
+        "rating_issue_sweep",
+        "listenbrainz_history",
         "health_check",
         "library_self_heal",
     }

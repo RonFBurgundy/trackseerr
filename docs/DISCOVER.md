@@ -24,7 +24,7 @@ Press **Customize rows** at the top of Discover to move rows around or hide them
 
 ## How picks are chosen
 
-TrackSeerr looks at your listening: the plays it records, your ListenBrainz listening, and any Spotify or YouTube Music history you imported. It also looks at your favourite artists and every time you press **More like this**.
+TrackSeerr looks at your listening: the plays it records (including plays your other players sent to ListenBrainz), your ListenBrainz listening, and any Spotify or YouTube Music history you imported. It also looks at your favourite artists and every time you press **More like this**.
 
 - Artists that several of your favourites point to rank higher.
 - Picks stay in your genres or close ones. TrackSeerr knows which genres are close from a genre family tree on Wikidata.

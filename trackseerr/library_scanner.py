@@ -153,6 +153,7 @@ class _ScanRun:
     art_registered_albums: set[str] = field(default_factory=set)
     art_registered_artists: set[str] = field(default_factory=set)
     newly_created_artist_ids: list[str] = field(default_factory=list)
+    tracks_with_origin: set[str] = field(default_factory=set)
 
 
 class LibraryScanner:
@@ -920,12 +921,51 @@ class LibraryScanner:
         # Batched database write for this chunk
         if pending_files_to_batch:
             run.db.upsert_library_files_batch(pending_files_to_batch)
+            self._record_scan_origin_events(run, pending_files_to_batch)
 
         logger.info(
             "LibraryScanner: Processed %d/%d files...",
             self._status["processed_files"],
             len(run.audio_files),
         )
+
+    @staticmethod
+    def _record_scan_origin_events(run: _ScanRun, files: list[LibraryFile]) -> None:
+        """Records ``added_to_library`` for scanned tracks that do not yet have an origin event."""
+        candidates = [
+            f
+            for f in files
+            if f.file_path not in run.existing_files_map and f.track_id not in run.tracks_with_origin
+        ]
+        if not candidates:
+            return
+        try:
+            existing = run.db.track_ids_with_origin_events([f.track_id for f in candidates])
+        except sqlite3.Error:
+            logger.exception("LibraryScanner: Failed to check existing origin events for chunk")
+            return
+        run.tracks_with_origin.update(existing)
+        batch: list[dict[str, Any]] = []
+        for lib_file in candidates:
+            if lib_file.track_id in run.tracks_with_origin:
+                continue
+            run.tracks_with_origin.add(lib_file.track_id)
+            batch.append(
+                {
+                    "event": "added_to_library",
+                    "track_id": lib_file.track_id,
+                    "trigger": TRIGGER_SCAN,
+                    "trigger_label": "Library scan",
+                    "message": "Found in library scan",
+                    "details": {"path": lib_file.file_path},
+                }
+            )
+        if not batch:
+            return
+        try:
+            run.db.record_item_events_bulk(batch)
+        except sqlite3.Error:
+            logger.exception("LibraryScanner: Failed to record %d scan origin event(s)", len(batch))
 
     def _finish_scan(self, run: _ScanRun) -> None:
         """Finalizes scan by pruning missing files, notifying media servers, and recording completion."""

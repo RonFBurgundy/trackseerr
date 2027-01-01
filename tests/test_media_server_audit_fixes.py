@@ -16,7 +16,12 @@ from trackseerr.admin_bootstrap import ensure_bootstrap_admin
 from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db, get_plex_client, require_core_tier
 from trackseerr.auth import create_session_token, get_or_create_secret_key
-from trackseerr.cli import _Clients, _apply_saved_media_server_settings, _discover_media_server_users
+from trackseerr.cli import (
+    _Clients,
+    _apply_saved_media_server_settings,
+    _discover_media_server_users,
+    _discover_plex_users,
+)
 from trackseerr.config import Config
 from trackseerr.local_login import LoginError, verify_local_login
 from trackseerr.media_servers import (
@@ -95,6 +100,37 @@ def test_plex_import_keeps_plex_admin_semantics(db):
     assert not db.get_user("1002")["is_admin"]
     import_server_users(db, "plex", [jf_user("1001", "owner", admin=False)])
     assert db.get_user("1001")["is_admin"]
+
+
+def _owner_placeholder() -> ServerUser:
+    return ServerUser(id="admin", name="owner@x.tv", is_admin=True, extra={"email": ""})
+
+
+def test_plex_placeholder_owner_links_to_existing_admin(db):
+    with db._lock:
+        db.conn.execute("INSERT INTO media_servers (id, kind, name) VALUES ('srv1', 'plex', 'Plex')")
+        db.conn.commit()
+    db.upsert_user("1001", "owner", "owner@x.tv", is_admin=True)
+    assert import_server_users(db, "plex", [_owner_placeholder()], server_id="srv1") == (1, 0)
+    assert db.get_user("admin") is None
+    assert db.get_server_user_link("1001", "srv1")["server_user_id"] == "admin"
+
+    db.link_server_user("1001", "srv1", "1001", "owner", source="imported")
+    import_server_users(db, "plex", [_owner_placeholder()], server_id="srv1")
+    assert db.get_server_user_link("1001", "srv1")["server_user_id"] == "1001"  # the real id is not replaced
+
+
+def test_plex_placeholder_owner_not_created_when_no_admin(db):
+    db.upsert_user("1002", "owner@x.tv", "owner@x.tv", is_admin=False)
+    assert import_server_users(db, "plex", [_owner_placeholder()]) == (0, 1)
+    assert db.get_user("admin") is None and not db.get_user("1002")["is_admin"]
+
+
+def test_startup_discovery_never_creates_the_placeholder_owner(db):
+    plex = MagicMock()
+    plex.get_home_users.return_value = [{"id": "admin", "username": "owner", "email": "", "is_admin": True}]
+    _discover_plex_users(db, plex)
+    assert db.list_users() == []
 
 
 def test_bootstrap_before_import_keeps_a_usable_local_admin(db, monkeypatch):

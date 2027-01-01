@@ -312,6 +312,7 @@ export interface ScrobbleServerConfigBody {
 export interface ScrobbleConfigBody {
   scrobbling_enabled?: boolean;
   listenbrainz_token?: string | null;
+  listenbrainz_import_enabled?: boolean;
   unlink_lastfm?: boolean;
 }
 
@@ -370,6 +371,7 @@ export type IssueType =
   | 'incorrect_tags'
   | 'request_stuck'
   | 'playlist_match'
+  | 'low_rating'
   | 'other';
 
 export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'wont_fix';
@@ -400,6 +402,8 @@ export interface IssueListFilters {
   status?: IssueStatus;
   media_title?: string;
   artist?: string;
+  track_id?: string;
+  album_id?: string;
 }
 
 export type IssueOpenCount = Schema<'IssueCount'>;
@@ -420,6 +424,7 @@ export const ISSUE_TYPE_LABELS: Record<IssueType, string> = {
   incorrect_tags: 'Incorrect tags',
   request_stuck: 'Request is stuck',
   playlist_match: 'Playlist match',
+  low_rating: 'Rated low',
   other: 'Other',
 };
 
@@ -433,7 +438,7 @@ export const ISSUE_STATUS_LABELS: Record<IssueStatus, string> = {
 export const ISSUE_ACTION_LABELS: Record<IssueAction, string> = {
   retry_request: 'Retry request',
   research: 'Search again',
-  blocklist_and_research: 'Blocklist & search again',
+  blocklist_and_research: 'Reject current release',
   rematch: 'Rematch files',
 };
 
