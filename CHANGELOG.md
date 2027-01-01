@@ -11,6 +11,8 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.14.3] - 2027-01-01 "Feedback"
+
 ### Added
 - **Report a song by rating it low.** Turn it on per Plex server and pick a limit (1 to 5 stars): songs your users rate at or under it in Plexamp or Plex show up in Issues, linked to the song, in that user's name. A new **Low Rating Check** task runs hourly; with Plex Pass the webhook reports ratings at once. Optionally includes songs rated before you turned it on, and clears the star once the issue is fixed.
 - **Rating a song low works on Navidrome and other Subsonic servers too.** Same switch and star limit, checked hourly for each person who saved their own login for that server; the star is cleared once the issue is fixed, unless they've rated the song higher since.
