@@ -71,8 +71,8 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
             <div
               key={dateKey}
               className={`min-h-[110px] p-1.5 flex flex-col gap-1 transition-colors duration-150 ${
-                isCurrentMonth ? 'bg-ink-0f' : 'bg-ink-0a/60 opacity-40'
-              } ${isToday ? 'ring-1 ring-inset ring-amber/60 bg-c-16130d' : ''}`}
+                isToday ? 'bg-c-16130d' : isCurrentMonth ? 'bg-ink-0f' : 'bg-ink-0a/60'
+              }${isCurrentMonth ? '' : ' opacity-40'}${isToday ? ' ring-1 ring-inset ring-amber/60' : ''}`}
             >
               {/* Day header row */}
               <div className="flex items-center justify-between px-1">
