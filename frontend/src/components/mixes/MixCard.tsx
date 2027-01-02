@@ -27,8 +27,8 @@ const TYPE_LABEL: Record<MixConfig['mix_type'], string> = {
 };
 
 const STATUS_COLOR: Record<MixTrackStatus, string> = {
-  available: 'text-[#22c55e]',
-  queued: 'text-[#e5a00d]',
+  available: 'text-c-22c55e',
+  queued: 'text-amber',
   missing: 'text-neutral-500',
 };
 
@@ -142,7 +142,7 @@ export const MixCard: React.FC<MixCardProps> = ({
     <MachinedCard className="p-3 sm:p-4 space-y-4 w-full">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-micro font-mono uppercase tracking-wider text-[#e5a00d]">
+          <div className="text-micro font-mono uppercase tracking-wider text-amber">
             {TYPE_LABEL[mix.mix_type]}
           </div>
           <div className="text-sm sm:text-base font-bold text-white truncate">{mix.name}</div>
@@ -165,7 +165,7 @@ export const MixCard: React.FC<MixCardProps> = ({
           className="flex items-center justify-between text-xs uppercase font-mono tracking-wider text-neutral-300 mb-1.5"
         >
           <span>Familiar hits ↔ Deep discoveries</span>
-          <span className="text-[#e5a00d]">{ratio}%</span>
+          <span className="text-amber">{ratio}%</span>
         </label>
         <RangeSlider
           id={`${uid}-ratio`}
@@ -202,7 +202,7 @@ export const MixCard: React.FC<MixCardProps> = ({
               const v = Math.min(90, Math.max(1, Number(e.target.value) || mix.seed_window_days));
               if (v !== mix.seed_window_days) void onUpdate(mix.id, { seed_window_days: v });
             }}
-            className="w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]"
+            className="w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber"
           />
         </div>
         <div>
@@ -224,7 +224,7 @@ export const MixCard: React.FC<MixCardProps> = ({
               const v = Math.min(100, Math.max(0, Number(e.target.value) || 0));
               if (v !== mix.max_weekly_acquisitions) void onUpdate(mix.id, { max_weekly_acquisitions: v });
             }}
-            className="w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d] disabled:opacity-50"
+            className="w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber disabled:opacity-50"
           />
         </div>
       </div>
@@ -318,7 +318,7 @@ export const MixCard: React.FC<MixCardProps> = ({
       </ConfirmDialog>
 
       {result && (
-        <div className="border-t border-[#222222] pt-3 space-y-1 text-xs font-mono text-neutral-300">
+        <div className="border-t border-ink-22 pt-3 space-y-1 text-xs font-mono text-neutral-300">
           <div className="text-neutral-500">Last run: {formatTimestamp(result.generated_at)}</div>
           <div>
             {result.total} tracks, {result.available} available, {result.missing} missing,{' '}
@@ -340,9 +340,9 @@ export const MixCard: React.FC<MixCardProps> = ({
       )}
 
       {preview && (
-        <div className="border-t border-[#222222] pt-3">
+        <div className="border-t border-ink-22 pt-3">
           <div className="text-xs uppercase font-mono text-neutral-400 mb-2">Preview ({preview.length})</div>
-          <ul className="max-h-64 overflow-y-auto divide-y divide-[#222222]">
+          <ul className="max-h-64 overflow-y-auto divide-y divide-ink-22">
             {preview.map((t, i) => (
               <li key={`${t.artist}-${t.title}-${i}`} className="py-1.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -357,11 +357,11 @@ export const MixCard: React.FC<MixCardProps> = ({
       )}
 
       {!preview && result && result.tracks.length > 0 && (
-        <details className="border-t border-[#222222] pt-3">
+        <details className="border-t border-ink-22 pt-3">
           <summary className="text-xs uppercase font-mono text-neutral-400 cursor-pointer min-h-[36px] sm:min-h-0 flex items-center">
             Last result tracks
           </summary>
-          <ul className="max-h-64 overflow-y-auto divide-y divide-[#222222] mt-2">
+          <ul className="max-h-64 overflow-y-auto divide-y divide-ink-22 mt-2">
             {result.tracks.map((t, i) => (
               <li key={`${t.artist}-${t.title}-${i}`} className="py-1.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">

@@ -35,7 +35,7 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
         <X className="h-4 w-4" />
       </button>
       <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 p-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4 sm:p-4">
-        <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-[4px] border-2 border-[#e5a00d]/70 bg-[#1a1a1a] shadow-xl sm:h-36 sm:w-36">
+        <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-[4px] border-2 border-amber/70 bg-ink-1a shadow-xl sm:h-36 sm:w-36">
           {tiles.length >= 4 ? (
             <div className="grid h-full w-full grid-cols-2 grid-rows-2">
               {tiles.map((url) => (
@@ -43,12 +43,12 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
               ))}
             </div>
           ) : (
-            <Heart className="h-10 w-10 text-[#e5a00d]" />
+            <Heart className="h-10 w-10 text-amber" />
           )}
         </div>
         <div className="flex min-w-0 flex-col justify-between gap-2 pr-8">
           <div className="min-w-0">
-            <span className="font-mono text-micro uppercase tracking-widest text-[#e5a00d]">For you</span>
+            <span className="font-mono text-micro uppercase tracking-widest text-amber">For you</span>
             <h2 className="font-mono text-[length:calc(17px*var(--text-scale,1))] font-black leading-tight tracking-tight text-white sm:text-3xl">
               Make Discover yours
             </h2>

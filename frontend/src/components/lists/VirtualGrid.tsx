@@ -48,7 +48,7 @@ const DEFAULT_PLACEHOLDER = (_index: number, lite?: LiteRow): React.ReactNode =>
     return (
       <div
         aria-busy="true"
-        className="w-full rounded-[4px] border border-[#222222] bg-[#141414] overflow-hidden"
+        className="w-full rounded-[4px] border border-ink-22 bg-ink-14 overflow-hidden"
       >
         <div className="aspect-square w-full bg-[var(--bg-surface-elevated)]" aria-hidden="true" />
         <div className="p-1.5 space-y-0.5">
@@ -62,9 +62,9 @@ const DEFAULT_PLACEHOLDER = (_index: number, lite?: LiteRow): React.ReactNode =>
   }
   return (
     <div className="w-full space-y-2" aria-hidden="true">
-      <div className="aspect-square w-full rounded-[4px] bg-[#1a1a1a] animate-pulse" />
-      <div className="h-2.5 w-4/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
-      <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse" />
+      <div className="aspect-square w-full rounded-[4px] bg-ink-1a animate-pulse" />
+      <div className="h-2.5 w-4/5 rounded-[2px] bg-ink-1d animate-pulse" />
+      <div className="h-2 w-3/5 rounded-[2px] bg-ink-19 animate-pulse" />
     </div>
   );
 };
@@ -186,7 +186,7 @@ export function VirtualGrid<T>({
   return (
     <ListViewportContext.Provider value={viewport}>
       <div ref={wrapperRef} className="relative flex items-stretch gap-1.5">
-        <div className="flex-1 min-w-0 border border-[#222222] rounded-[4px] bg-[#141414] overflow-hidden">
+        <div className="flex-1 min-w-0 border border-ink-22 rounded-[4px] bg-ink-14 overflow-hidden">
           <div
             ref={setScrollEl}
             tabIndex={0}

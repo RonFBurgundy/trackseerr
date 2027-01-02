@@ -142,7 +142,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
                 type="button"
                 size="sm"
                 collapseLabel
-                icon={<BookmarkPlus className="h-3.5 w-3.5 text-[#e5a00d]" />}
+                icon={<BookmarkPlus className="h-3.5 w-3.5 text-amber" />}
                 disabled={count === 0 || barBusy}
                 title="Add the selected albums to a collection"
                 onClick={() => void actions.picker.openBulk(actions.selectedIds)}
@@ -316,7 +316,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
                   onChange={(e) => setExcludeReason(e.target.value)}
                   disabled={actions.busy}
                   placeholder="e.g. Disliked artist, low quality release"
-                  className="w-full h-9 sm:h-8 px-2.5 text-compact font-mono bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-neutral-200 placeholder:text-neutral-600 focus:border-[#e5a00d] focus:outline-none transition-colors"
+                  className="w-full h-9 sm:h-8 px-2.5 text-compact font-mono bg-ink-0d border border-ink-2a rounded-[3px] text-neutral-200 placeholder:text-neutral-600 focus:border-amber focus:outline-none transition-colors"
                 />
               </div>
             </div>

@@ -11,6 +11,15 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.14.4] - 2027-01-02 "Lights"
+
+### Added
+- **Brightness and Contrast settings.** Settings > Account > Display has two new rows, saved in each browser. **Brightness** is like turning the lights on: backgrounds lift a little and text gets clearly brighter. **Contrast: Lower** takes the glare off bright white text for light-sensitive eyes; **Higher** makes dim labels and borders stand out. On Default, the app looks exactly as before.
+
+### Fixed
+- **Switches that are on show their amber glow again**, and the calendar's highlight for today no longer goes missing.
+- **Log warnings about a misbehaving list or chart service now say which service it is.**
+
 ## [0.14.3] - 2027-01-01 "Feedback"
 
 ### Added

@@ -35,7 +35,7 @@ interface FormatPreviewSamplesProps {
 const FormatPreviewSamples: React.FC<FormatPreviewSamplesProps> = ({ preview }) => {
   if (!preview) return null;
   return (
-    <div className="rounded-[3px] border border-[#1f1f1f] bg-[#0a0a0a] p-2.5 space-y-1.5">
+    <div className="rounded-[3px] border border-ink-1f bg-ink-0a p-2.5 space-y-1.5">
       {preview.warnings.map((w) => (
         <div key={w} className="flex items-start gap-1.5 text-tiny text-amber-400 font-mono">
           <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
@@ -116,7 +116,7 @@ const FIELDS: FieldSpec[] = [
 ];
 
 const INPUT_CLASS =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d] font-mono';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber font-mono';
 const LABEL_CLASS = 'block text-xs uppercase font-mono tracking-wider text-neutral-300 mb-1.5';
 const PREVIEW_DEBOUNCE_MS = 300;
 
@@ -261,14 +261,14 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
     <div className="space-y-5">
       <div>
         <div className="flex items-center gap-2 mb-2">
-          <Wand2 className="h-3.5 w-3.5 text-[#e5a00d]" />
+          <Wand2 className="h-3.5 w-3.5 text-amber" />
           <span className="text-xs uppercase font-mono tracking-wider text-neutral-300">Presets</span>
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
             aria-label="Naming token help"
             title="Show accepted tokens and what they produce"
-            className="ml-auto flex items-center gap-1 text-tiny font-mono text-neutral-400 hover:text-[#e5a00d]"
+            className="ml-auto flex items-center gap-1 text-tiny font-mono text-neutral-400 hover:text-amber"
           >
             <HelpCircle className="h-4 w-4" />
             Tokens
@@ -283,8 +283,8 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
               onClick={() => onChange(presetPatch(preset))}
               className={`text-tiny font-mono px-2.5 py-1 rounded-[3px] border transition-colors ${
                 activePreset === name
-                  ? 'border-[#e5a00d] text-[#e5a00d] bg-[#e5a00d]/10'
-                  : 'border-[#2a2a2a] text-neutral-300 hover:border-[#e5a00d]/60'
+                  ? 'border-amber text-amber bg-amber/10'
+                  : 'border-ink-2a text-neutral-300 hover:border-amber/60'
               }`}
             >
               {name}
@@ -324,7 +324,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
                     key={token}
                     type="button"
                     onClick={() => insertToken(field.key, token)}
-                    className="text-micro font-mono px-1.5 py-0.5 rounded-[3px] bg-[#161616] border border-[#2a2a2a] text-neutral-400 hover:text-white hover:border-[#e5a00d]/60"
+                    className="text-micro font-mono px-1.5 py-0.5 rounded-[3px] bg-ink-16 border border-ink-2a text-neutral-400 hover:text-white hover:border-amber/60"
                   >
                     {token}
                   </button>
@@ -346,7 +346,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
         return <React.Fragment key={field.key}>{block}</React.Fragment>;
       })}
 
-      <div className="pt-3 border-t border-[#1f1f1f] space-y-3">
+      <div className="pt-3 border-t border-ink-1f space-y-3">
         <h5 className="text-xs font-bold uppercase font-mono text-white">Compilations</h5>
 
         <div className="space-y-2">

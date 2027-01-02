@@ -147,8 +147,8 @@ const TargetPills: React.FC<TargetPillsProps> = ({
             onClick={() => onToggle(uIdStr)}
             className={`target-pill px-2.5 py-1 rounded-[3px] text-xs font-mono transition-all ${
               isTarget
-                ? 'bg-[#e5a00d]/20 border border-[#e5a00d] text-[#e5a00d]'
-                : 'bg-[#121212] border border-[#222222] text-neutral-500 hover:text-neutral-300'
+                ? 'bg-amber/20 border border-amber text-amber'
+                : 'bg-ink-12 border border-ink-22 text-neutral-500 hover:text-neutral-300'
             } ${!canEdit ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
           >
             {u.username}
@@ -250,7 +250,7 @@ const SyncTargetsSection: React.FC<SyncTargetsSectionProps> = ({
   };
 
   return (
-    <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
+    <div className="space-y-2 pt-3 border-t border-ink-1f">
       {users.length > 1 ? (
         <>
           <button
@@ -258,7 +258,7 @@ const SyncTargetsSection: React.FC<SyncTargetsSectionProps> = ({
             aria-expanded={isOpen}
             aria-controls={containerId}
             onClick={onToggleOpen}
-            className="w-full min-h-[44px] flex items-center justify-between text-left rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+            className="w-full min-h-[44px] flex items-center justify-between text-left rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
           >
             <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">
               Sync Targets
@@ -275,7 +275,7 @@ const SyncTargetsSection: React.FC<SyncTargetsSectionProps> = ({
             </div>
           </button>
           {playlist.targets.length === 0 && (
-            <p className="text-tiny font-mono text-[#e5a00d]">
+            <p className="text-tiny font-mono text-amber">
               Not pushed to {serverLabel} — no users assigned
             </p>
           )}
@@ -287,7 +287,7 @@ const SyncTargetsSection: React.FC<SyncTargetsSectionProps> = ({
             Sync Targets
           </span>
           {playlist.targets.length === 0 && (
-            <p className="text-tiny font-mono text-[#e5a00d]">
+            <p className="text-tiny font-mono text-amber">
               Not pushed to {serverLabel} — no users assigned
             </p>
           )}
@@ -320,8 +320,8 @@ const ServerPills: React.FC<ServerPillsProps> = ({
             onClick={() => onToggle(s.id)}
             className={`target-pill px-2.5 py-1 rounded-[3px] text-xs font-mono transition-all cursor-pointer ${
               isIncluded
-                ? 'bg-[#e5a00d]/20 border border-[#e5a00d] text-[#e5a00d]'
-                : 'bg-[#121212] border border-[#222222] text-neutral-500 hover:text-neutral-300'
+                ? 'bg-amber/20 border border-amber text-amber'
+                : 'bg-ink-12 border border-ink-22 text-neutral-500 hover:text-neutral-300'
             }`}
           >
             {s.name}
@@ -355,13 +355,13 @@ const SyncServersSection: React.FC<SyncServersSectionProps> = ({
   const serverStates = playlist.server_states ?? [];
 
   return (
-    <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
+    <div className="space-y-2 pt-3 border-t border-ink-1f">
       <button
         type="button"
         aria-expanded={isOpen}
         aria-controls={containerId}
         onClick={onToggleOpen}
-        className="w-full min-h-[44px] flex items-center justify-between text-left rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+        className="w-full min-h-[44px] flex items-center justify-between text-left rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
       >
         <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">
           Servers
@@ -625,7 +625,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                 aria-label={lidarrMode ? SMART_LIDARR_HINT : 'Create smart collection'}
                 title={lidarrMode ? SMART_LIDARR_HINT : 'Create smart collection'}
                 collapseLabel
-                icon={<Sparkles className="h-3.5 w-3.5 text-[#e5a00d]" />}
+                icon={<Sparkles className="h-3.5 w-3.5 text-amber" />}
               >
                 Smart collection
               </TapeDeckButton>
@@ -652,7 +652,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                 aria-label="Match Memory overrides"
                 title="Match Memory overrides"
                 collapseLabel
-                icon={<History className="h-3.5 w-3.5 text-[#e5a00d]" />}
+                icon={<History className="h-3.5 w-3.5 text-amber" />}
               >
                 Match Memory
               </TapeDeckButton>
@@ -756,7 +756,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                           setSelectedMissingPlaylistName(pl.name);
                         }}
                         title={`View ${missingCount} missing track${missingCount === 1 ? '' : 's'}`}
-                        className="focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[3px]"
+                        className="focus:outline-none focus-visible:ring-1 focus-visible:ring-amber rounded-[3px]"
                       >
                         <StatusChip tone="attention">{missingCount} missing</StatusChip>
                       </button>
@@ -771,7 +771,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                 </div>
 
               {isListeningService(pl.service) ? (
-                <div className="space-y-1.5 pt-3 border-t border-[#1f1f1f]">
+                <div className="space-y-1.5 pt-3 border-t border-ink-1f">
                   {canAutoRequest && onSetAutoRequest ? (
                     <TactileSwitch
                       id={`pl-auto-${pl.id}`}
@@ -788,7 +788,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                 </div>
               ) : isSmartCollection(pl) ? null : (
                 onSetMonitorMode && (
-                  <div className="space-y-1.5 pt-3 border-t border-[#1f1f1f]">
+                  <div className="space-y-1.5 pt-3 border-t border-ink-1f">
                     <label
                       htmlFor={`pl-mode-${pl.id}`}
                       className="text-micro uppercase tracking-wider text-neutral-400 font-mono"
@@ -812,7 +812,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
 
               {/* Target Users Assignment: only meaningful when a media server receives the playlist */}
               {hasMediaServer && !canTargetUsers && (
-                <p className="pt-3 border-t border-[#1f1f1f] text-tiny font-mono text-neutral-500">
+                <p className="pt-3 border-t border-ink-1f text-tiny font-mono text-neutral-500">
                   Pushed to the configured {serverLabel} account.
                 </p>
               )}
@@ -864,7 +864,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
               )}
 
                 {/* Actions */}
-                <div className="flex items-center justify-between pt-2 border-t border-[#1f1f1f]">
+                <div className="flex items-center justify-between pt-2 border-t border-ink-1f">
                   {isSmartCollection(pl) ? (
                     isAdmin ? (
                       <SmartCollectionCardActions
@@ -996,7 +996,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                 value={playlistName}
                 onChange={(e) => setPlaylistName(e.target.value)}
                 placeholder="e.g. Synthwave Night Drive"
-                className="w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]"
+                className="w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber"
               />
               </div>
             )}
@@ -1029,7 +1029,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                       if (importError) setImportError(null);
                     }}
                     placeholder="https://open.spotify.com/playlist/..., https://www.deezer.com/playlist/... or https://music.youtube.com/playlist?list=..."
-                    className="w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]"
+                    className="w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber"
                   />
                   <p className="text-tiny text-neutral-500 font-mono mt-1">
                     Keyless Spotify: No Spotify API Key Needed!
@@ -1057,13 +1057,13 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                   value={pastedTracks}
                   onChange={(e) => setPastedTracks(e.target.value)}
                   placeholder={`Kavinsky - Nightcall\nGunship - Tech Noir\nCarpenter Brut - Turbo Killer`}
-                  className="w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-[#e5a00d]"
+                  className="w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-amber"
                 />
               </div>
             )}
 
             {importTab === 'listening' && (
-              <div className="p-3 bg-[#161616] border border-[#222222] rounded-[3px] space-y-3 text-xs text-neutral-300 font-mono">
+              <div className="p-3 bg-ink-16 border border-ink-22 rounded-[3px] space-y-3 text-xs text-neutral-300 font-mono">
                 <p>
                   Build a playlist from your own Last.fm or ListenBrainz account: loved tracks, top tracks or
                   generated playlists such as Weekly Jams. Missing tracks are listed only unless you opt in to
@@ -1084,9 +1084,9 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
             )}
 
             {importTab === 'helper' && (
-              <div className="p-3 bg-[#161616] border border-[#222222] rounded-[3px] space-y-3 text-xs text-neutral-300 font-mono">
+              <div className="p-3 bg-ink-16 border border-ink-22 rounded-[3px] space-y-3 text-xs text-neutral-300 font-mono">
                 <div>
-                  <p className="font-bold text-[#e5a00d]">1-Click Browser Bookmarklet</p>
+                  <p className="font-bold text-amber">1-Click Browser Bookmarklet</p>
                   <p className="mt-1 text-neutral-400">
                     Drag this helper to your bookmarks toolbar to instantly export any playlist
                     from Spotify Web Player or Deezer directly into TrackSeerr with 1 click.
@@ -1097,10 +1097,10 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                     href={bookmarkletCode}
                     draggable
                     onClick={(e) => e.preventDefault()}
-                    className="inline-flex items-center gap-2 px-3 py-2 rounded-[3px] bg-[#1f1f1f] border border-[#383838] border-b-[#111111] text-xs font-semibold uppercase tracking-wider text-white hover:text-[#e5a00d] cursor-grab active:cursor-grabbing shadow-[0_2px_0_#050505] transition-colors"
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-[3px] bg-ink-1f border border-ink-38 border-b-ink-11 text-xs font-semibold uppercase tracking-wider text-white hover:text-amber cursor-grab active:cursor-grabbing shadow-[0_2px_0_#050505] transition-colors"
                     title="Drag this button to your browser bookmarks toolbar"
                   >
-                    <Play className="h-3.5 w-3.5 text-[#e5a00d]" />
+                    <Play className="h-3.5 w-3.5 text-amber" />
                     Send to TrackSeerr
                   </a>
                 </div>
@@ -1108,7 +1108,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                   <p className="text-micro text-neutral-500 uppercase tracking-wider font-semibold">
                     Or copy bookmarklet URL:
                   </p>
-                  <div className="p-2 bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-tiny select-all break-all text-neutral-300">
+                  <div className="p-2 bg-ink-0d border border-ink-2a rounded-[3px] text-tiny select-all break-all text-neutral-300">
                     {bookmarkletCode}
                   </div>
                 </div>

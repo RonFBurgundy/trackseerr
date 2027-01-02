@@ -278,7 +278,7 @@ const TrackRowMobile: React.FC<TrackRowMobileProps> = React.memo(
     return (
       <>
         <ListRow
-          className="border-l-2 border-l-[#242424] bg-[#111111]"
+          className="border-l-2 border-l-ink-24 bg-ink-11"
           tone={isExcluded ? 'dim' : 'default'}
           leading={
             <div className="flex items-center gap-1">
@@ -630,7 +630,7 @@ const AlbumRowMobile: React.FC<AlbumRowMobileProps> = React.memo(
               onClick={() => onOpenAlbum(albumId)}
               tabIndex={-1}
               aria-label={`Open album ${albumTitle}`}
-              className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
             >
               <CoverImage
                 src={album.cover_url ? sizedArtUrl(album.cover_url, 64) : null}
@@ -662,7 +662,7 @@ const AlbumRowMobile: React.FC<AlbumRowMobileProps> = React.memo(
           onClick={() => onToggleAlbum(albumId)}
           aria-expanded={isExpanded}
           aria-label={isExpanded ? `Hide songs for ${albumTitle}` : `Show songs for ${albumTitle}`}
-          className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] after:absolute after:-inset-1 after:content-['']"
+          className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-amber after:absolute after:-inset-1 after:content-['']"
         >
           <ChevronDown
             className={`h-4 w-4 transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
@@ -682,14 +682,14 @@ const AlbumRowMobile: React.FC<AlbumRowMobileProps> = React.memo(
           className="cursor-pointer"
         >
           <ListRow
-            className="border-l-2 border-l-[#2a2a2a] bg-[#131313]"
+            className="border-l-2 border-l-ink-2a bg-ink-13"
             tone={isExcluded ? 'dim' : 'default'}
             leading={leading}
             title={
               <button
                 type="button"
                 onClick={() => onOpenAlbum(albumId)}
-                className="block max-w-full cursor-pointer truncate text-left hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                className="block max-w-full cursor-pointer truncate text-left hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                 aria-label={`Open album ${albumTitle}`}
               >
                 {albumTitle}
@@ -874,7 +874,7 @@ const ArtistAlbumsBlockMobile: React.FC<ArtistAlbumsBlockMobileProps> = React.me
     }
 
     return (
-      <div className="flex flex-col gap-1 px-1.5 py-1.5 bg-[#0f0f0f] border-b border-[#222222]">
+      <div className="flex flex-col gap-1 px-1.5 py-1.5 bg-ink-0f border-b border-ink-22">
         {sortedAlbums.map((album) => {
           const albumId = String(album.id);
           return (
@@ -1048,7 +1048,7 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
               onClick={() => onOpenArtist(artistId)}
               tabIndex={-1}
               aria-label={`Open artist ${artist.name}`}
-              className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
             >
               <CoverImage
                 src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
@@ -1088,7 +1088,7 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
             <button
               type="button"
               onClick={() => onOpenArtist(artistId)}
-              className="block max-w-full cursor-pointer truncate text-left hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              className="block max-w-full cursor-pointer truncate text-left hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
               aria-label={`Open artist ${artist.name}`}
             >
               {artist.name}
@@ -1310,7 +1310,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
               if (!isRowToggleClick(e)) return;
               onCollapse(artistId, e.currentTarget);
             }}
-            className={`sticky top-0 pointer-events-auto w-full overflow-hidden bg-[#121212] border-b border-[#2a2a2a] cursor-pointer ${
+            className={`sticky top-0 pointer-events-auto w-full overflow-hidden bg-ink-12 border-b border-ink-2a cursor-pointer ${
               animatingHeight ? 'transition-[height] duration-[250ms] ease-out motion-reduce:transition-none' : ''
             }`}
           >
@@ -1330,7 +1330,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                     tabIndex={-1}
                     aria-label={`Open artist ${artist.name}`}
                     style={{ height: 'min(100%, calc(400% * (1 - var(--hero-p, 0))))' }}
-                    className="pointer-events-auto absolute inset-x-0 top-0 block w-full cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="pointer-events-auto absolute inset-x-0 top-0 block w-full cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                   >
                     <CoverImage
                       src={artist.image_url ? sizedArtUrl(artist.image_url, 500) : null}
@@ -1342,7 +1342,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                       className="h-full w-full object-cover"
                       fallback={
                         <div
-                          className="flex h-full w-full items-center justify-center bg-[#181818] text-neutral-700"
+                          className="flex h-full w-full items-center justify-center bg-ink-18 text-neutral-700"
                           aria-hidden="true"
                         >
                           <User className="h-14 w-14" />
@@ -1382,7 +1382,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                     }}
                     tabIndex={-1}
                     aria-label={`Open artist ${artist.name}`}
-                    className="pointer-events-auto block shrink-0 cursor-pointer overflow-hidden rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="pointer-events-auto block shrink-0 cursor-pointer overflow-hidden rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                     style={{
                       width: 'calc(32px * var(--hero-p, 0))',
                       height: '32px',
@@ -1413,7 +1413,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                       e.stopPropagation();
                       onOpenArtist(artistId);
                     }}
-                    className="pointer-events-auto block max-w-full truncate text-left text-sm font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="pointer-events-auto block max-w-full truncate text-left text-sm font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                     title={`Open artist: ${artist.name}`}
                     aria-label={`Open artist ${artist.name}`}
                   >
@@ -1467,7 +1467,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                   aria-expanded={true}
                   aria-label={`Collapse ${artist.name}`}
                   title={`Collapse ${artist.name}`}
-                  className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-300 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] after:absolute after:-inset-1 after:content-['']"
+                  className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-300 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-amber after:absolute after:-inset-1 after:content-['']"
                 >
                   <ChevronUp className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1494,7 +1494,7 @@ interface PlaceholderArtistRowProps {
 
 const PlaceholderArtistRow: React.FC<PlaceholderArtistRowProps> = React.memo(({ lite, artistArt, height }) => (
   <div role="listitem" aria-busy="true" className="px-1.5 py-0.5" style={{ height }}>
-    <div className="rounded-[3px] border border-[#222222] bg-[#141414] min-w-0 h-full flex items-center">
+    <div className="rounded-[3px] border border-ink-22 bg-ink-14 min-w-0 h-full flex items-center">
       <div className="flex items-center gap-2 sm:gap-3 px-2.5 py-1.5 min-w-0 w-full">
         {artistArt && (
           <div className="h-10 w-10 shrink-0 rounded-[3px] bg-obsidian-elevated" aria-hidden="true" />
@@ -1508,8 +1508,8 @@ const PlaceholderArtistRow: React.FC<PlaceholderArtistRowProps> = React.memo(({ 
           </div>
         ) : (
           <div className="min-w-0 flex-1 space-y-2">
-            <div className="h-3 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
-            <div className="h-2.5 w-3/5 rounded-[2px] bg-[#191919] animate-pulse" />
+            <div className="h-3 w-2/5 rounded-[2px] bg-ink-1d animate-pulse" />
+            <div className="h-2.5 w-3/5 rounded-[2px] bg-ink-19 animate-pulse" />
           </div>
         )}
       </div>
@@ -1846,7 +1846,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
   return (
     <ListViewportContext.Provider value={viewport}>
       <div ref={wrapperRef} className="relative flex items-stretch gap-1.5">
-        <div className="flex-1 min-w-0 border border-[#222222] rounded-[4px] bg-[#141414] overflow-hidden">
+        <div className="flex-1 min-w-0 border border-ink-22 rounded-[4px] bg-ink-14 overflow-hidden">
           <div
             ref={setScrollEl}
             tabIndex={0}
@@ -2007,7 +2007,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
             )}
 
             {isSearchMode && searchCapped && (
-              <div className="px-3 py-2 text-xs font-mono text-neutral-500 border-t border-[#1c1c1c]">
+              <div className="px-3 py-2 text-xs font-mono text-neutral-500 border-t border-ink-1c">
                 Showing the first 1,000 matching songs. Type more to narrow it down.
               </div>
             )}

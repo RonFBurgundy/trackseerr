@@ -33,7 +33,7 @@ export const IndexerSeedingFields: React.FC<IndexerSeedingFieldsProps> = ({
   const timePlaceholder = inheritText(globalSeedTimeMinutes, (n) => `${n} min`);
 
   return (
-    <fieldset className="pt-3 border-t border-[#1f1f1f] space-y-3 min-w-0">
+    <fieldset className="pt-3 border-t border-ink-1f space-y-3 min-w-0">
       <legend className="text-xs font-bold uppercase font-mono text-white pr-2">Seeding</legend>
       <p className="text-tiny text-neutral-400 font-mono">
         Private trackers often require a ratio or seed time. TrackSeerr pushes these limits to your torrent client and

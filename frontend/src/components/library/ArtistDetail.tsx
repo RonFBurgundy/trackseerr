@@ -105,7 +105,7 @@ export interface ArtistDetailProps {
 /** 32px icon key: the page actions live inside the hero, so they stay small on every viewport. */
 const ICON_KEY = '!min-h-8 !h-8 !w-8 !p-0 shrink-0';
 const COMPACT_SELECT =
-  "h-8 min-h-8 min-w-0 appearance-none rounded-[3px] border border-[#2a2a2a] bg-[#141414] bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='3'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")] bg-[length:10px] bg-[right_4px_center] bg-no-repeat py-0 pl-1.5 pr-4 text-xs font-mono text-neutral-300 focus:border-[#e5a00d] focus:outline-none disabled:opacity-50";
+  "h-8 min-h-8 min-w-0 appearance-none rounded-[3px] border border-ink-2a bg-ink-14 bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='3'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")] bg-[length:10px] bg-[right_4px_center] bg-no-repeat py-0 pl-1.5 pr-4 text-xs font-mono text-neutral-300 focus:border-amber focus:outline-none disabled:opacity-50";
 
 const SINGLE_TYPES = ['single', 'ep', 'singles', 'eps'];
 const STUDIO_TYPES = ['album', 'studio'];
@@ -186,7 +186,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
     key: `open-in-${link.server_name}-${link.url}`,
     label: `Open in ${link.server_name}`,
-    icon: <PlayCircle className="h-3.5 w-3.5 text-[#e599cf]" />,
+    icon: <PlayCircle className="h-3.5 w-3.5 text-c-e599cf" />,
     onSelect: () => {
       window.open(link.url, '_blank', 'noopener,noreferrer');
     },
@@ -412,11 +412,11 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
         {artist?.banner_url && (
           <div className="absolute inset-0 z-0 pointer-events-none">
             <img src={artist.banner_url} alt="" className="w-full h-full object-cover opacity-20 filter blur-xs" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/85 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-ink-14 via-ink-14/85 to-transparent" />
           </div>
         )}
         <div className="relative z-10 grid grid-cols-[7rem_minmax(0,1fr)] sm:grid-cols-[9rem_minmax(0,1fr)] gap-x-2 gap-y-2 sm:gap-x-4 sm:gap-y-0 p-2 sm:p-4">
-          <div className="relative h-28 w-28 sm:h-36 sm:w-36 sm:row-span-2 rounded-[4px] bg-[#1a1a1a] border-2 border-[#e5a00d]/70 overflow-hidden flex items-center justify-center shadow-xl">
+          <div className="relative h-28 w-28 sm:h-36 sm:w-36 sm:row-span-2 rounded-[4px] bg-ink-1a border-2 border-amber/70 overflow-hidden flex items-center justify-center shadow-xl">
             {artist?.image_url ? (
               <img
                 src={artist.image_url}
@@ -433,7 +433,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           <div className="min-w-0 flex flex-col gap-1.5 sm:gap-2 sm:self-start">
             <div className="flex items-start gap-1.5 min-w-0">
               <div className="min-w-0 flex-1">
-                <span className="hidden sm:block text-micro font-mono uppercase tracking-widest text-[#e5a00d]">
+                <span className="hidden sm:block text-micro font-mono uppercase tracking-widest text-amber">
                   Artist Catalog
                 </span>
                 <h2 className="text-[length:calc(17px*var(--text-scale,1))] sm:text-3xl font-black text-white font-mono tracking-tight leading-tight line-clamp-2 sm:line-clamp-1 break-words text-left">
@@ -476,14 +476,14 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
             >
               {artist?.country && (
                 <span className="snap-start shrink-0 inline-flex h-[22px] items-center gap-1 px-1.5 rounded-[2px] text-tiny font-mono font-bold bg-neutral-800 text-neutral-200 border border-neutral-700">
-                  <Globe className="h-3 w-3 text-[#e5a00d]" />
+                  <Globe className="h-3 w-3 text-amber" />
                   {artist.country}
                 </span>
               )}
               {genreList.map((g) => (
                 <span
                   key={g}
-                  className="snap-start shrink-0 whitespace-nowrap inline-flex h-[22px] items-center px-1.5 rounded-[2px] text-tiny font-mono bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30"
+                  className="snap-start shrink-0 whitespace-nowrap inline-flex h-[22px] items-center px-1.5 rounded-[2px] text-tiny font-mono bg-amber/10 text-amber border border-amber/30"
                 >
                   {g}
                 </span>
@@ -509,7 +509,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                   href={serverLinks[0].url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-[#ba478f]/20 text-[#e599cf] border border-[#ba478f]/40 hover:bg-[#ba478f]/30 transition-colors after:absolute after:-inset-1 after:content-['']"
+                  className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-c-ba478f/20 text-c-e599cf border border-c-ba478f/40 hover:bg-c-ba478f/30 transition-colors after:absolute after:-inset-1 after:content-['']"
                   title={`Open in ${serverLinks[0].server_name}`}
                   aria-label={`Open in ${serverLinks[0].server_name}`}
                 >
@@ -519,7 +519,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               {serverLinks.length > 1 && (
                 <OverflowMenu
                   label="Open in…"
-                  triggerIcon={<PlayCircle className="h-4 w-4 text-[#e599cf]" />}
+                  triggerIcon={<PlayCircle className="h-4 w-4 text-c-e599cf" />}
                   items={openInItems}
                 />
               )}
@@ -528,7 +528,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                   href={`https://musicbrainz.org/artist/${artist.mbid}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-[#ba478f]/20 text-[#e599cf] border border-[#ba478f]/40 hover:bg-[#ba478f]/30 transition-colors after:absolute after:-inset-1 after:content-['']"
+                  className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-c-ba478f/20 text-c-e599cf border border-c-ba478f/40 hover:bg-c-ba478f/30 transition-colors after:absolute after:-inset-1 after:content-['']"
                   title={`MusicBrainz Artist: ${artist.mbid}`}
                   aria-label="Open on MusicBrainz"
                 >
@@ -638,7 +638,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           )}
         </div>
 
-        <div className="relative z-10 flex items-center justify-start gap-2 sm:gap-3 border-t border-[#1f1f1f] bg-black/30 px-2 sm:px-4 py-0.5 sm:py-1 text-tiny leading-4 whitespace-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden font-mono text-neutral-400">
+        <div className="relative z-10 flex items-center justify-start gap-2 sm:gap-3 border-t border-ink-1f bg-black/30 px-2 sm:px-4 py-0.5 sm:py-1 text-tiny leading-4 whitespace-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden font-mono text-neutral-400">
           <span>{artist?.albums?.length || artist?.album_count || 0} Releases</span>
           <span aria-hidden="true">&bull;</span>
           <span>{artist?.track_file_count ?? 0} Tracks in Library</span>
@@ -652,7 +652,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           )}
         </div>
 
-        <div className="relative z-10 flex items-center gap-1.5 border-t border-[#1f1f1f] p-1 sm:p-1.5">
+        <div className="relative z-10 flex items-center gap-1.5 border-t border-ink-1f p-1 sm:p-1.5">
           <TabStrip className="min-w-0 flex-1">
             {visibleTabs.map((t) => (
               <TapeDeckButton key={t.id} size="sm" active={tab === t.id} onClick={() => setTab(t.id)} icon={t.icon}>
@@ -671,7 +671,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           <DiscographyFilter value={filter.text} onChange={filter.setText} onClear={filter.clear} searching={filter.searching} />
         </div>
         {canBulkEdit && !loading && selection.active && (
-          <div className="relative z-10 border-t border-[#1f1f1f] p-1.5">
+          <div className="relative z-10 border-t border-ink-1f p-1.5">
             <AlbumBulkBar
               count={selection.selected.size}
               busy={bulk.busy}

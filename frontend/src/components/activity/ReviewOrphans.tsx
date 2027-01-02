@@ -49,7 +49,7 @@ export const ReviewOrphans: React.FC<ReviewOrphansProps> = React.memo(({ finding
       <p className="text-tiny font-mono text-[var(--text-muted)]">
         Torrents in your client that TrackSeerr did not grab or no longer tracks.
       </p>
-      <div className="rounded-[4px] border border-[#222222] overflow-hidden">
+      <div className="rounded-[4px] border border-ink-22 overflow-hidden">
         {findings.map((f) => {
           const info = orphanInfo(f);
 

@@ -142,7 +142,7 @@ export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albu
           )}
           {!loading && !error && rows.length > 0 && (
             <>
-              <div className="shrink-0 flex items-center gap-2 py-1.5 border-b border-[#222222] text-xs font-mono">
+              <div className="shrink-0 flex items-center gap-2 py-1.5 border-b border-ink-22 text-xs font-mono">
                 <SelectionCheckbox
                   id={selectAllId}
                   name="delete-files-select-all"

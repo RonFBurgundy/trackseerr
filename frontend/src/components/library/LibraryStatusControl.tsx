@@ -44,12 +44,12 @@ const STATUS_OPTIONS: ReadonlyArray<StatusOption> = [
 ];
 
 const PILL_CLASS: Record<LibraryStatus, string> = {
-  missing: 'bg-[#e5a00d] text-black',
+  missing: 'bg-amber text-black',
   collecting: 'bg-[var(--status-collecting)] text-black',
-  monitored: 'bg-[#e5a00d] text-black',
-  upcoming: 'bg-[#e5a00d] text-black',
-  ended: 'bg-[#e5a00d] text-black',
-  upgrade: 'bg-[#bef264] text-black',
+  monitored: 'bg-amber text-black',
+  upcoming: 'bg-amber text-black',
+  ended: 'bg-amber text-black',
+  upgrade: 'bg-c-bef264 text-black',
   done: 'bg-[var(--status-success)] text-black',
   active: 'bg-[var(--status-info)] text-black',
   unmonitored: 'bg-neutral-700 text-white',
@@ -73,7 +73,7 @@ function renderTriggerBadge(value: LibraryStatus | null, count?: number | null):
     );
   }
   if (value === 'upcoming' || value === 'ended' || value === 'monitored') {
-    return <span className="h-1.5 w-1.5 rounded-full bg-[#e5a00d]" />;
+    return <span className="h-1.5 w-1.5 rounded-full bg-amber" />;
   }
   return <MonitorLed state={value} />;
 }

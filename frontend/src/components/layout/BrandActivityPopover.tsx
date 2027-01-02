@@ -35,7 +35,7 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
         aria-label="Background task activity"
         tabIndex={-1}
         style={style}
-        className={`fixed z-50 bg-[#121212] border-[#2a2a2a] shadow-2xl outline-none overflow-y-auto ${
+        className={`fixed z-50 bg-ink-12 border-ink-2a shadow-2xl outline-none overflow-y-auto ${
           isSheet ? 'border-y max-h-[70dvh]' : 'border rounded-[4px] w-80 max-h-[70dvh]'
         }`}
       >
@@ -52,7 +52,7 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
                   <li key={item.task_id} className="min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate text-xs font-mono font-bold text-white">{item.name}</span>
-                      <span className="shrink-0 text-tiny font-mono tabular-nums text-[#e5a00d]">
+                      <span className="shrink-0 text-tiny font-mono tabular-nums text-amber">
                         {started !== null ? formatElapsed(now - started) : '—'}
                       </span>
                     </div>
@@ -63,7 +63,7 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
             </ul>
           )}
         </section>
-        <section className="p-3 border-t border-[#1f1f1f]" aria-label="Recent runs">
+        <section className="p-3 border-t border-ink-1f" aria-label="Recent runs">
           <h3 className="text-micro font-mono font-bold uppercase tracking-wider text-neutral-500">Recent</h3>
           {recent.length === 0 ? (
             <p className="mt-1 text-xs font-mono text-neutral-500">No runs yet.</p>
@@ -81,11 +81,11 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
             </ul>
           )}
         </section>
-        <div className="p-3 border-t border-[#1f1f1f]">
+        <div className="p-3 border-t border-ink-1f">
           <button
             type="button"
             onClick={onOpenTasks}
-            className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-mono font-bold uppercase tracking-wider text-[#e5a00d] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]"
+            className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-mono font-bold uppercase tracking-wider text-amber hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]"
           >
             Open Tasks
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

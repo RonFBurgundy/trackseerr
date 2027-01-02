@@ -144,7 +144,7 @@ const COMPACT_ROW_PX = 64;
 const COMPACT_ROW_META_PX = 72;
 
 export const TONE_CLASS: Record<'warning' | 'error', string> = {
-  warning: 'border-l-[#e5a00d]',
+  warning: 'border-l-amber',
   error: 'border-l-red-500',
 };
 
@@ -157,7 +157,7 @@ const DESKTOP_COMPACT_ROW_ESTIMATE_PX = 28;
 const OVERSCAN_ROWS = 8;
 
 const ROW_GRID =
-  'flex flex-col gap-1.5 lg:gap-3 lg:items-center lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] px-3 py-2.5 border-b border-[#1c1c1c] border-l-2';
+  'flex flex-col gap-1.5 lg:gap-3 lg:items-center lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] px-3 py-2.5 border-b border-ink-1c border-l-2';
 
 interface RowProps<T> {
   item: T;
@@ -270,9 +270,9 @@ function CardInner<T>({
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
-      className={`flex items-center gap-2.5 px-3 border-b border-[#1c1c1c] border-l-2 hover:bg-[#1a1a1a] ${
+      className={`flex items-center gap-2.5 px-3 border-b border-ink-1c border-l-2 hover:bg-ink-1a ${
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
-      } ${selected ? 'bg-[#e5a00d]/5' : 'bg-[#141414]'}`}
+      } ${selected ? 'bg-amber/5' : 'bg-ink-14'}`}
       style={{ minHeight: card.meta.length > 0 ? COMPACT_ROW_META_PX : COMPACT_ROW_PX }}
     >
       {selectable && (
@@ -290,7 +290,7 @@ function CardInner<T>({
         role={clippable ? 'button' : 'cell'}
         tabIndex={clippable ? 0 : undefined}
         aria-expanded={clippable ? textOpen : undefined}
-        className={`min-w-0 flex-1 overflow-hidden py-2 font-mono cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        className={`min-w-0 flex-1 overflow-hidden py-2 font-mono cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-amber rounded-[2px]' : ''}`}
         onClick={handleTextClick}
         onKeyDown={clippable ? handleTextKeyDown : undefined}
       >
@@ -348,16 +348,16 @@ function RowInner<T>(props: RowProps<T>) {
   if (card) return <CardInner {...props} card={card} />;
   const isCompact = density === 'compact';
   const rowBg = selected
-    ? '!bg-[#e5a00d]/5'
+    ? '!bg-[rgb(var(--c-e5a00d))]/5'
     : zebra && rowIndex % 2 === 0
-      ? 'bg-[#111111]'
-      : 'bg-[#141414]';
+      ? 'bg-ink-11'
+      : 'bg-ink-14';
   return (
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
       onClick={onRowClick ? (e) => onRowClick(item, e) : undefined}
-      className={`${ROW_GRID} ${onRowClick ? 'cursor-pointer' : ''} ${isCompact ? 'lg:!py-0 lg:min-h-[28px]' : ''} hover:!bg-[#1a1a1a] ${
+      className={`${ROW_GRID} ${onRowClick ? 'cursor-pointer' : ''} ${isCompact ? 'lg:!py-0 lg:min-h-[28px]' : ''} hover:!bg-[rgb(var(--ink-1a))] ${
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
       } ${rowBg}`}
     >
@@ -427,13 +427,13 @@ const PlaceholderRow: React.FC<{
   zebra?: boolean;
   rowIndex?: number;
 }> = React.memo(({ height, lite, density = 'normal', zebra = false, rowIndex = 0 }) => {
-  const rowBg = zebra && rowIndex % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]';
+  const rowBg = zebra && rowIndex % 2 === 0 ? 'bg-ink-11' : 'bg-ink-14';
   if (lite && (lite.title || lite.subtitle)) {
     return (
       <div
         role="row"
         aria-busy="true"
-        className={`flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent overflow-hidden ${rowBg}`}
+        className={`flex items-center px-3 border-b border-ink-1c border-l-2 border-l-transparent overflow-hidden ${rowBg}`}
         style={{ height }}
       >
         <div className="min-w-0 flex-1 font-mono">
@@ -455,12 +455,12 @@ const PlaceholderRow: React.FC<{
     <div
       role="row"
       aria-busy="true"
-      className={`flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent ${rowBg}`}
+      className={`flex items-center px-3 border-b border-ink-1c border-l-2 border-l-transparent ${rowBg}`}
       style={{ height }}
     >
       <div className="w-full space-y-2">
-        <div className="h-2.5 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
-        <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse lg:hidden" />
+        <div className="h-2.5 w-2/5 rounded-[2px] bg-ink-1d animate-pulse" />
+        <div className="h-2 w-3/5 rounded-[2px] bg-ink-19 animate-pulse lg:hidden" />
       </div>
     </div>
   );
@@ -653,7 +653,7 @@ export function FlatList<T>({
 
   const sortIndicator = (col: FlatListColumn<T>): React.ReactNode => {
     if (!col.sortable || col.key !== sortKey) return null;
-    return sortDir === 'asc' ? <ArrowUp className="h-3 w-3 text-[#e5a00d]" /> : <ArrowDown className="h-3 w-3 text-[#e5a00d]" />;
+    return sortDir === 'asc' ? <ArrowUp className="h-3 w-3 text-amber" /> : <ArrowDown className="h-3 w-3 text-amber" />;
   };
 
   const viewportHeight = virtualizer.scrollRect?.height ?? 0;
@@ -675,7 +675,7 @@ export function FlatList<T>({
   return (
     <ListViewportContext.Provider value={viewport}>
       <div ref={wrapperRef} className="relative flex items-stretch gap-1.5">
-        <div className="flex-1 min-w-0 border border-[#222222] rounded-[4px] bg-[#141414] overflow-hidden" style={gridVars}>
+        <div className="flex-1 min-w-0 border border-ink-22 rounded-[4px] bg-ink-14 overflow-hidden" style={gridVars}>
           <div
             ref={setScrollEl}
             tabIndex={0}
@@ -692,7 +692,7 @@ export function FlatList<T>({
                   role="row"
                   className={`hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 ${
                     density === 'compact' ? 'py-1' : 'py-2'
-                  } bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono`}
+                  } bg-ink-12 border-b border-ink-2a text-micro uppercase tracking-wider text-neutral-400 font-mono`}
                 >
                   {hasSelectColumn && (
                     <div role="columnheader" className="flex items-center justify-center">
@@ -741,7 +741,7 @@ export function FlatList<T>({
 
               {/* Sort bar (all viewports when layout="card", below lg when layout="table") */}
               {(!hideMobileSortBar || selectable) && (
-              <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-2 px-2 ${density === 'compact' ? 'py-1' : 'py-2'} bg-[#121212] border-b border-[#2a2a2a]`}>
+              <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-2 px-2 ${density === 'compact' ? 'py-1' : 'py-2'} bg-ink-12 border-b border-ink-2a`}>
                 {selectable && (
                   <div className="flex items-center gap-1.5 text-micro uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-1">
                     <SelectionCheckbox

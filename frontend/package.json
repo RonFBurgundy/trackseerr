@@ -1,7 +1,7 @@
 {
   "name": "trackseerr-frontend",
   "private": true,
-  "version": "0.14.3",
+  "version": "0.14.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "gen:api": "node scripts/gen-api.mjs",
     "check:api": "node scripts/gen-api.mjs --check",
     "check:ui": "node scripts/check-ui-guard.mjs",
+    "test:unit": "node scripts/run-unit-tests.mjs",
     "test:spotify-parse": "node scripts/test-spotify-parse.mjs",
     "preview": "vite preview"
   },

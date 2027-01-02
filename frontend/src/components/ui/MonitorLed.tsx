@@ -27,11 +27,11 @@ const STATE_LABELS: Record<MonitorLedState, string> = {
 };
 
 const STATE_CLASSES: Record<MonitorLedState, string> = {
-  monitored: 'bg-[#e5a00d] shadow-[0_0_6px_rgba(229,160,13,0.8)]',
+  monitored: 'bg-amber shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)]',
   unmonitored: 'border border-[var(--text-muted)] bg-transparent',
   excluded: 'bg-red-500/80',
-  missing: 'bg-[#e5a00d] shadow-[0_0_6px_rgba(229,160,13,0.8)]',
-  upgrade: 'bg-[radial-gradient(circle_at_35%_30%,#f7fee7_0,#bef264_25%,#84cc16_70%)] shadow-[0_0_6px_rgba(163,230,53,0.75)]',
+  missing: 'bg-amber shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)]',
+  upgrade: 'bg-[radial-gradient(circle_at_35%_30%,rgb(var(--c-f7fee7))_0,rgb(var(--c-bef264))_25%,rgb(var(--c-84cc16))_70%)] shadow-[0_0_6px_rgb(var(--c-a3e635)/0.75)]',
   done: 'bg-[var(--status-success)] shadow-[0_0_6px_var(--status-success)]',
   active: 'bg-[var(--status-info)] led-pulse',
   collecting: 'bg-[var(--status-collecting)] shadow-[0_0_6px_var(--status-collecting)]',

@@ -111,7 +111,7 @@ export const LibrarySearchResults: React.FC<LibrarySearchResultsProps> = ({
         onMouseEnter={() => onHover(i)}
         onClick={() => pick(item)}
         className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[3px] border px-2.5 py-1 ${
-          isActive ? 'border-amber/50 bg-[#151515]' : 'border-[#1e1e1e] bg-[#121212]'
+          isActive ? 'border-amber/50 bg-ink-15' : 'border-ink-1e bg-ink-12'
         }`}
       >
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -135,7 +135,7 @@ export const LibrarySearchResults: React.FC<LibrarySearchResultsProps> = ({
       style={{ top: rect.top, left: rect.left, width: rect.width }}
       // Keep focus in the input while the panel is pressed.
       onMouseDown={(e) => e.preventDefault()}
-      className="fixed z-40 max-h-[60dvh] overflow-y-auto overscroll-y-contain rounded-[4px] border border-[#1f1f1f] bg-[#0d0d0d] p-1.5 shadow-transport-bay"
+      className="fixed z-40 max-h-[60dvh] overflow-y-auto overscroll-y-contain rounded-[4px] border border-ink-1f bg-ink-0d p-1.5 shadow-transport-bay"
     >
       <ul id={listId} role="listbox" aria-label="Library search results" className="flex flex-col gap-0.5">
         {suggestion && renderRow(suggestion)}

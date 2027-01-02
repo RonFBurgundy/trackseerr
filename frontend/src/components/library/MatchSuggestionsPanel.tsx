@@ -40,7 +40,7 @@ const CandidateRow: React.FC<{
   const percent = Math.round(candidate.confidence);
   return (
     <div
-      className="p-2.5 flex flex-col gap-1 hover:bg-[#141414] lg:cursor-pointer"
+      className="p-2.5 flex flex-col gap-1 hover:bg-ink-14 lg:cursor-pointer"
       onClick={
         isDesktop
           ? (e: React.MouseEvent<HTMLElement>) => {
@@ -79,7 +79,7 @@ const CandidateRow: React.FC<{
         </TapeDeckButton>
       </div>
       {open && (
-        <div data-row-control className="border-t border-[#222222] pt-2 font-mono text-tiny flex flex-col gap-2">
+        <div data-row-control className="border-t border-ink-22 pt-2 font-mono text-tiny flex flex-col gap-2">
           {candidate.reasons.length > 0 && (
             <ul className="text-neutral-400 list-disc pl-4 space-y-0.5">
               {candidate.reasons.map((r) => (
@@ -191,7 +191,7 @@ export const MatchSuggestionsPanel: React.FC<MatchSuggestionsPanelProps> = ({
         tabIndex={0}
         role="region"
         aria-label="Possible matches (scrollable)"
-        className="overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c] flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)]"
+        className="overflow-y-auto border border-ink-22 rounded-[4px] bg-ink-0d divide-y divide-ink-1c flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)]"
       >
         {(data?.candidates ?? []).map((c) => (
           <CandidateRow

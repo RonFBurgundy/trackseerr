@@ -14,7 +14,7 @@ export interface DetailHeaderBarProps {
 
 /** Pinned header row of a drill-down page: back key, parent label and the truncated title, in a recessed bay. */
 export const DetailHeaderBar: React.FC<DetailHeaderBarProps> = ({ parentLabel, title, onBack, actions }) => (
-  <div className="tape-transport-bay flex min-w-0 items-center gap-2 rounded-[4px] border border-[#1f1f1f] bg-[#0d0d0d] p-1 shadow-transport-bay">
+  <div className="tape-transport-bay flex min-w-0 items-center gap-2 rounded-[4px] border border-ink-1f bg-ink-0d p-1 shadow-transport-bay">
     <TapeDeckButton
       size="sm"
       className="shrink-0 after:!-inset-y-[4px]"

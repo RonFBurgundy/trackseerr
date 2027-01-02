@@ -32,12 +32,12 @@ export const PageLoader: React.FC<PageLoaderProps> = ({
         {rows.map((i) => (
           <div
             key={i}
-            className="h-10 rounded-[3px] bg-[#1a1a1a] animate-pulse motion-reduce:animate-none"
+            className="h-10 rounded-[3px] bg-ink-1a animate-pulse motion-reduce:animate-none"
           />
         ))}
       </div>
       <div className="absolute inset-0 flex items-center justify-center p-3 pointer-events-none">
-        <div className="bg-[#0a0a0a]/70 rounded-[4px] p-3 pointer-events-auto">
+        <div className="bg-ink-0a/70 rounded-[4px] p-3 pointer-events-auto">
           <CassetteLoader size={size} message={message} />
         </div>
       </div>

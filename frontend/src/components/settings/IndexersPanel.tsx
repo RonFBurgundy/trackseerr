@@ -129,12 +129,12 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
               </li>
               <li className="break-inside-avoid">
                 <strong>Prowlarr Server</strong>: the address TrackSeerr uses to reach Prowlarr, e.g.{' '}
-                <code className="font-mono text-[#e5a00d]">http://prowlarr:9696</code>.
+                <code className="font-mono text-amber">http://prowlarr:9696</code>.
               </li>
               <li className="break-inside-avoid">
                 <strong>Lidarr Server</strong>: your TrackSeerr core address, e.g.{' '}
-                <code className="font-mono text-[#e5a00d]">http://trackseerr:5250</code> (two-container setup:{' '}
-                <code className="font-mono text-[#e5a00d]">http://trackseerr-core:5251</code>; the public Requests
+                <code className="font-mono text-amber">http://trackseerr:5250</code> (two-container setup:{' '}
+                <code className="font-mono text-amber">http://trackseerr-core:5251</code>; the public Requests
                 container won&apos;t work).
               </li>
               <li className="break-inside-avoid">
@@ -200,7 +200,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
       </ConfirmDialog>
 
       <MachinedCard className="p-3 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-22 pb-3 mb-4">
           <h4 className="text-xs font-bold uppercase font-mono text-white">
             {editing ? `Edit Indexer (${editing.name})` : 'Add an indexer by hand (Torznab / Newznab)'}
           </h4>

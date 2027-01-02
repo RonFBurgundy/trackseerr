@@ -264,7 +264,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
               alt=""
               loading="lazy"
               decoding="async"
-              className="h-8 w-8 rounded-[3px] object-cover border border-[#222222] shrink-0"
+              className="h-8 w-8 rounded-[3px] object-cover border border-ink-22 shrink-0"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).src = '/placeholder.svg';
               }}
@@ -714,9 +714,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           ref={bulkBarRef}
           aria-label="Bulk request actions"
           style={{ bottom: 'var(--player-offset, 0px)' }}
-          className="fixed inset-x-0 z-30 flex items-center justify-between gap-2 border-t border-[#2a2a2a] bg-[#121212] p-2 pb-safe shadow-[0_-6px_16px_rgba(0,0,0,0.7)] sm:hidden"
+          className="fixed inset-x-0 z-30 flex items-center justify-between gap-2 border-t border-ink-2a bg-ink-12 p-2 pb-safe shadow-[0_-6px_16px_rgba(0,0,0,0.7)] sm:hidden"
         >
-          <span className="min-w-0 truncate text-xs font-mono font-bold uppercase text-[#e5a00d]">
+          <span className="min-w-0 truncate text-xs font-mono font-bold uppercase text-amber">
             {selected.size} selected
           </span>
           <div className="flex shrink-0 items-center gap-1.5">

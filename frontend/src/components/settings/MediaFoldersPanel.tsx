@@ -70,7 +70,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
 
   return (
     <MachinedCard className="p-3 sm:p-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-22 pb-3">
         <div>
           <h4 className="text-sm font-bold uppercase font-mono text-white">Root Folders &amp; Naming</h4>
           <p className="text-xs text-neutral-400 font-mono mt-0.5">
@@ -119,14 +119,14 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
             Finished downloads are imported from the folders each download client reports.
           </SettingHelp>
           {roots.error && (
-            <p role="alert" className="text-tiny font-mono text-[#ef4444]">{roots.error}</p>
+            <p role="alert" className="text-tiny font-mono text-c-ef4444">{roots.error}</p>
           )}
           {!roots.error && !roots.loading && roots.clients.length === 0 && (
             <p className="text-tiny font-mono text-neutral-500">No download clients configured.</p>
           )}
           <ul className="space-y-1.5">
             {roots.clients.map((c) => (
-              <li key={c.client_id} className="px-2 py-1.5 rounded-[3px] border border-[#222222] bg-[#0d0d0d]">
+              <li key={c.client_id} className="px-2 py-1.5 rounded-[3px] border border-ink-22 bg-ink-0d">
                 <div className="text-tiny font-mono font-bold text-neutral-300">{c.name}</div>
                 {c.folders && c.folders.length > 0
                   ? c.folders.map((f) => (
@@ -140,7 +140,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                           <div className="text-tiny font-mono text-white break-all">{f.local_path}</div>
                         )}
                         {!f.found && (
-                          <div className="text-tiny font-mono text-[#e5a00d] break-words">
+                          <div className="text-tiny font-mono text-amber break-words">
                             TrackSeerr can&apos;t see this folder. If the client runs elsewhere, add a remote path mapping in Clients.
                           </div>
                         )}
@@ -150,7 +150,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                       <div key={r} className="text-tiny font-mono text-white break-all">{r}</div>
                     ))}
                 {c.error && (
-                  <div className="text-tiny font-mono text-[#e5a00d] break-words">
+                  <div className="text-tiny font-mono text-amber break-words">
                     Could not read download folder: {c.error}
                   </div>
                 )}
@@ -275,7 +275,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
           />
         </div>
 
-        <div className="col-span-full space-y-4 pt-3 border-t border-[#1f1f1f]">
+        <div className="col-span-full space-y-4 pt-3 border-t border-ink-1f">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 items-start">
             <div>
               <label htmlFor={importModeId} className={labelClass}>Import mode (torrents)</label>
@@ -300,7 +300,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
               {settings?.seed_rule_conflict && (settings?.import_mode ?? 'move') === 'move' && (
                 <p
                   role="alert"
-                  className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
+                  className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-amber/50 bg-amber/10 text-tiny font-mono text-amber"
                 >
                   Move breaks seeding for indexers with seed rules &mdash; use Hardlink or Copy.
                 </p>
@@ -330,7 +330,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
               {settings?.seed_complete_action === 'remove_and_delete' && (settings.import_mode ?? 'move') === 'move' && (
                 <p
                   role="alert"
-                  className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
+                  className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-amber/50 bg-amber/10 text-tiny font-mono text-amber"
                 >
                   In Move mode the library holds the only copy, so files are never deleted &mdash; the torrent is removed only.
                 </p>
@@ -365,7 +365,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
             </AdvancedSetting>
           )}
 
-          <div className="pt-3 border-t border-[#1f1f1f] space-y-3">
+          <div className="pt-3 border-t border-ink-1f space-y-3">
             <h5 className="text-xs font-bold uppercase font-mono text-white">Audio Tagging</h5>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               <div className="flex items-center justify-between gap-3 py-1">
@@ -394,7 +394,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
         </div>
 
         {showAdvanced && (
-          <div className="col-span-full pt-2 border-t border-[#1f1f1f] space-y-3">
+          <div className="col-span-full pt-2 border-t border-ink-1f space-y-3">
             <div>
               <h5 className="text-xs font-bold uppercase font-mono text-white">Monitoring</h5>
               <p className="text-tiny text-neutral-400 font-mono mt-0.5">

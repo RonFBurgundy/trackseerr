@@ -117,12 +117,12 @@ interface ReleaseRowProps {
 
 const StatusIcon: React.FC<{ release: SearchRelease }> = ({ release }) => {
   if (!release.is_acceptable) {
-    return <X className="h-4 w-4 text-[#ef4444]" aria-label="Rejected" />;
+    return <X className="h-4 w-4 text-c-ef4444" aria-label="Rejected" />;
   }
   if (!release.meets_cutoff) {
-    return <Check className="h-4 w-4 text-[#e5a00d]" aria-label="Accepted, below cutoff" />;
+    return <Check className="h-4 w-4 text-amber" aria-label="Accepted, below cutoff" />;
   }
-  return <Check className="h-4 w-4 text-[#22c55e]" aria-label="Accepted" />;
+  return <Check className="h-4 w-4 text-c-22c55e" aria-label="Accepted" />;
 };
 
 const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, grabbed, onToggle, onGrab, onConfirmGrab }) => {
@@ -247,11 +247,11 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
           Pack: {packMeta.pack_title} ({packMeta.pack_file_count} files). Only this song is downloaded.
         </p>
       )}
-      {note && <p className="text-[#ef4444]/90 break-words">{note}</p>}
+      {note && <p className="text-c-ef4444/90 break-words">{note}</p>}
       <div>
         <div className="text-neutral-500 uppercase tracking-wider text-micro mb-1">Rejection reasons</div>
         {r.rejection_reasons.length > 0 ? (
-          <ul className="list-disc pl-4 text-[#ef4444]/90 space-y-0.5">
+          <ul className="list-disc pl-4 text-c-ef4444/90 space-y-0.5">
             {r.rejection_reasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
@@ -398,7 +398,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
         {exclusionReason && (
           <div
             role="status"
-            className="flex items-center gap-2 p-2.5 rounded-[3px] border border-[#e5a00d]/40 bg-[#e5a00d]/10 text-xs font-mono text-[#e5a00d]"
+            className="flex items-center gap-2 p-2.5 rounded-[3px] border border-amber/40 bg-amber/10 text-xs font-mono text-amber"
           >
             <AlertTriangle className="h-4 w-4 flex-shrink-0" />
             <span className="break-words">
@@ -434,7 +434,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
                 name="manual-search-sort"
                 value={search.sort}
                 onChange={(e) => search.setSort(e.target.value as ManualSearchSort)}
-                className="h-9 sm:h-8 px-2 text-compact font-mono bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-neutral-200"
+                className="h-9 sm:h-8 px-2 text-compact font-mono bg-ink-0d border border-ink-2a rounded-[3px] text-neutral-200"
               >
                 {SORTS.map((s) => (
                   <option key={s.value} value={s.value}>
@@ -458,7 +458,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
             {search.indexerErrors.length > 0 && (
               <div
                 role="alert"
-                className="flex items-start gap-2 p-2.5 rounded-[3px] border border-[#e5a00d]/40 bg-[#e5a00d]/10 text-xs font-mono text-[#e5a00d]"
+                className="flex items-start gap-2 p-2.5 rounded-[3px] border border-amber/40 bg-amber/10 text-xs font-mono text-amber"
               >
                 <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-px" />
                 <ul className="min-w-0 space-y-0.5">

@@ -187,7 +187,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
 
   return (
     <MachinedCard className="p-3 sm:p-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-22 pb-3">
         <div>
           <h4 className="text-sm font-bold uppercase tracking-wider font-mono text-white">Metadata Sources</h4>
           <p className="text-xs text-neutral-400 font-mono mt-1">
@@ -271,7 +271,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
           </div>
         )}
 
-        <div className="col-span-full pt-3 border-t border-[#1f1f1f] space-y-4">
+        <div className="col-span-full pt-3 border-t border-ink-1f space-y-4">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">Audio fingerprinting</h5>
             <p className="text-tiny text-neutral-400 font-mono mt-0.5">
@@ -380,7 +380,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
           </div>
         </div>
 
-        <div className="col-span-full pt-3 border-t border-[#1f1f1f] space-y-4">
+        <div className="col-span-full pt-3 border-t border-ink-1f space-y-4">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">Fallback sources</h5>
             <p className="text-tiny text-neutral-400 font-mono mt-0.5">
@@ -412,7 +412,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
           })}
         </div>
 
-        <div className="col-span-full pt-3 border-t border-[#1f1f1f] space-y-4">
+        <div className="col-span-full pt-3 border-t border-ink-1f space-y-4">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">Concert listings</h5>
             <p className="text-tiny text-neutral-400 font-mono mt-0.5">
@@ -434,7 +434,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
                 href="https://developer.ticketmaster.com"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#e599cf] hover:underline inline-flex items-center gap-0.5"
+                className="text-c-e599cf hover:underline inline-flex items-center gap-0.5"
               >
                 developer.ticketmaster.com
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />

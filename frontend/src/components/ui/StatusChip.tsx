@@ -26,8 +26,8 @@ const TONE_CLASSES: Record<StatusTone, string> = {
   success: 'border-status-success/40 bg-status-success/10 text-status-success',
   error: 'border-status-error/50 bg-status-error/10 text-status-error',
   info: 'border-status-info/40 bg-status-info/10 text-status-info',
-  neutral: 'border-[#2a2a2a] bg-neutral-800 text-neutral-300',
-  off: 'border-[#2a2a2a] bg-transparent text-neutral-500',
+  neutral: 'border-ink-2a bg-neutral-800 text-neutral-300',
+  off: 'border-ink-2a bg-transparent text-neutral-500',
   collecting: 'border-status-collecting/40 bg-status-collecting/10 text-status-collecting',
 };
 
@@ -63,7 +63,7 @@ export const StatusChip: React.FC<StatusChipProps> = React.memo(({
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className={`inline-flex items-center gap-1 shrink rounded-[3px] border px-1.5 py-0 text-micro font-mono font-bold uppercase tracking-wider leading-none cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] [&_svg]:h-[1.2em] [&_svg]:w-[1.2em] [&_svg]:shrink-0 ${open ? 'h-auto py-[0.3em] leading-tight' : 'h-[1.8em] max-w-[11rem] sm:max-w-[18rem] whitespace-nowrap'} ${toneClasses} ${className}`}
+        className={`inline-flex items-center gap-1 shrink rounded-[3px] border px-1.5 py-0 text-micro font-mono font-bold uppercase tracking-wider leading-none cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-amber [&_svg]:h-[1.2em] [&_svg]:w-[1.2em] [&_svg]:shrink-0 ${open ? 'h-auto py-[0.3em] leading-tight' : 'h-[1.8em] max-w-[11rem] sm:max-w-[18rem] whitespace-nowrap'} ${toneClasses} ${className}`}
       >
         <span className={open ? 'min-w-0 whitespace-normal break-words text-left' : 'inline-flex items-center gap-1 truncate min-w-0'}>
           {children}

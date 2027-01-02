@@ -15,8 +15,8 @@ export const PullRefreshIndicator: React.FC<PullState> = ({ distance, phase }) =
       style={{ transform: `translate(-50%, ${distance - 40}px)`, opacity: Math.max(0.25, progress) }}
     >
       <div
-        className={`flex h-9 w-12 items-center justify-center rounded-[3px] border bg-[#121212] shadow-[0_2px_0_#050505] ${
-          armed ? 'border-[var(--accent-amber)] text-[var(--accent-amber)]' : 'border-[#2a2a2a] text-[var(--text-secondary)]'
+        className={`flex h-9 w-12 items-center justify-center rounded-[3px] border bg-ink-12 shadow-[0_2px_0_#050505] ${
+          armed ? 'border-[var(--accent-amber)] text-[var(--accent-amber)]' : 'border-ink-2a text-[var(--text-secondary)]'
         }`}
       >
         <CassetteGraphic

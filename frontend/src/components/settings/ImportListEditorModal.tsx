@@ -239,7 +239,7 @@ export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({
               <StatusMessage variant="error">{testResult.error ?? 'Test failed'}</StatusMessage>
             )}
             {testResult.ok && testResult.sample.length > 0 && (
-              <ul className="border border-[#222222] rounded-[4px] divide-y divide-[#1f1f1f] bg-[#0d0d0d]">
+              <ul className="border border-ink-22 rounded-[4px] divide-y divide-ink-1f bg-ink-0d">
                 {testResult.sample.map((it) => (
                   <li key={it.id} className="px-3 py-2 text-xs font-mono text-neutral-300 flex items-center gap-2 min-w-0">
                     <span className="shrink-0 uppercase text-micro text-neutral-500">{it.kind}</span>

@@ -102,7 +102,7 @@ export const FavoriteArtistsCard: React.FC<FavoriteArtistsCardProps> = ({ onToas
                 return (
                   <li
                     key={artist.deezer_id || artist.name}
-                    className="flex flex-wrap items-center gap-2 rounded-[3px] border border-[#222222] bg-[#0d0d0d] px-2 py-1.5"
+                    className="flex flex-wrap items-center gap-2 rounded-[3px] border border-ink-22 bg-ink-0d px-2 py-1.5"
                   >
                     <span className="min-w-0 flex-1 truncate text-compact font-semibold text-white" title={artist.name}>
                       {artist.name}

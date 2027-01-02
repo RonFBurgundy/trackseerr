@@ -11,7 +11,7 @@ export interface CollectionArtProps {
 }
 
 /** Poster, 2x2 cover collage, or placeholder icon, filling its parent box. */
-export const CollectionArt: React.FC<CollectionArtProps> = ({ collection, iconClass, gridBg = 'bg-[#141414]' }) => {
+export const CollectionArt: React.FC<CollectionArtProps> = ({ collection, iconClass, gridBg = 'bg-ink-14' }) => {
   if (collection.poster_url) {
     return (
       <CoverImage
@@ -33,14 +33,14 @@ export const CollectionArt: React.FC<CollectionArtProps> = ({ collection, iconCl
             alt=""
             className="w-full h-full object-cover"
             fallback={
-              <div className="w-full h-full bg-[#181818] flex items-center justify-center">
+              <div className="w-full h-full bg-ink-18 flex items-center justify-center">
                 <Disc className="h-4 w-4 text-neutral-700" />
               </div>
             }
           />
         ))}
         {Array.from({ length: Math.max(0, 4 - covers.length) }).map((_, idx) => (
-          <div key={`empty-${idx}`} className="w-full h-full bg-[#181818] flex items-center justify-center">
+          <div key={`empty-${idx}`} className="w-full h-full bg-ink-18 flex items-center justify-center">
             <Disc className="h-4 w-4 text-neutral-700" />
           </div>
         ))}

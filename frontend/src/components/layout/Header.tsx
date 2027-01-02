@@ -106,7 +106,7 @@ export const Header: React.FC<HeaderProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full flex-shrink-0 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-[#1f1f1f] pt-safe">
+    <header className="sticky top-0 z-40 w-full flex-shrink-0 bg-ink-0a/95 backdrop-blur-md border-b border-ink-1f pt-safe">
       <div className="max-w-7xl xl:max-w-[1600px] mx-auto px-3 sm:px-6 xl:pl-4 h-[52px] md:h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand / Logo */}
         {/* Desktop Brand (hidden at xl when signed in; the pinned deck shows the logo) */}
@@ -139,14 +139,14 @@ export const Header: React.FC<HeaderProps> = ({
             )}
             {isAdmin && updateAvailable && (
               <span
-                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-[#0a0a0a]"
+                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-ink-0a"
                 title="TrackSeerr update available"
                 aria-label="Software update available"
               />
             )}
           </div>
           <span className="hidden lg:inline text-base sm:text-lg font-black tracking-wider uppercase text-white font-mono leading-none">
-            Track<span className="text-[#e5a00d]">Seerr</span>
+            Track<span className="text-amber">Seerr</span>
             {brandSuffix}
             {coreBadge}
           </span>
@@ -157,7 +157,7 @@ export const Header: React.FC<HeaderProps> = ({
           <BrandActivity
             activity={activity}
             onOpenTasks={onOpenTasks}
-            className="md:hidden relative flex items-center justify-center w-9 h-9 rounded-[3px] border border-[#222222] bg-[#121212] hover:border-[#383838] active:translate-y-[1px] transition-all flex-shrink-0 after:absolute after:content-[''] after:-inset-[2px]"
+            className="md:hidden relative flex items-center justify-center w-9 h-9 rounded-[3px] border border-ink-22 bg-ink-12 hover:border-ink-38 active:translate-y-[1px] transition-all flex-shrink-0 after:absolute after:content-[''] after:-inset-[2px]"
           >
             <img
               src="/trackseerr-logo.svg"
@@ -171,7 +171,7 @@ export const Header: React.FC<HeaderProps> = ({
             />
             {isAdmin && updateAvailable && (
               <span
-                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-[#0a0a0a]"
+                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-ink-0a"
                 title="TrackSeerr update available"
                 aria-label="Software update available"
               />
@@ -181,7 +181,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onTabChange?.('discover')}
-            className="md:hidden relative flex items-center justify-center w-9 h-9 rounded-[3px] border border-[#222222] bg-[#121212] hover:border-[#383838] active:translate-y-[1px] transition-all flex-shrink-0 after:absolute after:content-[''] after:-inset-[2px]"
+            className="md:hidden relative flex items-center justify-center w-9 h-9 rounded-[3px] border border-ink-22 bg-ink-12 hover:border-ink-38 active:translate-y-[1px] transition-all flex-shrink-0 after:absolute after:content-[''] after:-inset-[2px]"
             aria-label="TrackSeerr Home"
             title="TrackSeerr Home"
           >
@@ -197,7 +197,7 @@ export const Header: React.FC<HeaderProps> = ({
           />
           {isAdmin && updateAvailable && (
             <span
-              className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-[#0a0a0a]"
+              className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-ink-0a"
               title="TrackSeerr update available"
               aria-label="Software update available"
             />
@@ -271,8 +271,8 @@ export const Header: React.FC<HeaderProps> = ({
 
           {user ? (
             <div className="flex items-center gap-2">
-              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-[#141414] border border-[#222222] rounded-[3px]">
-                {user.is_admin && <Shield className="h-3.5 w-3.5 text-[#e5a00d]" />}
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-ink-14 border border-ink-22 rounded-[3px]">
+                {user.is_admin && <Shield className="h-3.5 w-3.5 text-amber" />}
                 <span className="text-xs font-mono font-medium text-neutral-200">
                   {user.username}
                 </span>
@@ -324,7 +324,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-haspopup="dialog"
               icon={
                 isMenuOpen ? (
-                  <X className="h-4 w-4 text-[#e5a00d]" />
+                  <X className="h-4 w-4 text-amber" />
                 ) : (
                   <Menu className="h-4 w-4 text-neutral-300" />
                 )

@@ -11,9 +11,9 @@ export function storeLinkMenuItems(links: StoreLinkItem[], loading: boolean): Ov
     key: `store-${link.store}-${link.url}`,
     label: link.label,
     icon: link.listen ? (
-      <Headphones className="h-3.5 w-3.5 text-[#e599cf]" />
+      <Headphones className="h-3.5 w-3.5 text-c-e599cf" />
     ) : (
-      <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />
+      <ExternalLink className="h-3.5 w-3.5 text-c-e599cf" />
     ),
     title: link.listen ? 'Has previews' : undefined,
     onSelect: () => {

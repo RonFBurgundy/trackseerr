@@ -203,7 +203,7 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
             <CassetteLoader size="md" />
           </div>
         ) : !record ? (
-          <div className="text-center py-12 text-neutral-500 font-mono text-sm border border-dashed border-[#222] rounded-[4px]">
+          <div className="text-center py-12 text-neutral-500 font-mono text-sm border border-dashed border-ink-22 rounded-[4px]">
             Smart collection not found.
           </div>
         ) : (
@@ -212,7 +212,7 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
                   <div className="space-y-1.5 flex-1 min-w-0">
-                    <span className="text-micro font-mono uppercase tracking-widest text-[#e5a00d]">
+                    <span className="text-micro font-mono uppercase tracking-widest text-amber">
                       Smart Collection Drilldown
                     </span>
                     <h2 className="text-2xl sm:text-3xl font-black text-white font-mono tracking-tight truncate">
@@ -236,8 +236,8 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#1f1f1f] text-xs font-mono">
-                  <span className="px-2.5 py-0.5 rounded-[2px] font-bold bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30">
+                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-ink-1f text-xs font-mono">
+                  <span className="px-2.5 py-0.5 rounded-[2px] font-bold bg-amber/10 text-amber border border-amber/30">
                     {record.track_count ?? 0} Tracks
                   </span>
                   <span className="text-neutral-400">
@@ -304,7 +304,7 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="text-center py-12 text-neutral-500 font-mono text-sm border border-dashed border-[#222] rounded-[4px]">
+                <div className="text-center py-12 text-neutral-500 font-mono text-sm border border-dashed border-ink-22 rounded-[4px]">
                   No matching tracks found in the library.
                 </div>
               )}

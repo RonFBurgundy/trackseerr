@@ -64,7 +64,7 @@ const GROUPS: ReadonlyArray<{ key: GroupKey; title: string }> = [
 const GRID = 'grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
 
 const SectionHeading: React.FC<{ title: string; count: number }> = ({ title, count }) => (
-  <h3 className="mb-2 flex items-baseline gap-2 font-mono text-xs font-bold uppercase tracking-widest text-[#e5a00d]">
+  <h3 className="mb-2 flex items-baseline gap-2 font-mono text-xs font-bold uppercase tracking-widest text-amber">
     {title}
     <span className="text-neutral-500">{count}</span>
   </h3>
@@ -79,15 +79,15 @@ interface LibraryOnlySectionProps {
 const LibraryOnlySection: React.FC<LibraryOnlySectionProps> = ({ items, onOpen }) => (
   <section aria-label="Also in library">
     <SectionHeading title="Also in library" count={items.length} />
-    <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
+    <ul className="divide-y divide-ink-1f overflow-hidden rounded-[4px] border border-ink-1f">
       {items.map((item, idx) => {
         const body = (
           <>
             {onOpen && (
               item.cover_url ? (
-                <img src={item.cover_url} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-[3px] border border-[#222222] object-cover" />
+                <img src={item.cover_url} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-[3px] border border-ink-22 object-cover" />
               ) : (
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-[#141414]">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-ink-14">
                   <Disc className="h-5 w-5 text-neutral-600" />
                 </div>
               )
@@ -103,7 +103,7 @@ const LibraryOnlySection: React.FC<LibraryOnlySectionProps> = ({ items, onOpen }
         return (
           <li key={key}>
             {onOpen && item.library_album_id != null ? (
-              <button type="button" onClick={() => onOpen(item)} className="flex w-full items-center gap-3 p-2.5 text-left transition-colors hover:bg-[#181818]">
+              <button type="button" onClick={() => onOpen(item)} className="flex w-full items-center gap-3 p-2.5 text-left transition-colors hover:bg-ink-18">
                 {body}
               </button>
             ) : (
@@ -163,7 +163,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
   return (
     <MachinedCard className="overflow-hidden">
       <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 p-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4 sm:p-4">
-        <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-[4px] border-2 border-[#e5a00d]/70 bg-[#1a1a1a] shadow-xl sm:h-36 sm:w-36">
+        <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-[4px] border-2 border-amber/70 bg-ink-1a shadow-xl sm:h-36 sm:w-36">
           {artist.image_url ? (
             <img src={artist.image_url} alt={artist.name} title={artist.image_url.includes('commons.wikimedia.org') ? 'Photo: Wikimedia Commons' : undefined} width={144} height={144} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
           ) : (
@@ -172,7 +172,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
         </div>
         <div className="flex min-w-0 flex-col justify-between gap-2">
           <div className="min-w-0">
-            <span className="hidden font-mono text-micro uppercase tracking-widest text-[#e5a00d] sm:block">Artist</span>
+            <span className="hidden font-mono text-micro uppercase tracking-widest text-amber sm:block">Artist</span>
             <h2 className="line-clamp-2 break-words font-mono text-[length:calc(17px*var(--text-scale,1))] font-black leading-tight tracking-tight text-white sm:text-3xl">{artist.name}</h2>
             {showLibrary && nativeMode && <ItemOriginCaption entity="artist" entityId={artist.library_artist_id} title={artist.name} />}
           </div>
@@ -214,7 +214,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
             <OverflowMenu
               label={`Taste feedback for ${artist.name}`}
               triggerLabel={tasteLabel}
-              triggerIcon={<Compass className={`h-3.5 w-3.5 ${taste.state === 'more' ? 'text-[#e5a00d]' : ''}`} />}
+              triggerIcon={<Compass className={`h-3.5 w-3.5 ${taste.state === 'more' ? 'text-amber' : ''}`} />}
               items={tasteItems}
               className="w-auto"
             />
@@ -407,7 +407,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
         {topTracks.length > 0 && (
           <section aria-label="Top tracks">
             <SectionHeading title="Top tracks" count={topTracks.length} />
-            <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
+            <ul className="divide-y divide-ink-1f overflow-hidden rounded-[4px] border border-ink-1f">
               {topTracks.map((track, idx) => (
                 <ProfileTrackRow
                   key={track.id || `top-${idx}`}

@@ -4,7 +4,7 @@ import tomllib as _tomllib
 from importlib import metadata as _metadata
 from pathlib import Path as _Path
 
-_FALLBACK_VERSION = "0.14.3"
+_FALLBACK_VERSION = "0.14.4"
 
 
 def _resolve_version() -> str:

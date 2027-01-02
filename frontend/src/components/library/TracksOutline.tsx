@@ -203,7 +203,7 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
 
     if (error) {
       return (
-        <div className="border-b border-[#1c1c1c] bg-[#111111] pl-16 pr-3 py-2 text-xs text-status-error">
+        <div className="border-b border-ink-1c bg-ink-11 pl-16 pr-3 py-2 text-xs text-status-error">
           {error}
         </div>
       );
@@ -211,7 +211,7 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
 
     if (sortedTracks === null) {
       return (
-        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-[#111111] pl-16 pr-3 text-xs font-mono text-neutral-500">
+        <div className="flex min-h-[36px] items-center border-b border-ink-1c bg-ink-11 pl-16 pr-3 text-xs font-mono text-neutral-500">
           Loading songs…
         </div>
       );
@@ -219,7 +219,7 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
 
     if (sortedTracks.length === 0) {
       return (
-        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-[#111111] pl-16 pr-3 text-xs font-mono text-neutral-500">
+        <div className="flex min-h-[36px] items-center border-b border-ink-1c bg-ink-11 pl-16 pr-3 text-xs font-mono text-neutral-500">
           No songs found for this album.
         </div>
       );
@@ -240,8 +240,8 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
             <div
               key={t.id}
               role="row"
-              className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 min-h-[36px] border-b border-[#1c1c1c] border-l-2 border-l-transparent hover:bg-[#1a1a1a] ${
-                idx % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]'
+              className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 min-h-[36px] border-b border-ink-1c border-l-2 border-l-transparent hover:bg-ink-1a ${
+                idx % 2 === 0 ? 'bg-ink-11' : 'bg-ink-14'
               }`}
             >
               {canBulkEdit && (
@@ -276,7 +276,7 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
                           <button
                             type="button"
                             onClick={() => onOpenAlbum(otherAlbumId)}
-                            className="block max-w-full truncate text-left text-xs text-neutral-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                            className="block max-w-full truncate text-left text-xs text-neutral-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                             title={label}
                           >
                             {label}
@@ -498,8 +498,8 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
             if (!isRowToggleClick(e)) return;
             onToggleAlbum(albumId);
           }}
-          className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 min-h-[36px] border-b border-[#1c1c1c] border-l-2 border-l-transparent cursor-pointer hover:bg-[#1a1a1a] ${
-            rowIndex % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]'
+          className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 min-h-[36px] border-b border-ink-1c border-l-2 border-l-transparent cursor-pointer hover:bg-ink-1a ${
+            rowIndex % 2 === 0 ? 'bg-ink-11' : 'bg-ink-14'
           }`}
         >
           {canBulkEdit && (
@@ -525,7 +525,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                     onClick={() => onToggleAlbum(albumId)}
                     aria-expanded={isExpanded}
                     aria-label={isExpanded ? `Hide songs for ${albumTitle}` : `Show songs for ${albumTitle}`}
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                   >
                     <ChevronDown
                       className={`h-4 w-4 transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
@@ -538,7 +538,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                       onClick={() => onOpenAlbum(albumId)}
                       tabIndex={-1}
                       aria-label={`Open album ${albumTitle}`}
-                      className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                      className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                     >
                       <CoverImage
                         src={album.cover_url ? sizedArtUrl(album.cover_url, 64) : null}
@@ -563,7 +563,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => onOpenAlbum(albumId)}
-                    className="block max-w-full cursor-pointer truncate text-left font-mono text-compact font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="block max-w-full cursor-pointer truncate text-left font-mono text-compact font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                     title={
                       typeof trackCount === 'number'
                         ? `Open album: ${albumTitle} (${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`
@@ -814,7 +814,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
 
     if (error) {
       return (
-        <div className="border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 py-2 text-xs text-status-error">
+        <div className="border-b border-ink-1c bg-obsidian-surface pl-12 pr-3 py-2 text-xs text-status-error">
           {error}
         </div>
       );
@@ -822,7 +822,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
 
     if (sortedAlbums === null) {
       return (
-        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 text-xs font-mono text-neutral-500">
+        <div className="flex min-h-[36px] items-center border-b border-ink-1c bg-obsidian-surface pl-12 pr-3 text-xs font-mono text-neutral-500">
           Loading albums…
         </div>
       );
@@ -830,7 +830,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
 
     if (sortedAlbums.length === 0) {
       return (
-        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 text-xs font-mono text-neutral-500">
+        <div className="flex min-h-[36px] items-center border-b border-ink-1c bg-obsidian-surface pl-12 pr-3 text-xs font-mono text-neutral-500">
           No albums found for this artist.
         </div>
       );
@@ -938,7 +938,7 @@ const ArtistShowcaseOverlay: React.FC<ArtistShowcaseOverlayProps> = React.memo(
                 }}
                 tabIndex={-1}
                 aria-label={`Open artist ${artist.name}`}
-                className="pointer-events-auto block h-full w-full cursor-pointer rounded-[4px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                className="pointer-events-auto block h-full w-full cursor-pointer rounded-[4px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
               >
                 <CoverImage
                   src={artist.image_url ? sizedArtUrl(artist.image_url, 250) : null}
@@ -970,7 +970,7 @@ const ArtistShowcaseOverlay: React.FC<ArtistShowcaseOverlayProps> = React.memo(
                     onOpenArtist(artistId);
                   }}
                   tabIndex={showExpanded ? 0 : -1}
-                  className="pointer-events-auto block w-full truncate text-left text-xs font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                  className="pointer-events-auto block w-full truncate text-left text-xs font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                   title={`Open artist: ${artist.name} (${albumCount} ${albumCount === 1 ? 'album' : 'albums'}, ${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`}
                   aria-label={`Open artist ${artist.name}`}
                 >
@@ -1356,7 +1356,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                     onClick={(e) => toggleArtist(artistId, e.currentTarget)}
                     aria-expanded={expanded}
                     aria-label={expanded ? `Collapse ${artist.name}` : `Expand ${artist.name}`}
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                   >
                     <ChevronDown
                       className={`h-4 w-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}
@@ -1372,7 +1372,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                         onClick={() => onOpenArtist(artistId)}
                         tabIndex={-1}
                         aria-label={`Open artist ${artist.name}`}
-                        className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                        className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
                       >
                         <CoverImage
                           src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
@@ -1399,7 +1399,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                     onClick={() => onOpenArtist(artistId)}
                     tabIndex={showcaseActive ? -1 : 0}
                     aria-hidden={showcaseActive || undefined}
-                    className={`block max-w-full cursor-pointer truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] transition-opacity duration-[250ms] ease-out motion-reduce:transition-none ${
+                    className={`block max-w-full cursor-pointer truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-amber transition-opacity duration-[250ms] ease-out motion-reduce:transition-none ${
                       showcaseActive ? 'pointer-events-none opacity-0' : 'opacity-100'
                     }`}
                     title={`Open artist: ${artist.name} (${albumCount} ${albumCount === 1 ? 'album' : 'albums'}, ${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`}
@@ -1560,7 +1560,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
         onClick={onEnterSelection}
         aria-label="Select songs"
         title="Select"
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-ink-1c focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
       >
         <CheckSquare className="h-4 w-4" aria-hidden="true" />
       </button>
@@ -1755,13 +1755,13 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
 
   const renderPlaceholder = useCallback(
     (rowIndex: number, lite: LiteRow | undefined): React.ReactNode => {
-      const rowBg = rowIndex % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]';
+      const rowBg = rowIndex % 2 === 0 ? 'bg-ink-11' : 'bg-ink-14';
       return (
         <div
           role="row"
           aria-busy="true"
           style={{ ...gridVars, height: COLLAPSED_ARTIST_ROW_HEIGHT }}
-          className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent overflow-hidden ${rowBg}`}
+          className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 border-b border-ink-1c border-l-2 border-l-transparent overflow-hidden ${rowBg}`}
         >
           {canBulkEdit && <div role="cell" />}
           {outlineColumns.map((col, idx) => {
@@ -1787,7 +1787,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                         </span>
                       ) : (
                         <span
-                          className="block h-2.5 w-32 rounded-[2px] bg-[#1d1d1d] animate-pulse"
+                          className="block h-2.5 w-32 rounded-[2px] bg-ink-1d animate-pulse"
                           aria-hidden="true"
                         />
                       )}
@@ -1867,7 +1867,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       footer={
         <>
           {isSearchMode && searchCapped && (
-            <div className="px-3 py-2 text-xs font-mono text-neutral-500 border-t border-[#1c1c1c]">
+            <div className="px-3 py-2 text-xs font-mono text-neutral-500 border-t border-ink-1c">
               Showing the first 1,000 matching songs. Type more to narrow it down.
             </div>
           )}

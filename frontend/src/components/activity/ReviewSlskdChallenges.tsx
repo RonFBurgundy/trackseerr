@@ -24,7 +24,7 @@ const ChallengeCard: React.FC<ChallengeCardProps> = ({ item, busy, onReply, onDi
     setText('');
   };
   return (
-    <div className="w-full min-w-0 space-y-2 p-3 border-b border-[#222222] last:border-b-0">
+    <div className="w-full min-w-0 space-y-2 p-3 border-b border-ink-22 last:border-b-0">
       <p className="text-xs font-mono text-white break-words">
         <span className="font-bold">{item.username}</span>
         {item.download_title && <span className="text-[var(--text-secondary)]"> · {item.download_title}</span>}
@@ -69,7 +69,7 @@ export const ReviewSlskdChallenges: React.FC<ReviewSlskdChallengesProps> = React
       <p className="text-tiny font-mono text-[var(--text-muted)]">
         Trackseerr already tried another source. Reply to unlock this sharer for later downloads.
       </p>
-      <div className="rounded-[4px] border border-[#222222] overflow-hidden">
+      <div className="rounded-[4px] border border-ink-22 overflow-hidden">
         {items.map((item) => (
           <ChallengeCard key={item.id} item={item} busy={busyId === item.id} onReply={onReply} onDismiss={onDismiss} />
         ))}

@@ -10,7 +10,7 @@ export interface ListenBrainzStepProps {
 }
 
 const inputClass =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber';
 
 /** Onboarding step: connect (or confirm) the signed-in user's own ListenBrainz account. */
 export const ListenBrainzStep: React.FC<ListenBrainzStepProps> = ({ onConnectedChange }) => {
@@ -46,7 +46,7 @@ export const ListenBrainzStep: React.FC<ListenBrainzStepProps> = ({ onConnectedC
           <Check className="h-4 w-4 text-emerald-400" aria-hidden="true" />
           <span>
             Connected as{' '}
-            <span className="font-mono text-[#e5a00d]">{s.config?.listenbrainz_username ?? 'unknown'}</span>
+            <span className="font-mono text-amber">{s.config?.listenbrainz_username ?? 'unknown'}</span>
           </span>
         </p>
       ) : (
@@ -76,7 +76,7 @@ export const ListenBrainzStep: React.FC<ListenBrainzStepProps> = ({ onConnectedC
             href="https://listenbrainz.org/settings/"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-block text-xs text-[#e5a00d] hover:underline"
+            className="inline-block text-xs text-amber hover:underline"
           >
             Get your token
           </a>

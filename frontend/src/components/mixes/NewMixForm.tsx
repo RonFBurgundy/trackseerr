@@ -9,7 +9,7 @@ const TYPES: Array<{ id: MixType; label: string; defaultName: string }> = [
 ];
 
 const inputClass =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber';
 const labelClass = 'block text-xs uppercase font-mono tracking-wider text-neutral-300 mb-1.5';
 
 export interface NewMixFormProps {

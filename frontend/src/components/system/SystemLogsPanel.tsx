@@ -36,7 +36,7 @@ export const SystemLogsPanel: React.FC = () => {
     <PageFrame
       bodyRef={containerRef}
       ariaLabel="Application log entries"
-      bodyClassName="space-y-1 p-1.5 font-mono text-tiny leading-relaxed select-text bg-[#0a0a0a] border border-[#222222] rounded-[4px]"
+      bodyClassName="space-y-1 p-1.5 font-mono text-tiny leading-relaxed select-text bg-ink-0a border border-ink-22 rounded-[4px]"
       nav={
       <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -78,7 +78,7 @@ export const SystemLogsPanel: React.FC = () => {
         </div>
       )}
 
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 bg-[#101010] border border-[#222222] rounded-[4px]">
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 bg-ink-10 border border-ink-22 rounded-[4px]">
         <div className="flex items-center gap-2 min-w-0">
           <span className="hidden sm:inline text-xs font-mono text-neutral-400">Level:</span>
           <TabStrip fill aria-label="Log level" className="min-w-0 flex-1">
@@ -107,7 +107,7 @@ export const SystemLogsPanel: React.FC = () => {
               placeholder="Filter log stream..."
               value={logsHook.searchTerm}
               onChange={(e) => logsHook.setSearchTerm(e.target.value)}
-              className="pl-8 pr-3 py-1 w-full md:w-48 bg-[#171717] border border-[#262626] rounded-[3px] text-xs font-mono text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-[#e5a00d]"
+              className="pl-8 pr-3 py-1 w-full md:w-48 bg-ink-17 border border-ink-26 rounded-[3px] text-xs font-mono text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-amber"
             />
           </div>
 
@@ -127,7 +127,7 @@ export const SystemLogsPanel: React.FC = () => {
             onChange={(checked) => logsHook.setShowEvents(checked)}
           />
 
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[#141414] border border-[#242424] text-micro font-mono">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-ink-14 border border-ink-24 text-micro font-mono">
             <span className={`w-2 h-2 rounded-full ${logsHook.isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-neutral-600'}`} />
             <span className={logsHook.isConnected ? 'text-emerald-400' : 'text-neutral-500'}>
               {logsHook.isConnected ? 'LIVE STREAM' : 'DISCONNECTED'}
@@ -158,7 +158,7 @@ export const SystemLogsPanel: React.FC = () => {
             else if (lvl === 'TRACE') lvlColor = 'text-neutral-600';
 
             return (
-              <div key={log.id || idx} className="hover:bg-[#121212] px-1 py-0.5 rounded flex flex-wrap sm:flex-nowrap items-start gap-x-2">
+              <div key={log.id || idx} className="hover:bg-ink-12 px-1 py-0.5 rounded flex flex-wrap sm:flex-nowrap items-start gap-x-2">
                 <span className="text-neutral-500 whitespace-nowrap shrink-0">{formatTimestamp(log.timestamp)}</span>
                 <span className={`w-20 text-center shrink-0 uppercase ${lvlColor}`}>[{lvl}]</span>
                 <span className="text-neutral-400 whitespace-nowrap shrink-0">{log.name}:</span>

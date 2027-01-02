@@ -1,11 +1,16 @@
-// Lint script against stray blue / indigo / sky Tailwind classes and unauthorized raw native inputs.
+// Lint script against stray blue / indigo / sky Tailwind classes, unauthorized raw native inputs,
+// raw colour literals, and conflicting conditional colour classes.
 //   node scripts/check-ui-guard.mjs
 // Walks frontend/src (*.ts, *.tsx, *.css) and fails if:
 // (a) any Tailwind colour class matching blue/indigo/sky is found
 // (b) type="checkbox", type="radio", or type="range" is in a .tsx file outside src/components/ui/
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+// (c) any raw colour literal (#hex, rgb/rgba) is found outside palette.ts / tasteMapRender.ts
+// (d) any conditional className emits conflicting colour classes for the same variant|property group
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findClassConflicts } from './find-class-conflicts.mjs';
+import { findColorLiterals } from './tokenize-colors.mjs';
 
 const frontendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const srcDir = join(frontendDir, 'src');
@@ -59,6 +64,18 @@ for (const file of allFiles) {
       }
     }
   }
+}
+
+// Check (c): raw colour literals
+for (const hit of findColorLiterals(srcDir)) {
+  errors.push(`Raw colour literal ${hit.literal} in ${hit.path}:${hit.line} — use a palette token (src/theme/palette.ts)`);
+}
+
+// Check (d): conflicting colour classes in conditional className expressions
+for (const hit of findClassConflicts(srcDir)) {
+  errors.push(
+    `Conflicting colour classes ${hit.classes} (${hit.group}) in ${hit.file}:${hit.line} — pick one class per state in a single ternary`,
+  );
 }
 
 if (errors.length > 0) {

@@ -4,6 +4,7 @@ import logging
 import time
 from dataclasses import dataclass
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -84,6 +85,14 @@ def require_text(config: dict[str, Any], key: str, label: str) -> str:
     return value
 
 
+def _endpoint_label(url: str) -> str:
+    """Return ``host/path`` for ``url``, dropping scheme, userinfo, port, query and fragment."""
+    parts = urlsplit(url)
+    if parts.hostname is None:
+        return "unknown endpoint"
+    return f"{parts.hostname}{parts.path}"
+
+
 def get_json(
     url: str,
     *,
@@ -94,8 +103,10 @@ def get_json(
     """GET ``url`` and return the parsed JSON body, retrying 429/5xx, network errors and invalid JSON with backoff.
 
     A status in ``ok_statuses`` other than 200 (for example 204 "no content") returns ``None``. Anything else raises
-    ImportListError with a message carrying only the status code, never the URL, which can hold an API key.
+    ImportListError with a message carrying only the status code, never the URL, which can hold an API key; retry
+    warnings log host + path only, never the query string.
     """
+    endpoint = _endpoint_label(url)
     last_error = "request failed"
     last_status: Optional[int] = None
     for attempt in range(MAX_ATTEMPTS):
@@ -106,12 +117,20 @@ def get_json(
         except requests.RequestException as exc:
             last_error = f"could not reach the provider ({type(exc).__name__})"
             last_status = None
-            logger.warning("Import list request failed (attempt %d/%d): %s", attempt + 1, MAX_ATTEMPTS, type(exc).__name__)
+            logger.warning(
+                "Provider request to %s failed (attempt %d/%d): %s",
+                endpoint,
+                attempt + 1,
+                MAX_ATTEMPTS,
+                type(exc).__name__,
+            )
         else:
             if resp.status_code in _RETRY_STATUSES:
                 last_error = f"provider returned HTTP {resp.status_code}"
                 last_status = resp.status_code
-                logger.warning("Import list provider HTTP %d (attempt %d/%d)", resp.status_code, attempt + 1, MAX_ATTEMPTS)
+                logger.warning(
+                    "Provider %s returned HTTP %d (attempt %d/%d)", endpoint, resp.status_code, attempt + 1, MAX_ATTEMPTS
+                )
                 if attempt + 1 < MAX_ATTEMPTS:
                     time.sleep(_backoff_seconds(resp, attempt))
                 continue
@@ -125,7 +144,7 @@ def get_json(
                     last_error = "provider returned invalid JSON"
                     last_status = None
                     logger.warning(
-                        "Import list provider returned invalid JSON (attempt %d/%d)", attempt + 1, MAX_ATTEMPTS
+                        "Provider %s returned invalid JSON (attempt %d/%d)", endpoint, attempt + 1, MAX_ATTEMPTS
                     )
             else:
                 raise ImportListError(f"provider returned HTTP {resp.status_code}", status=resp.status_code)

@@ -9,8 +9,8 @@ export interface ToastBannerProps {
 export const ToastBanner: React.FC<ToastBannerProps> = ({ message, tone }) => (
   <div
     role="status"
-    className={`fixed top-20 right-4 left-4 sm:left-auto z-50 bg-[#161616] border px-4 py-2.5 rounded-[4px] text-xs font-mono shadow-lg flex items-center gap-2 ${
-      tone === 'error' ? 'border-red-700 text-red-300' : 'border-[#e5a00d] text-[#e5a00d]'
+    className={`fixed top-20 right-4 left-4 sm:left-auto z-50 bg-ink-16 border px-4 py-2.5 rounded-[4px] text-xs font-mono shadow-lg flex items-center gap-2 ${
+      tone === 'error' ? 'border-red-700 text-red-300' : 'border-amber text-amber'
     }`}
   >
     {tone === 'error' ? <AlertTriangle className="h-4 w-4 shrink-0" /> : <Check className="h-4 w-4 shrink-0" />}

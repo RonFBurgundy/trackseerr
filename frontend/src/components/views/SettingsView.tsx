@@ -180,8 +180,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {toast && (
         <div
           role="status"
-          className={`fixed top-20 right-4 left-4 sm:left-auto z-50 bg-[#161616] border px-4 py-2.5 rounded-[4px] text-xs font-mono shadow-lg flex items-center gap-2 ${
-            toast.tone === 'error' ? 'border-red-700 text-red-300' : 'border-[#e5a00d] text-[#e5a00d]'
+          className={`fixed top-20 right-4 left-4 sm:left-auto z-50 bg-ink-16 border px-4 py-2.5 rounded-[4px] text-xs font-mono shadow-lg flex items-center gap-2 ${
+            toast.tone === 'error' ? 'border-red-700 text-red-300' : 'border-amber text-amber'
           }`}
         >
           {toast.tone === 'error' ? <AlertTriangle className="h-4 w-4 shrink-0" /> : <Check className="h-4 w-4 shrink-0" />}
@@ -207,7 +207,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {bodyScrolls && showGatewayNote && (
         <div
           title="Admin settings are available on the TrackSeerr Core admin interface."
-          className="bg-[#121212] border border-[#2a2a2a] rounded-[4px] px-3 py-2 text-xs font-mono text-neutral-400 truncate"
+          className="bg-ink-12 border border-ink-2a rounded-[4px] px-3 py-2 text-xs font-mono text-neutral-400 truncate"
         >
           Admin settings are available on the TrackSeerr Core admin interface.
         </div>

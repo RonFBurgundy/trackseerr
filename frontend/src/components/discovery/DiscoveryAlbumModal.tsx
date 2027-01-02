@@ -99,7 +99,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
     key: `open-in-${link.server_name}-${link.url}`,
     label: `Open in ${link.server_name}`,
-    icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
+    icon: <ExternalLink className="h-3.5 w-3.5 text-c-e599cf" />,
     onSelect: () => {
       window.open(link.url, '_blank', 'noopener,noreferrer');
     },
@@ -167,7 +167,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
             width={80}
             height={80}
             decoding="async"
-            className="h-20 w-20 rounded-[3px] border border-[#222222] object-cover"
+            className="h-20 w-20 rounded-[3px] border border-ink-22 object-cover"
           />
           <div className="min-w-0 space-y-1">
             <h4 className="text-sm font-bold text-white sm:text-base">{album.title}</h4>
@@ -197,7 +197,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
             <CassetteLoader size="sm" />
           </div>
         ) : tracks.length > 0 ? (
-          <div className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
+          <div className="divide-y divide-ink-1f overflow-hidden rounded-[4px] border border-ink-1f">
             {tracks.map((t, idx) => {
               const trackItem: DiscoveryItem = {
                 id: t.id,
@@ -214,11 +214,11 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                 album_discovery_id: t.album_discovery_id ?? album.id,
               };
               return (
-                <div key={t.id || idx} className="flex items-center justify-between gap-2 p-2.5 transition-colors hover:bg-[#181818]">
+                <div key={t.id || idx} className="flex items-center justify-between gap-2 p-2.5 transition-colors hover:bg-ink-18">
                   <button
                     type="button"
                     onClick={() => onOpenTrack(trackItem)}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left focus:outline-none focus-visible:text-[#e5a00d]"
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left focus:outline-none focus-visible:text-amber"
                     aria-label={`Track details for ${t.title}`}
                   >
                     <span className="w-5 shrink-0 font-mono text-xs text-neutral-500">{t.track_number ?? idx + 1}</span>

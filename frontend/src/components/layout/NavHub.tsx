@@ -95,8 +95,8 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
     depth === 0 ? 'min-h-[40px] px-2.5 py-1 md:min-h-[44px] md:px-2.5 md:py-1.5' : 'min-h-[36px] px-2.5 py-1 md:min-h-[38px]'
   } ${
     here
-      ? 'bg-[#151515] border-[#e5a00d]/40 shadow-[inset_0_1px_3px_rgba(0,0,0,0.8)]'
-      : 'bg-[#121212] border-[#1e1e1e] hover:border-[#333333] hover:bg-[#181818]'
+      ? 'bg-ink-15 border-amber/40 shadow-[inset_0_1px_3px_rgba(0,0,0,0.8)]'
+      : 'bg-ink-12 border-ink-1e hover:border-ink-33 hover:bg-ink-18'
   }`;
 
   const body = (
@@ -104,7 +104,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
       {node.icon && (
         <div
           className={`${depth === 0 ? 'w-7 h-7' : 'w-6 h-6'} rounded-[3px] flex items-center justify-center flex-shrink-0 border ${
-            here ? 'bg-[#0f0f0f] border-[#e5a00d] text-[#e5a00d]' : 'bg-[#181818] border-[#262626] text-neutral-300'
+            here ? 'bg-ink-0f border-amber text-amber' : 'bg-ink-18 border-ink-26 text-neutral-300'
           }`}
         >
           {node.icon}
@@ -114,7 +114,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
         {pinned ? (
           <div className="flex items-center gap-1">
             <span
-              className={`text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-[#e5a00d]' : 'text-neutral-200'}`}
+              className={`text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-amber' : 'text-neutral-200'}`}
             >
               {node.label}
             </span>
@@ -127,7 +127,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
           </div>
         ) : (
           <span
-            className={`block truncate text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-[#e5a00d]' : 'text-neutral-200'}`}
+            className={`block truncate text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-amber' : 'text-neutral-200'}`}
           >
             {node.label}
           </span>
@@ -147,7 +147,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
         </span>
       )}
       {isCurrent && (
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#e5a00d] shadow-[0_0_6px_rgba(229,160,13,0.8)]" aria-hidden="true" />
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)]" aria-hidden="true" />
       )}
       {!pinned && node.children && (
         <ChevronDown
@@ -184,7 +184,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
         </button>
       )}
       {node.children && isOpen && (
-        <ul id={panelId} className="flex flex-col gap-0.5 border-l border-[#2a2a2a] ml-[22px] my-0.5 pl-1.5">
+        <ul id={panelId} className="flex flex-col gap-0.5 border-l border-ink-2a ml-[22px] my-0.5 pl-1.5">
           {node.children.map((child) => (
             <NodeRow
               key={child.key}
@@ -330,7 +330,7 @@ const DeckBrand: React.FC<DeckBrandProps> = ({
         )}
         {isAdmin && updateAvailable && (
           <span
-            className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-[#121212]"
+            className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--accent-amber)] ring-2 ring-ink-12"
             title="TrackSeerr update available"
             aria-label="Software update available"
           />
@@ -340,7 +340,7 @@ const DeckBrand: React.FC<DeckBrandProps> = ({
         <span
           className={`block truncate ${pinned ? 'text-base' : 'text-sm'} font-black tracking-wider uppercase text-white font-mono leading-none`}
         >
-          Track<span className="text-[#e5a00d]">Seerr</span>
+          Track<span className="text-amber">Seerr</span>
           {tier === 'gateway' && ' Requests'}
           {tier === 'core' && (
             <span className="ml-2 px-1.5 py-0.5 text-micro font-mono font-bold uppercase border border-[var(--border-default)] rounded-[3px] text-[var(--accent-amber)] align-middle">
@@ -398,7 +398,7 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
     <nav
       ref={navRef}
       aria-label="Main navigation"
-      className={`relative ${collapsed ? 'w-14' : 'w-[304px]'} shrink-0 h-full bg-[#0c0c0c] border-r border-[#222222] flex flex-col pt-safe pb-safe select-none`}
+      className={`relative ${collapsed ? 'w-14' : 'w-[304px]'} shrink-0 h-full bg-ink-0c border-r border-ink-22 flex flex-col pt-safe pb-safe select-none`}
     >
       <div className="absolute right-0 top-1/2 z-30 translate-x-1/2 -translate-y-1/2">
         <TapeDeckButton
@@ -415,7 +415,7 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
           className="w-[22px] h-11 !min-h-0 !min-w-0 p-0 rounded-[3px]"
         />
       </div>
-      <div className="border-b border-[#1f1f1f] bg-[#121212] shrink-0">
+      <div className="border-b border-ink-1f bg-ink-12 shrink-0">
         <div
           className={`flex items-center h-16 ${
             collapsed ? 'justify-center px-1.5' : 'justify-between gap-2 px-3'
@@ -466,14 +466,14 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
                     }}
                     className={`relative w-10 h-10 rounded-[3px] flex items-center justify-center border transition-all duration-75 ${
                       here
-                        ? 'bg-[#151515] border-[#e5a00d] text-[#e5a00d] shadow-[inset_0_1px_3px_rgba(0,0,0,0.8)]'
-                        : 'bg-[#121212] border-[#1e1e1e] text-neutral-300 hover:border-[#333333] hover:bg-[#181818] hover:text-white'
+                        ? 'bg-ink-15 border-amber text-amber shadow-[inset_0_1px_3px_rgba(0,0,0,0.8)]'
+                        : 'bg-ink-12 border-ink-1e text-neutral-300 hover:border-ink-33 hover:bg-ink-18 hover:text-white'
                     }`}
                   >
                     {node.icon}
                     {node.badge !== undefined && node.badge > 0 && (
                       <span
-                        className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[var(--accent-amber)] shadow-[0_0_6px_rgba(229,160,13,0.8)]"
+                        className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[var(--accent-amber)] shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)]"
                         aria-hidden="true"
                       />
                     )}
@@ -511,7 +511,7 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
       </div>
 
       {!collapsed && (
-        <div className="px-3 py-2 border-t border-[#1f1f1f] bg-[#0e0e0e] text-center shrink-0">
+        <div className="px-3 py-2 border-t border-ink-1f bg-ink-0e text-center shrink-0">
           <span className="text-micro leading-none uppercase tracking-widest text-neutral-600 font-mono">
             TrackSeerr Analog Deck v1.0
           </span>
@@ -610,9 +610,9 @@ const HubPanel: React.FC<NavHubProps> = ({
         ref={panelRef}
         tabIndex={-1}
         onKeyDown={handleTrapTab}
-        className="relative w-full max-w-none md:w-80 md:max-w-[320px] bg-[#0c0c0c] border-l md:border-l-0 md:border-r border-[#222222] shadow-2xl flex flex-col h-full pt-safe pb-safe z-10 outline-none"
+        className="relative w-full max-w-none md:w-80 md:max-w-[320px] bg-ink-0c border-l md:border-l-0 md:border-r border-ink-22 shadow-2xl flex flex-col h-full pt-safe pb-safe z-10 outline-none"
       >
-        <div className="flex items-center justify-between px-3 py-2 border-b border-[#1f1f1f] bg-[#121212]">
+        <div className="flex items-center justify-between px-3 py-2 border-b border-ink-1f bg-ink-12">
           <DeckBrand
             tier={tier}
             isAdmin={isAdmin}
@@ -623,16 +623,16 @@ const HubPanel: React.FC<NavHubProps> = ({
         </div>
 
         {user && (
-          <div className="px-3 py-2 bg-[#121212]/70 border-b border-[#1c1c1c] space-y-1.5">
+          <div className="px-3 py-2 bg-ink-12/70 border-b border-ink-1c space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-6 h-6 rounded-[3px] bg-[#1c1c1c] border border-[#2c2c2c] flex items-center justify-center flex-shrink-0">
-                  <UserIcon className="h-3.5 w-3.5 text-[#e5a00d]" />
+                <div className="w-6 h-6 rounded-[3px] bg-ink-1c border border-ink-2c flex items-center justify-center flex-shrink-0">
+                  <UserIcon className="h-3.5 w-3.5 text-amber" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-mono font-semibold text-white truncate">{user.username}</span>
-                    {user.is_admin && <Shield className="h-3 w-3 text-[#e5a00d] flex-shrink-0" />}
+                    {user.is_admin && <Shield className="h-3 w-3 text-amber flex-shrink-0" />}
                   </div>
                   <span className="text-micro font-mono text-neutral-400">
                     {user.is_admin ? 'Deck Administrator' : 'Plex Member'}
@@ -673,7 +673,7 @@ const HubPanel: React.FC<NavHubProps> = ({
           )}
         </nav>
 
-        <div className="px-2 py-1.5 md:p-3 border-t border-[#1f1f1f] bg-[#0e0e0e] space-y-1">
+        <div className="px-2 py-1.5 md:p-3 border-t border-ink-1f bg-ink-0e space-y-1">
           {user && onLogout && (
             <TapeDeckButton
               size="md"

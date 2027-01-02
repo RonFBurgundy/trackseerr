@@ -175,7 +175,7 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
 
         {!loading && error && (
           <div className="flex flex-col items-start gap-2 py-4">
-            <p className="text-xs text-[#ef4444] font-mono">{error}</p>
+            <p className="text-xs text-c-ef4444 font-mono">{error}</p>
             <TapeDeckButton size="sm" onClick={() => void reload()}>
               Retry
             </TapeDeckButton>

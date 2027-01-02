@@ -41,7 +41,7 @@ export const ModeSwitchConfirm: React.FC<ModeSwitchConfirmProps> = ({
 
   return (
     <div
-      className="border border-[#e5a00d]/40 bg-[#101010] rounded-[4px] p-4 space-y-3"
+      className="border border-amber/40 bg-ink-10 rounded-[4px] p-4 space-y-3"
       role="alertdialog"
       aria-label="Confirm library manager switch"
     >

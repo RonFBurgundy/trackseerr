@@ -32,7 +32,7 @@ export const ReviewCleanupFailed: React.FC<ReviewCleanupFailedProps> = React.mem
         Cleanup failed
         <span className="ml-2 font-normal text-[var(--text-muted)]">{findings.length}</span>
       </h5>
-      <div className="rounded-[4px] border border-[#222222] overflow-hidden">
+      <div className="rounded-[4px] border border-ink-22 overflow-hidden">
         {findings.map((f) => {
           const info = failedInfo(f);
 

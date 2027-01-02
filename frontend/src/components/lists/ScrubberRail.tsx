@@ -157,11 +157,11 @@ interface RailProps {
 }
 
 const BALLOON_STYLE: React.CSSProperties = {
-  background: 'linear-gradient(180deg, #1f1f1f 0%, #151515 100%)',
-  border: '1px solid #2a2a2a',
-  borderTopColor: '#383838',
-  borderBottomColor: '#111111',
-  boxShadow: '0 2px 0 #050505, 0 8px 20px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.08)',
+  background: 'linear-gradient(180deg, rgb(var(--ink-1f)) 0%, rgb(var(--ink-15)) 100%)',
+  border: '1px solid rgb(var(--ink-2a))',
+  borderTopColor: 'rgb(var(--ink-38))',
+  borderBottomColor: 'rgb(var(--ink-11))',
+  boxShadow: '0 2px 0 rgb(var(--ink-05)), 0 8px 20px rgba(0,0,0,0.65), inset 0 1px 0 rgb(var(--ink-ff) / 0.08)',
 };
 
 const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) => {
@@ -446,27 +446,27 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
         onPointerCancel={onPointerUp}
         onPointerLeave={onPointerLeave}
         onFocus={() => setKeyboardIndex(null)}
-        className={`scrubber-rail h-full select-none touch-none cursor-pointer py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#e5a00d] ${
-          overlayRail ? 'rounded-r-[3px]' : 'rounded-[4px] border border-[#1a1a1a] bg-[#0d0d0d]'
+        className={`scrubber-rail h-full select-none touch-none cursor-pointer py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-amber ${
+          overlayRail ? 'rounded-r-[3px]' : 'rounded-[4px] border border-ink-1a bg-ink-0d'
         } ${dragging ? 'cursor-grabbing' : ''}`}
         style={
           overlayRail
-            ? { background: 'linear-gradient(to left, rgba(10,10,10,0.6), rgba(10,10,10,0))' }
-            : { boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.04)' }
+            ? { background: 'linear-gradient(to left, rgb(var(--ink-0a) / 0.6), rgb(var(--ink-0a) / 0))' }
+            : { boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.8), 0 1px 0 rgb(var(--ink-ff) / 0.04)' }
         }
       >
         <div ref={trackRef} className="relative h-full">
           {overlayRail && (
-            <div aria-hidden="true" className="absolute inset-y-0 right-[3px] w-px bg-[#2a2a2a]" />
+            <div aria-hidden="true" className="absolute inset-y-0 right-[3px] w-px bg-ink-2a" />
           )}
           {height > 0 && (
             <div
               aria-hidden="true"
-              className="scrubber-marker absolute left-0 w-[2px] bg-[#e5a00d]"
+              className="scrubber-marker absolute left-0 w-[2px] bg-amber"
               style={{
                 height: markerHeight,
                 transform: `translateY(${markerY.toFixed(1)}px)`,
-                boxShadow: '0 0 6px rgba(229,160,13,0.8)',
+                boxShadow: '0 0 6px rgb(var(--c-e5a00d) / 0.8)',
               }}
             />
           )}
@@ -478,7 +478,7 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
                 <span
                   key={item.index}
                   aria-hidden="true"
-                  className={`absolute ${overlayRail ? 'right-[2px]' : 'right-[9px]'} h-[3px] w-[3px] rounded-full ${active ? 'bg-[#e5a00d]' : 'bg-[#444444]'}`}
+                  className={`absolute ${overlayRail ? 'right-[2px]' : 'right-[9px]'} h-[3px] w-[3px] rounded-full ${active ? 'bg-amber' : 'bg-ink-44'}`}
                   style={{ top: y - 1.5 }}
                 />
               );
@@ -496,7 +496,7 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
                     else labelRefs.current.delete(item.index);
                   }}
                   className={`scrubber-label origin-right font-mono font-bold leading-none whitespace-nowrap ${labelText} ${
-                    active ? 'text-[#e5a00d]' : 'text-neutral-400'
+                    active ? 'text-amber' : 'text-neutral-400'
                   }`}
                 >
                   {railLabel(groups[item.index].label, overlayRail)}
@@ -533,13 +533,13 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
         }}
       >
         <div
-          className="relative rounded-[4px] px-3.5 py-2 min-w-[44px] text-center font-mono font-bold text-[length:calc(22px*var(--text-scale,1))] leading-none text-[#e5a00d] whitespace-nowrap"
-          style={{ ...BALLOON_STYLE, textShadow: '0 0 8px rgba(229,160,13,0.35)' }}
+          className="relative rounded-[4px] px-3.5 py-2 min-w-[44px] text-center font-mono font-bold text-[length:calc(22px*var(--text-scale,1))] leading-none text-amber whitespace-nowrap"
+          style={{ ...BALLOON_STYLE, textShadow: '0 0 8px rgb(var(--c-e5a00d) / 0.35)' }}
         >
-          <span className="absolute inset-x-0 top-0 h-[2px] bg-[#e5a00d]" style={{ boxShadow: '0 0 6px rgba(229,160,13,0.8)' }} />
+          <span className="absolute inset-x-0 top-0 h-[2px] bg-amber" style={{ boxShadow: '0 0 6px rgb(var(--c-e5a00d) / 0.8)' }} />
           {balloonIndex !== null ? groups[balloonIndex]?.label : ''}
           <span
-            className="absolute top-1/2 -right-[5px] h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-r border-t border-[#2a2a2a] bg-[#171717]"
+            className="absolute top-1/2 -right-[5px] h-2.5 w-2.5 -translate-y-1/2 rotate-45 border-r border-t border-ink-2a bg-ink-17"
           />
         </div>
       </div>
@@ -594,14 +594,14 @@ const RailSkeleton: React.FC<{ overlay: boolean; fading: boolean }> = ({ overlay
       style={{ width: overlay ? OVERLAY_WIDTH_PX : SCRUBBER_RESERVED_WIDTH_PX, opacity: fading ? 0 : 1 }}
     >
       <div
-        className={`relative h-full py-1.5 ${overlay ? 'rounded-r-[3px]' : 'rounded-[4px] border border-[#1a1a1a] bg-[#0d0d0d]'}`}
+        className={`relative h-full py-1.5 ${overlay ? 'rounded-r-[3px]' : 'rounded-[4px] border border-ink-1a bg-ink-0d'}`}
         style={
           overlay
-            ? { background: 'linear-gradient(to left, rgba(10,10,10,0.6), rgba(10,10,10,0))' }
-            : { boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.04)' }
+            ? { background: 'linear-gradient(to left, rgb(var(--ink-0a) / 0.6), rgb(var(--ink-0a) / 0))' }
+            : { boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.8), 0 1px 0 rgb(var(--ink-ff) / 0.04)' }
         }
       >
-        {overlay && <div className="absolute inset-y-0 right-[3px] w-px bg-[#2a2a2a]" />}
+        {overlay && <div className="absolute inset-y-0 right-[3px] w-px bg-ink-2a" />}
         <div className="relative h-full">
           {slots.map((i) => {
             const y = `${((i + 0.5) / SKELETON_ROWS) * 100}%`;
@@ -609,15 +609,15 @@ const RailSkeleton: React.FC<{ overlay: boolean; fading: boolean }> = ({ overlay
               return (
                 <span
                   key={i}
-                  className="absolute right-[2px] h-[3px] w-[3px] rounded-full bg-[#1d1d1d] animate-pulse motion-reduce:animate-none"
+                  className="absolute right-[2px] h-[3px] w-[3px] rounded-full bg-ink-1d animate-pulse motion-reduce:animate-none"
                   style={{ top: y }}
                 />
               );
             }
             return (
               <div key={i} className="absolute inset-x-0 flex flex-col items-end gap-[3px] pr-1.5" style={{ top: y, transform: 'translateY(-50%)' }}>
-                <span className="h-[6px] w-[12px] rounded-[2px] bg-[#1d1d1d] animate-pulse motion-reduce:animate-none" />
-                {i < SKELETON_ROWS - 1 && <span className="h-[3px] w-[3px] rounded-full bg-[#2a2a2a] mr-[4px]" />}
+                <span className="h-[6px] w-[12px] rounded-[2px] bg-ink-1d animate-pulse motion-reduce:animate-none" />
+                {i < SKELETON_ROWS - 1 && <span className="h-[3px] w-[3px] rounded-full bg-ink-2a mr-[4px]" />}
               </div>
             );
           })}

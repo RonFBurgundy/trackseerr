@@ -12,7 +12,7 @@ export interface CreateCollectionModalProps {
 }
 
 const INPUT =
-  'w-full bg-[#181818] border border-[#2e2e2e] focus:border-[#e5a00d] rounded-[3px] px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none font-mono';
+  'w-full bg-ink-18 border border-ink-2e focus:border-amber rounded-[3px] px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none font-mono';
 const LABEL = 'block text-xs font-mono uppercase tracking-wider text-neutral-400 mb-1';
 
 export const CreateCollectionModal: React.FC<CreateCollectionModalProps> = ({ isOpen, onClose, onCreated, onToast }) => {

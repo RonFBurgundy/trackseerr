@@ -44,14 +44,14 @@ export const TapeDeckButton: React.FC<TapeDeckButtonProps> = ({
 
   const variantClasses = {
     default: active
-      ? 'engaged text-white border-[#e5a00d]/40'
+      ? 'engaged text-white border-amber/40'
       : 'text-neutral-300 hover:text-white',
     danger: active
       ? 'engaged text-red-400 border-red-500/50'
       : 'text-red-400 hover:text-red-300 border-red-900/50 hover:border-red-700/60',
     amber: active
-      ? 'engaged text-[#e5a00d] border-[#e5a00d]'
-      : 'text-[#e5a00d] hover:text-[#f5b82e] border-[#e5a00d]/40 hover:border-[#e5a00d]/80',
+      ? 'engaged text-amber border-amber'
+      : 'text-amber hover:text-c-f5b82e border-amber/40 hover:border-amber/80',
   }[variant];
 
   return (
@@ -67,7 +67,7 @@ export const TapeDeckButton: React.FC<TapeDeckButtonProps> = ({
       {/* 2px amber LED indicator jewel when active/engaged */}
       {active && (
         <span
-          className="tape-deck-indicator absolute top-0 left-[15%] right-[15%] h-[2px] bg-[#e5a00d] shadow-[0_0_6px_rgba(229,160,13,0.8)] rounded-[1px]"
+          className="tape-deck-indicator absolute top-0 left-[15%] right-[15%] h-[2px] bg-amber shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)] rounded-[1px]"
           aria-hidden="true"
         />
       )}

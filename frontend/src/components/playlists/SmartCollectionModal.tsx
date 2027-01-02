@@ -141,7 +141,7 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
         </div>
 
         {/* 2. Library Filter Fields */}
-        <div className="border-t border-[#222222] pt-4">
+        <div className="border-t border-ink-22 pt-4">
           {catalogEmpty && (
             <p className="mb-3 text-xs font-mono text-neutral-500">
               Your library catalog is empty — scan your library before building a smart collection.
@@ -156,7 +156,7 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
         </div>
 
         {/* 3. Sort & Limit */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#222222] pt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-ink-22 pt-4">
           <FormField label="Sort Order" htmlFor="smart_collection_sort">
             <select
               id="smart_collection_sort"
@@ -195,7 +195,7 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
         </div>
 
         {/* 4. Update mode segmented control */}
-        <div className="border-t border-[#222222] pt-4 space-y-1.5">
+        <div className="border-t border-ink-22 pt-4 space-y-1.5">
           <span
             id="smart_collection_update_mode_label"
             className="block text-xs uppercase font-mono tracking-wider text-[var(--text-secondary)]"
@@ -241,7 +241,7 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
 
         {/* 5. Targets */}
         {canTargetUsers && users.length > 0 && (
-          <div className="border-t border-[#222222] pt-4 space-y-2">
+          <div className="border-t border-ink-22 pt-4 space-y-2">
             <span
               id="smart_collection_targets_label"
               className="block text-xs uppercase font-mono tracking-wider text-[var(--text-secondary)]"
@@ -285,7 +285,7 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
         )}
 
         {/* 6. Live preview panel */}
-        <div className="border-t border-[#222222] pt-4 space-y-2">
+        <div className="border-t border-ink-22 pt-4 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs uppercase font-mono tracking-wider text-[var(--text-secondary)] font-semibold">
               Live Preview
@@ -311,11 +311,11 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
           </div>
 
           {editor.preview.count === 0 && !editor.preview.loading ? (
-            <div className="p-3 bg-[#161616] border border-[#222222] rounded-[3px] text-xs font-mono text-neutral-400 text-center">
+            <div className="p-3 bg-ink-16 border border-ink-22 rounded-[3px] text-xs font-mono text-neutral-400 text-center">
               Nothing in your library matches yet.
             </div>
           ) : (
-            <div className="max-h-48 sm:max-h-56 overflow-y-auto bg-[#101010] border border-[#222222] rounded-[3px] divide-y divide-[#1c1c1c]">
+            <div className="max-h-48 sm:max-h-56 overflow-y-auto bg-ink-10 border border-ink-22 rounded-[3px] divide-y divide-ink-1c">
               {editor.preview.tracks.slice(0, 25).map((track, idx) => (
                 <div
                   key={`${track.artist}-${track.title}-${idx}`}

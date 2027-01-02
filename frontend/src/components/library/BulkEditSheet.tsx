@@ -85,11 +85,11 @@ export const BulkEditSheet: React.FC<BulkEditSheetProps> = ({
     ref={ref}
     aria-label={ariaLabel}
     style={{ bottom: 'var(--player-offset, 0px)' }}
-    className="fixed inset-x-0 z-30 max-h-[60dvh] overflow-y-auto space-y-2 border-t border-[#2a2a2a] bg-[#121212] p-2 pb-safe shadow-[0_-6px_16px_rgba(0,0,0,0.7)] sm:static sm:z-auto sm:max-h-none sm:overflow-visible sm:space-y-1.5 sm:border-t-0 sm:border-b sm:border-[#222222] sm:bg-transparent sm:px-0 sm:py-1.5 sm:shadow-none"
+    className="fixed inset-x-0 z-30 max-h-[60dvh] overflow-y-auto space-y-2 border-t border-ink-2a bg-ink-12 p-2 pb-safe shadow-[0_-6px_16px_rgba(0,0,0,0.7)] sm:static sm:z-auto sm:max-h-none sm:overflow-visible sm:space-y-1.5 sm:border-t-0 sm:border-b sm:border-ink-22 sm:bg-transparent sm:px-0 sm:py-1.5 sm:shadow-none"
   >
     <div className="space-y-2 sm:space-y-0 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-1.5">
       <div className="flex items-center justify-between gap-2 sm:contents">
-        <span className="min-w-0 truncate text-xs font-mono font-bold uppercase text-[#e5a00d] sm:order-1 sm:shrink-0">
+        <span className="min-w-0 truncate text-xs font-mono font-bold uppercase text-amber sm:order-1 sm:shrink-0">
           {countLabel}
         </span>
         <div className="flex shrink-0 items-center gap-1.5 sm:order-3 sm:ml-auto">{headerActions}</div>

@@ -58,7 +58,7 @@ export const CollectionsPanel: React.FC<CollectionsPanelProps> = ({
       )}
 
       <div className="space-y-4">
-        <div className="flex items-center justify-between pb-2 border-b border-[#1f1f1f]">
+        <div className="flex items-center justify-between pb-2 border-b border-ink-1f">
           <span className="text-xs font-mono uppercase tracking-wider text-neutral-400">
             Album collections ({collections.length})
           </span>
@@ -83,10 +83,10 @@ export const CollectionsPanel: React.FC<CollectionsPanelProps> = ({
             onClick={() => onOpen(col.id)}
           >
             <div>
-              <div className="h-44 w-full rounded-[3px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex items-center justify-center mb-3">
+              <div className="h-44 w-full rounded-[3px] bg-ink-1a border border-ink-2a overflow-hidden flex items-center justify-center mb-3">
                 <CollectionArt
                   collection={col}
-                  iconClass="h-12 w-12 text-neutral-600 group-hover:text-[#e5a00d] transition-colors"
+                  iconClass="h-12 w-12 text-neutral-600 group-hover:text-amber transition-colors"
                 />
               </div>
               <h4 className="font-bold text-sm text-white truncate" title={col.name}>
@@ -94,8 +94,8 @@ export const CollectionsPanel: React.FC<CollectionsPanelProps> = ({
               </h4>
               {col.summary && <p className="text-xs text-neutral-400 line-clamp-2 mt-1 font-mono">{col.summary}</p>}
             </div>
-            <div className="pt-2 border-t border-[#1f1f1f] flex items-center justify-between">
-              <span className="text-micro font-mono text-[#e5a00d] bg-[#e5a00d]/10 px-2 py-0.5 rounded-[2px] border border-[#e5a00d]/20">
+            <div className="pt-2 border-t border-ink-1f flex items-center justify-between">
+              <span className="text-micro font-mono text-amber bg-amber/10 px-2 py-0.5 rounded-[2px] border border-amber/20">
                 {col.album_count || 0} Albums
               </span>
               {isAdmin && (

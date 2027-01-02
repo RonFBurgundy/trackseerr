@@ -35,7 +35,7 @@ export const DiscographyFilter: React.FC<DiscographyFilterProps> = ({ value, onC
 
   return (
     <>
-      <div className="hidden sm:flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] border border-[#2a2a2a] bg-[#0d0d0d] px-2 focus-within:border-[var(--accent-amber)]">
+      <div className="hidden sm:flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] border border-ink-2a bg-ink-0d px-2 focus-within:border-[var(--accent-amber)]">
         {searching ? (
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-amber)]" aria-hidden="true" />
         ) : (
@@ -74,14 +74,14 @@ export const DiscographyFilter: React.FC<DiscographyFilterProps> = ({ value, onC
         title="Filter this artist"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="relative sm:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] border border-[#2a2a2a] bg-[#141414] text-[var(--text-secondary)] after:absolute after:-inset-0.5 after:content-['']"
+        className="relative sm:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] border border-ink-2a bg-ink-14 text-[var(--text-secondary)] after:absolute after:-inset-0.5 after:content-['']"
       >
         <ListFilter className={`h-4 w-4 ${hasValue ? 'text-[var(--accent-amber)]' : ''}`} />
         {hasValue && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent-amber)]" aria-hidden="true" />}
       </button>
 
       {(open || hasValue) && (
-        <div className="absolute inset-0 z-20 flex items-center gap-1.5 bg-[#0d0d0d] px-2 sm:hidden">
+        <div className="absolute inset-0 z-20 flex items-center gap-1.5 bg-ink-0d px-2 sm:hidden">
           {searching ? (
             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent-amber)]" aria-hidden="true" />
           ) : (

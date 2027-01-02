@@ -73,7 +73,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
         <h4 className="text-sm font-bold uppercase font-mono text-white">System Diagnostics</h4>
         {isLoading && !status && !statusError && (
           <div className="flex items-center gap-2 text-xs font-mono text-neutral-400">
-            <Loader2 className="h-4 w-4 animate-spin text-[#e5a00d]" /> Reading system status...
+            <Loader2 className="h-4 w-4 animate-spin text-amber" /> Reading system status...
           </div>
         )}
         {statusError && (
@@ -82,7 +82,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
           </p>
         )}
         {status && (
-          <div className="divide-y divide-[#1f1f1f] text-xs font-mono">
+          <div className="divide-y divide-ink-1f text-xs font-mono">
             <StatusRow label="TrackSeerr Version:">
               <span className="text-white">
                 {changelogHook.version || status.environment.version}
@@ -239,7 +239,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
             </button>
             <div id="system-whats-new-items">
               {whatsNewExpanded && (
-                <div className="mt-3 pt-3 border-t border-[#1f1f1f] space-y-3">
+                <div className="mt-3 pt-3 border-t border-ink-1f space-y-3">
                   {changelogHook.latestRelease.sections.map((section, sIdx) => (
                     <div key={sIdx} className="space-y-1">
                       <h5 className="text-tiny font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)]">
@@ -278,7 +278,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
 
           {isLoading && !lidarrHealth && !healthError && (
             <div className="flex items-center gap-2 text-xs font-mono text-neutral-400">
-              <Loader2 className="h-4 w-4 animate-spin text-[#e5a00d]" /> Querying Lidarr...
+              <Loader2 className="h-4 w-4 animate-spin text-amber" /> Querying Lidarr...
             </div>
           )}
           {healthError && (
