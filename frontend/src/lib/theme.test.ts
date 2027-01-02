@@ -233,6 +233,56 @@ describe('themeOverrides', () => {
       }
     }
   });
+
+  it('brightness never lowers text contrast', () => {
+    const textGrays = (Object.keys(PALETTE) as PaletteToken[]).filter((token) => {
+      if (!token.startsWith('ink-') || token === 'ink-ff') {
+        return false;
+      }
+      const [r] = hexToRgb(PALETTE[token]);
+      return r / 255 >= 0.3;
+    });
+
+    for (const contrast of CONTRASTS) {
+      const def = themeOverrides('default', contrast);
+      const bri = themeOverrides('brighter', contrast);
+      const brt = themeOverrides('brightest', contrast);
+
+      for (const token of textGrays) {
+        for (const bgToken of ['ink-0a', 'ink-14'] as const) {
+          const defRatio = contrastRatio(resolveTokenRgb(token, def), resolveTokenRgb(bgToken, def));
+          const briRatio = contrastRatio(resolveTokenRgb(token, bri), resolveTokenRgb(bgToken, bri));
+          const brtRatio = contrastRatio(resolveTokenRgb(token, brt), resolveTokenRgb(bgToken, brt));
+          assert.ok(
+            briRatio >= defRatio,
+            `${contrast} ${token} vs ${bgToken}: brighter ${briRatio.toFixed(2)} < default ${defRatio.toFixed(2)}`,
+          );
+          assert.ok(
+            brtRatio >= briRatio,
+            `${contrast} ${token} vs ${bgToken}: brightest ${brtRatio.toFixed(2)} < brighter ${briRatio.toFixed(2)}`,
+          );
+        }
+      }
+    }
+  });
+
+  it('text gets brighter with brightness', () => {
+    for (const contrast of CONTRASTS) {
+      const def = themeOverrides('default', contrast);
+      const bri = themeOverrides('brighter', contrast);
+      const brt = themeOverrides('brightest', contrast);
+
+      for (const token of ['ink-8f', 'ink-a3'] as const) {
+        const [defR] = resolveTokenRgb(token, def);
+        const [briR] = resolveTokenRgb(token, bri);
+        const [brtR] = resolveTokenRgb(token, brt);
+        assert.ok(
+          defR < briR && briR < brtR,
+          `${contrast} ${token} did not strictly increase: ${defR} -> ${briR} -> ${brtR}`,
+        );
+      }
+    }
+  });
 });
 
 describe('choice guards', () => {
