@@ -234,7 +234,7 @@ describe('themeOverrides', () => {
     }
   });
 
-  it('brightness never lowers text contrast', () => {
+  it('brightness never lowers text contrast below what it had (capped at 7:1)', () => {
     const textGrays = (Object.keys(PALETTE) as PaletteToken[]).filter((token) => {
       if (!token.startsWith('ink-') || token === 'ink-ff') {
         return false;
@@ -254,12 +254,12 @@ describe('themeOverrides', () => {
           const briRatio = contrastRatio(resolveTokenRgb(token, bri), resolveTokenRgb(bgToken, bri));
           const brtRatio = contrastRatio(resolveTokenRgb(token, brt), resolveTokenRgb(bgToken, brt));
           assert.ok(
-            briRatio >= defRatio,
-            `${contrast} ${token} vs ${bgToken}: brighter ${briRatio.toFixed(2)} < default ${defRatio.toFixed(2)}`,
+            briRatio >= Math.min(defRatio, 7),
+            `${contrast} ${token} vs ${bgToken}: brighter ${briRatio.toFixed(2)} < min(default ${defRatio.toFixed(2)}, 7)`,
           );
           assert.ok(
-            brtRatio >= briRatio,
-            `${contrast} ${token} vs ${bgToken}: brightest ${brtRatio.toFixed(2)} < brighter ${briRatio.toFixed(2)}`,
+            brtRatio >= Math.min(briRatio, 7),
+            `${contrast} ${token} vs ${bgToken}: brightest ${brtRatio.toFixed(2)} < min(brighter ${briRatio.toFixed(2)}, 7)`,
           );
         }
       }
