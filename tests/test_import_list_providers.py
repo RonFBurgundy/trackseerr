@@ -175,6 +175,39 @@ def test_invalid_json_exhausted_is_transient():
     assert get.call_count == 4
 
 
+def test_retry_warnings_name_endpoint_without_query(caplog, _no_sleep):
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(lastfm.API_URL)
+    with caplog.at_level("WARNING"):
+        with _get([FakeResp()] * 4):
+            with pytest.raises(ImportListError):
+                lastfm.fetch({"username": "u", "api_key": "SECRETKEY", "source": "loved_tracks"})
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings
+    assert any(parts.hostname in msg and parts.path in msg for msg in warnings)
+    assert all("SECRETKEY" not in msg and "?" not in msg for msg in warnings)
+
+
+def test_http_retry_warning_names_endpoint(caplog, _no_sleep):
+    from urllib.parse import urlsplit
+
+    host = urlsplit(lastfm.API_URL).hostname
+    with caplog.at_level("WARNING"):
+        with _get([FakeResp(status=503), _lf_tracks([("T", "A", "")], 1, 1)]):
+            items = lastfm.fetch(_LOVED)
+    assert len(items) == 1
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any(host in msg and "503" in msg for msg in warnings)
+
+
+def test_endpoint_label_drops_query_and_userinfo():
+    from trackseerr.clients.import_lists.base import _endpoint_label
+
+    assert _endpoint_label("https://u:p@h.example:8080/a/b?key=x#f") == "h.example/a/b"
+    assert _endpoint_label("not a url") == "unknown endpoint"
+
+
 def test_5xx_exhaustion_is_transient_but_404_is_not():
     with _get([FakeResp(status=500)] * 4):
         with pytest.raises(ImportListError) as exc:
