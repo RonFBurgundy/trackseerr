@@ -20,12 +20,12 @@ export const LibraryScanBanner: React.FC<LibraryScanBannerProps> = ({ scanStatus
     <MachinedCard
       role="status"
       title={detail}
-      className="pl-3 pr-1 py-1 border-[#e5a00d]/50 bg-[#161616]/90 flex items-center gap-2 min-w-0"
+      className="pl-3 pr-1 py-1 border-amber/50 bg-ink-16/90 flex items-center gap-2 min-w-0"
     >
-      <RefreshCw className="h-4 w-4 text-[#e5a00d] animate-spin shrink-0" />
+      <RefreshCw className="h-4 w-4 text-amber animate-spin shrink-0" />
       <div className="min-w-0 flex-1 truncate text-xs font-mono">
         <span className="font-bold text-white">Scanning</span>
-        <span className="ml-2 text-[#e5a00d]">
+        <span className="ml-2 text-amber">
           {processed} / {found} files ({pct}%)
         </span>
         <span className="ml-2 text-neutral-400 max-sm:hidden">{detail}</span>
@@ -54,7 +54,7 @@ export interface LidarrMigrationBannerProps {
 export const LidarrMigrationBanner: React.FC<LidarrMigrationBannerProps> = ({ status, onCancel }) => {
   const summary = `Importing from Lidarr: ${status.artists_migrated} artists, ${status.albums_migrated} albums, ${status.tracks_migrated} tracks, ${status.files_migrated} files`;
   return (
-    <div className="px-3 py-2 bg-[#151515] border border-info-800/60 rounded-[4px] flex items-center gap-3 text-xs font-mono min-w-0">
+    <div className="px-3 py-2 bg-ink-15 border border-info-800/60 rounded-[4px] flex items-center gap-3 text-xs font-mono min-w-0">
       <HardDrive className="h-4 w-4 text-info-400 animate-spin shrink-0" />
       <span className="text-info-300 truncate flex-1 min-w-0" title={summary}>
         {summary}

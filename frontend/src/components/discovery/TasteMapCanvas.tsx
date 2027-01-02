@@ -449,7 +449,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
-          backgroundImage: 'repeating-linear-gradient(to bottom, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 3px)',
+          backgroundImage: 'repeating-linear-gradient(to bottom, rgb(var(--ink-ff) / 0.03) 0px, rgb(var(--ink-ff) / 0.03) 1px, transparent 1px, transparent 3px)',
         }}
       />
     </div>

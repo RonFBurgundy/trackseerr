@@ -112,7 +112,7 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
 
         {/* Web Push Status Explanations */}
         {!push.isSecureContext ? (
-          <div className="flex items-start gap-2 p-3 rounded-[3px] bg-[#1a1510] border border-[#4a2e10] text-xs font-mono text-amber-200">
+          <div className="flex items-start gap-2 p-3 rounded-[3px] bg-c-1a1510 border border-c-4a2e10 text-xs font-mono text-amber-200">
             <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">HTTPS Connection Required</p>
@@ -123,14 +123,14 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
             </div>
           </div>
         ) : !push.isSupported ? (
-          <div className="flex items-start gap-2 p-3 rounded-[3px] bg-[#181818] border border-[#2a2a2a] text-xs font-mono text-neutral-400">
+          <div className="flex items-start gap-2 p-3 rounded-[3px] bg-ink-18 border border-ink-2a text-xs font-mono text-neutral-400">
             <Bell className="h-4 w-4 text-neutral-500 shrink-0 mt-0.5" />
             <span>
               Web Push notifications are not supported by this browser or platform.
             </span>
           </div>
         ) : push.permission === 'denied' ? (
-          <div className="flex items-start gap-2 p-3 rounded-[3px] bg-[#201010] border border-[#4a1818] text-xs font-mono text-red-300">
+          <div className="flex items-start gap-2 p-3 rounded-[3px] bg-c-201010 border border-c-4a1818 text-xs font-mono text-red-300">
             <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">Notifications Blocked</p>
@@ -169,7 +169,7 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="divide-y divide-[#1f1f1f] border-t border-b border-[#1f1f1f]">
+            <div className="divide-y divide-ink-1f border-t border-b border-ink-1f">
               <div className="grid grid-cols-[1fr_80px_80px] sm:grid-cols-[1fr_100px_100px] gap-2 py-2 text-tiny font-mono uppercase text-neutral-400 font-bold">
                 <span>Event</span>
                 <span className="text-center">Inbox</span>
@@ -239,7 +239,7 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
                       <h5 className="text-tiny font-mono uppercase tracking-wider text-[var(--accent-amber)] font-bold">
                         {group.title}
                       </h5>
-                      <div className="divide-y divide-[#1f1f1f] border-t border-b border-[#1f1f1f]">
+                      <div className="divide-y divide-ink-1f border-t border-b border-ink-1f">
                         <div className="grid grid-cols-[1fr_80px_80px] sm:grid-cols-[1fr_100px_100px] gap-2 py-2 text-tiny font-mono uppercase text-neutral-400 font-bold">
                           <span>Event</span>
                           <span className="text-center">Inbox</span>

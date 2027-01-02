@@ -138,10 +138,10 @@ export const TabStrip: React.FC<TabStripProps> = ({
           {children}
         </TapeTransportBay>
         {canLeft && (
-          <div className="pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-[4px] bg-gradient-to-r from-[#0d0d0d] to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-[4px] bg-gradient-to-r from-ink-0d to-transparent" />
         )}
         {canRight && (
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-[4px] bg-gradient-to-l from-[#0d0d0d] to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-[4px] bg-gradient-to-l from-ink-0d to-transparent" />
         )}
       </div>
       {showKeys && (

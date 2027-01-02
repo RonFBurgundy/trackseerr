@@ -8,7 +8,7 @@ interface GaugeProps {
 }
 
 const Gauge: React.FC<GaugeProps> = ({ label, value }) => (
-  <div className="min-w-0 px-3 py-2 bg-[#0d0d0d] border border-[#1f1f1f] rounded-[3px] shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)]">
+  <div className="min-w-0 px-3 py-2 bg-ink-0d border border-ink-1f rounded-[3px] shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)]">
     <dt className="text-micro font-mono uppercase tracking-wider text-neutral-500">{label}</dt>
     <dd className="text-sm font-mono font-bold text-white truncate">{value}</dd>
   </div>

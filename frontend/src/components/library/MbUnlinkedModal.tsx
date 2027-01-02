@@ -61,7 +61,7 @@ const SuggestedRow: React.FC<SuggestedRowProps> = React.memo(({
   ];
 
   const details = (
-    <p className="font-mono text-tiny text-[#e5a00d]/80 whitespace-normal break-words">
+    <p className="font-mono text-tiny text-amber/80 whitespace-normal break-words">
       &rarr; {item.candidate.title}
       {detail ? ` (${detail})` : ''}
     </p>
@@ -70,7 +70,7 @@ const SuggestedRow: React.FC<SuggestedRowProps> = React.memo(({
   return (
     <ListRow
       as="div"
-      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      className={`mb-1${isSelected ? ' ring-1 ring-amber/40' : ''}`}
       leading={
         <SelectionCheckbox
           name={`mb-suggest-${item.album_id}`}
@@ -187,7 +187,7 @@ const UnlinkedRow: React.FC<UnlinkedRowProps> = React.memo(({
           if (e.key === 'Enter') onSaveLink(item.id);
           if (e.key === 'Escape') onCancelLink();
         }}
-        className="h-8 px-2 text-xs bg-[#0a0a0a] border border-[#2a2a2a] focus:border-[#e5a00d] focus:outline-none rounded-[3px] text-white font-mono w-44 sm:w-56"
+        className="h-8 px-2 text-xs bg-ink-0a border border-ink-2a focus:border-amber focus:outline-none rounded-[3px] text-white font-mono w-44 sm:w-56"
       />
       <TapeDeckButton
         size="sm"
@@ -547,8 +547,8 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
                   }}
                   className={`${CHIP_BASE} cursor-pointer transition-colors ${
                     suggestedTab
-                      ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                      : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                      ? 'border-amber bg-amber text-black font-bold'
+                      : `${CHIP_SAFE} hover:text-white hover:border-ink-3a`
                   }`}
                 >
                   Suggested{totals.suggested !== null ? ` · ${totals.suggested}` : ''}
@@ -564,8 +564,8 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
                   }}
                   className={`${CHIP_BASE} cursor-pointer transition-colors ${
                     !suggestedTab && kind === 'no_release_group'
-                      ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                      : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                      ? 'border-amber bg-amber text-black font-bold'
+                      : `${CHIP_SAFE} hover:text-white hover:border-ink-3a`
                   }`}
                 >
                   Not on MusicBrainz{totals.no_release_group !== null ? ` · ${totals.no_release_group}` : ''}
@@ -581,8 +581,8 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
                   }}
                   className={`${CHIP_BASE} cursor-pointer transition-colors ${
                     !suggestedTab && kind === 'no_release'
-                      ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                      : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                      ? 'border-amber bg-amber text-black font-bold'
+                      : `${CHIP_SAFE} hover:text-white hover:border-ink-3a`
                   }`}
                 >
                   Missing edition{totals.no_release !== null ? ` · ${totals.no_release}` : ''}
@@ -634,7 +634,7 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
           </FoldAway>
 
           {/* Pinned Slim Toolbar */}
-          <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+          <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-ink-22 text-xs font-mono">
             {suggestedTab ? (
               <>
                 <SelectionCheckbox
@@ -719,7 +719,7 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
               tabIndex={0}
               role="region"
               aria-label={suggestedTab ? 'Suggested MusicBrainz matches (scrollable)' : 'MusicBrainz unlinked albums (scrollable)'}
-              className="virtual-scroll overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1 flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)]"
+              className="virtual-scroll overflow-y-auto border border-ink-22 rounded-[4px] bg-ink-0d p-1 flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)]"
             >
               <div
                 style={{

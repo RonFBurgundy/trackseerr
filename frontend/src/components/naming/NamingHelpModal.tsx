@@ -9,7 +9,7 @@ export interface NamingHelpModalProps {
   syntaxHelp: NamingSyntaxHelp[];
 }
 
-const CODE = 'font-mono text-[#e5a00d] whitespace-pre-wrap break-all';
+const CODE = 'font-mono text-amber whitespace-pre-wrap break-all';
 
 /** "?" reference: every accepted token / syntax form, what it means in plain language, and an example result. */
 export const NamingHelpModal: React.FC<NamingHelpModalProps> = ({ isOpen, onClose, tokenHelp, syntaxHelp }) => (

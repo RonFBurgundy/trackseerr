@@ -24,12 +24,12 @@ function tightest(types: QuotaTypeStatus[]): QuotaTypeStatus | null {
 export const QuotaBadge: React.FC<QuotaBadgeProps> = ({ quota, className = '' }) => {
   if (!quota) return null;
 
-  const shell = `inline-flex items-center gap-2 px-2.5 py-0.5 sm:py-1 bg-[#121212] border border-[#222222] rounded-[3px] text-xs font-mono select-none ${className}`;
+  const shell = `inline-flex items-center gap-2 px-2.5 py-0.5 sm:py-1 bg-ink-12 border border-ink-22 rounded-[3px] text-xs font-mono select-none ${className}`;
 
   if (quota.unlimited) {
     return (
       <div className={shell} title="Request quota: unlimited">
-        <span className="h-2 w-2 rounded-full bg-[#e5a00d] shadow-[0_0_6px_rgba(229,160,13,0.8)]" />
+        <span className="h-2 w-2 rounded-full bg-amber shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)]" />
         <span className="text-neutral-400">QUOTA:</span>
         <span className="font-bold text-neutral-200">&infin; UNLIMITED</span>
       </div>
@@ -49,8 +49,8 @@ export const QuotaBadge: React.FC<QuotaBadgeProps> = ({ quota, className = '' })
       <span
         className={`h-2 w-2 rounded-full ${
           isLow
-            ? 'bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.8)]'
-            : 'bg-[#e5a00d] shadow-[0_0_6px_rgba(229,160,13,0.8)]'
+            ? 'bg-red-500 shadow-[0_0_6px_rgb(var(--c-ef4444)/0.8)]'
+            : 'bg-amber shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)]'
         }`}
       />
       <span className="text-neutral-400">{KIND_LABEL[worst.kind].toUpperCase()}:</span>

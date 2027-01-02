@@ -43,11 +43,11 @@ export const CalendarAlbumChip: React.FC<CalendarAlbumChipProps> = ({ item, onCl
     <a
       href={href}
       onClick={handleClick}
-      className={`group flex items-center gap-1.5 px-1.5 py-1 rounded-[3px] bg-[#121212] hover:bg-[#1a1a1a] border border-[#222222] hover:border-[var(--border-hover)] text-xs transition-colors duration-100 select-none overflow-hidden ${borderHighlight}`}
+      className={`group flex items-center gap-1.5 px-1.5 py-1 rounded-[3px] bg-ink-12 hover:bg-ink-1a border border-ink-22 hover:border-[var(--border-hover)] text-xs transition-colors duration-100 select-none overflow-hidden ${borderHighlight}`}
       title={`${item.artist_name} - ${item.title} (${item.status})`}
     >
       {/* Cover thumb */}
-      <div className="relative h-5 w-5 shrink-0 rounded-[2px] overflow-hidden bg-[#181818] flex items-center justify-center">
+      <div className="relative h-5 w-5 shrink-0 rounded-[2px] overflow-hidden bg-ink-18 flex items-center justify-center">
         {item.cover_url ? (
           <img
             src={item.cover_url}

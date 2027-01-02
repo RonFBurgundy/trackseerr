@@ -23,7 +23,7 @@ export interface MusicIdentityCardProps {
 }
 
 const inputClass =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber';
 
 function importStatusLine(config: ScrobbleConfig): string {
   const total = config.listenbrainz_import_total;
@@ -70,8 +70,8 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-bold uppercase tracking-wider text-white">Music Identity</h3>
         {active && (
-          <span className="inline-flex items-center gap-2 text-xs font-mono uppercase text-[#22c55e]">
-            <span className="h-2 w-2 rounded-full bg-[#22c55e] shadow-[0_0_6px_rgba(34,197,94,0.7)]" />
+          <span className="inline-flex items-center gap-2 text-xs font-mono uppercase text-c-22c55e">
+            <span className="h-2 w-2 rounded-full bg-c-22c55e shadow-[0_0_6px_rgb(var(--c-22c55e)/0.7)]" />
             Scrobbling Active
           </span>
         )}
@@ -85,7 +85,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-white">
               <span>
                 Connected as{' '}
-                <span className="font-mono text-[#e5a00d]">{config.listenbrainz_username ?? 'unknown'}</span>
+                <span className="font-mono text-amber">{config.listenbrainz_username ?? 'unknown'}</span>
               </span>
               <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onUnlinkListenBrainz()}>
                 Disconnect
@@ -125,7 +125,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                 href="https://listenbrainz.org/settings/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#e5a00d] hover:underline"
+                className="text-amber hover:underline"
               >
                 Get your token
               </a>
@@ -133,7 +133,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                 href="https://listenbrainz.org/login/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#e5a00d] hover:underline"
+                className="text-amber hover:underline"
               >
                 Don&apos;t have an account? Sign up free
               </a>
@@ -142,13 +142,13 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
         )}
       </div>
 
-      <div className="border-t border-[#222222] pt-4">
+      <div className="border-t border-ink-22 pt-4">
         <SpotifyHistoryImport idPrefix="music-identity" listenBrainzConnected={config.listenbrainz_connected} />
       </div>
 
       {/* Last.fm accordion */}
       {showLastfm && (
-        <div className="space-y-3 border-t border-[#222222] pt-4">
+        <div className="space-y-3 border-t border-ink-22 pt-4">
           <button
             type="button"
             aria-expanded={lastfmOpen}
@@ -156,14 +156,14 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
             className="w-full min-h-[36px] flex items-center justify-between text-left text-xs uppercase font-mono tracking-wider text-neutral-400 hover:text-white"
           >
             <span>Last.fm</span>
-            <span className="text-[#e5a00d]">{lastfmOpen ? '−' : '+'}</span>
+            <span className="text-amber">{lastfmOpen ? '−' : '+'}</span>
           </button>
           {lastfmOpen && (
             <div className="space-y-3">
             {config.lastfm_connected ? (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-sm text-white">
-                  Connected as <span className="font-mono text-[#e5a00d]">{config.lastfm_username ?? 'unknown'}</span>
+                  Connected as <span className="font-mono text-amber">{config.lastfm_username ?? 'unknown'}</span>
                 </div>
                 <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onDisconnectLastfm()}>
                   Disconnect
@@ -178,14 +178,14 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                       href="https://www.last.fm/api/account/create"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[#e5a00d] hover:underline"
+                      className="text-amber hover:underline"
                     >
                       Create a Last.fm API account
                     </a>
                     {onOpenServerScrobbling && (
                       <a
                         href={routeToHash(settingsRouteFor('requests', 'scrobbling'))}
-                        className="text-[#e5a00d] hover:underline"
+                        className="text-amber hover:underline"
                         onClick={(e) => {
                           e.preventDefault();
                           onOpenServerScrobbling();
@@ -212,7 +212,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                     href="https://www.last.fm/join"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[#e5a00d] hover:underline"
+                    className="text-amber hover:underline"
                   >
                     Don&apos;t have a Last.fm account? Create one in 30 seconds
                   </a>
@@ -224,7 +224,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
         </div>
       )}
 
-      <div className="border-t border-[#222222] pt-4 space-y-2">
+      <div className="border-t border-ink-22 pt-4 space-y-2">
         <TactileSwitch
           checked={config.scrobbling_enabled}
           disabled={isSaving}
@@ -240,7 +240,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                 e.preventDefault();
                 onOpenServerScrobbling();
               }}
-              className="text-[#e5a00d] hover:underline"
+              className="text-amber hover:underline"
             >
               Settings &gt; Scrobbling
             </a>

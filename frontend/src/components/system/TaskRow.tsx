@@ -78,13 +78,13 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
             onClick={() => onToggleExpanded(task.id)}
             aria-expanded={expanded}
             aria-controls={detailsId}
-            className="flex-1 min-w-0 text-left min-h-[44px] py-1 px-2 -ml-2 rounded-[3px] hover:bg-[#181818]/60 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)] transition-colors duration-75 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-4 gap-y-1 group"
+            className="flex-1 min-w-0 text-left min-h-[44px] py-1 px-2 -ml-2 rounded-[3px] hover:bg-ink-18/60 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)] transition-colors duration-75 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-4 gap-y-1 group"
           >
             <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   title={task.name}
-                  className="font-mono font-bold text-sm text-white break-words line-clamp-2 sm:line-clamp-none sm:truncate group-hover:text-[#e5a00d] transition-colors duration-75"
+                  className="font-mono font-bold text-sm text-white break-words line-clamp-2 sm:line-clamp-none sm:truncate group-hover:text-amber transition-colors duration-75"
                 >
                   {task.name}
                 </span>
@@ -115,7 +115,7 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
 
               {isRunning ? (
                 startedAt !== null && (
-                  <div className="flex items-center gap-1 text-[#e5a00d]">
+                  <div className="flex items-center gap-1 text-amber">
                     <span className="text-neutral-500 text-micro uppercase tracking-wider hidden md:inline">Elapsed:</span>
                     <span className="tabular-nums">{formatElapsed(now - startedAt)}</span>
                   </div>
@@ -124,7 +124,7 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
                 countdown !== null && (
                   <div className="flex items-center gap-1">
                     <span className="text-neutral-500 text-micro uppercase tracking-wider hidden md:inline">Next:</span>
-                    <span className={countdown === 'Due' ? 'text-[#e5a00d]' : 'tabular-nums text-neutral-300'}>
+                    <span className={countdown === 'Due' ? 'text-amber' : 'tabular-nums text-neutral-300'}>
                       {countdown}
                     </span>
                   </div>
@@ -231,7 +231,7 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
         )}
 
         {expanded && (
-          <div id={detailsId} className="mt-3 pt-3 border-t border-[#1c1c1c] space-y-3">
+          <div id={detailsId} className="mt-3 pt-3 border-t border-ink-1c space-y-3">
             {task.description && (
               <p className="text-xs font-mono text-neutral-400 break-words">{task.description}</p>
             )}
@@ -257,12 +257,12 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
               </Field>
               {isRunning ? (
                 <Field label="Elapsed">
-                  {startedAt !== null ? <span className="text-[#e5a00d] tabular-nums">{formatElapsed(now - startedAt)}</span> : '—'}
+                  {startedAt !== null ? <span className="text-amber tabular-nums">{formatElapsed(now - startedAt)}</span> : '—'}
                 </Field>
               ) : (
                 countdown !== null && (
                   <Field label="Next run">
-                    <span className={countdown === 'Due' ? 'text-[#e5a00d]' : 'tabular-nums'}>{countdown}</span>
+                    <span className={countdown === 'Due' ? 'text-amber' : 'tabular-nums'}>{countdown}</span>
                   </Field>
                 )
               )}

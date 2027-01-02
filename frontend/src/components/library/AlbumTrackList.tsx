@@ -93,7 +93,7 @@ const TrackRow: React.FC<TrackRowProps> = ({
       href={`https://musicbrainz.org/recording/${mbRecordingId}`}
       target="_blank"
       rel="noopener noreferrer"
-      className="relative hidden sm:inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] bg-[#ba478f]/20 text-[#e599cf] border border-[#ba478f]/40 hover:bg-[#ba478f]/30 transition-colors after:absolute after:-inset-1 after:content-['']"
+      className="relative hidden sm:inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] bg-c-ba478f/20 text-c-e599cf border border-c-ba478f/40 hover:bg-c-ba478f/30 transition-colors after:absolute after:-inset-1 after:content-['']"
       title="Open recording on MusicBrainz"
       aria-label="Open recording on MusicBrainz"
     >

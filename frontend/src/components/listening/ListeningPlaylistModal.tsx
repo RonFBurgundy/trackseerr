@@ -77,7 +77,7 @@ const ProviderForm: React.FC<ProviderFormProps> = ({
 
   if (!info.linked || !info.available) {
     return (
-      <div className="p-3 bg-[#161616] border border-[#222222] rounded-[3px] space-y-2 text-xs text-neutral-300 font-mono">
+      <div className="p-3 bg-ink-16 border border-ink-22 rounded-[3px] space-y-2 text-xs text-neutral-300 font-mono">
         <p>{info.reason ?? `${LISTENING_PROVIDER_LABELS[provider]} is not available.`}</p>
         {!info.linked && <AccountLink onNavigate={onNavigate} />}
       </div>
@@ -162,7 +162,7 @@ const ProviderForm: React.FC<ProviderFormProps> = ({
         </div>
       )}
 
-      <div className="space-y-3 pt-3 border-t border-[#1f1f1f]">
+      <div className="space-y-3 pt-3 border-t border-ink-1f">
         <div>
           <TactileSwitch
             id={`${uid}-sync`}

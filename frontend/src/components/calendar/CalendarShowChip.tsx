@@ -17,9 +17,9 @@ export const CalendarShowChip: React.FC<CalendarShowChipProps> = ({ show, onClic
       type="button"
       onClick={() => onClick(show)}
       title={place ? `${headliner} - ${place}` : headliner}
-      className="group flex w-full items-center gap-1.5 overflow-hidden rounded-[3px] border border-l-2 border-[#222222] border-l-[#ba478f] bg-[#121212] px-1.5 py-1 text-left text-xs transition-colors duration-100 hover:border-[var(--border-hover)] hover:border-l-[#ba478f] hover:bg-[#1a1a1a] select-none"
+      className="group flex w-full items-center gap-1.5 overflow-hidden rounded-[3px] border border-l-2 border-ink-22 border-l-c-ba478f bg-ink-12 px-1.5 py-1 text-left text-xs transition-colors duration-100 hover:border-[var(--border-hover)] hover:border-l-c-ba478f hover:bg-ink-1a select-none"
     >
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border border-[#ba478f]/40 bg-[#ba478f]/20 text-[#e599cf]">
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border border-c-ba478f/40 bg-c-ba478f/20 text-c-e599cf">
         <Ticket className="h-3 w-3" />
       </span>
       <span className="min-w-0 flex-1 truncate font-semibold text-white">{headliner}</span>

@@ -114,8 +114,8 @@ const RetagRow: React.FC<RetagRowProps> = React.memo(({
               <span className={diff.current ? 'text-neutral-500' : 'text-neutral-500 italic'}>
                 {diff.current || '(empty)'}
               </span>{' '}
-              <span className="text-[#e5a00d]/70">→</span>{' '}
-              <span className="font-medium text-[#e5a00d]">
+              <span className="text-amber/70">→</span>{' '}
+              <span className="font-medium text-amber">
                 {diff.proposed || '(empty)'}
               </span>
             </div>
@@ -128,7 +128,7 @@ const RetagRow: React.FC<RetagRowProps> = React.memo(({
   return (
     <ListRow
       as="div"
-      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      className={`mb-1${isSelected ? ' ring-1 ring-amber/40' : ''}`}
       tone={isSkipped ? 'dim' : 'default'}
       leading={
         <SelectionCheckbox
@@ -317,7 +317,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
         {/* Success / Result State */}
         {result && (
           <div className="space-y-3">
-            <div className="p-4 rounded-[4px] border border-[var(--border-default)] bg-[#141414] space-y-2">
+            <div className="p-4 rounded-[4px] border border-[var(--border-default)] bg-ink-14 space-y-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-[var(--status-success)]">
                 <Check className="h-4 w-4" />
                 <span>Retag process completed</span>
@@ -335,7 +335,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
 
             {/* Per-file results */}
             {(result.results ?? []).length > 0 && (
-              <div className="border border-[#222222] rounded-[4px] bg-[#0d0d0d] overflow-hidden max-h-60 overflow-y-auto divide-y divide-[#1c1c1c] text-xs font-mono">
+              <div className="border border-ink-22 rounded-[4px] bg-ink-0d overflow-hidden max-h-60 overflow-y-auto divide-y divide-ink-1c text-xs font-mono">
                 {(result.results ?? []).map((res) => (
                   <div key={res.file_id} className="p-2.5 flex items-center justify-between gap-3">
                     <span className="text-neutral-300 truncate font-mono text-tiny">{res.file_id}</span>
@@ -436,7 +436,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                 </FoldAway>
 
                 {/* Pinned Slim Toolbar */}
-                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-ink-22 text-xs font-mono">
                   <SelectionCheckbox
                     name="retag-select-all"
                     checked={allSelected}
@@ -469,7 +469,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                   tabIndex={0}
                   role="region"
                   aria-label="Retag preview files (scrollable)"
-                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(500px,60vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
+                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(500px,60vh)] overflow-y-auto border border-ink-22 rounded-[4px] bg-ink-0d p-1"
                 >
                   <div
                     style={{

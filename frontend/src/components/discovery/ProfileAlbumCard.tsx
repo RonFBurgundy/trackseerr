@@ -21,7 +21,7 @@ export const ProfileAlbumCard: React.FC<ProfileAlbumCardProps> = React.memo(({ a
   const meta = [releaseYear(album.release_date), album.record_type].filter(Boolean).join(' / ');
   return (
     <MachinedCard interactive onClick={() => onOpen(album)} className="group flex flex-col overflow-hidden">
-      <div className="relative aspect-square w-full overflow-hidden bg-[#1c1c1c]">
+      <div className="relative aspect-square w-full overflow-hidden bg-ink-1c">
         {album.cover_url ? (
           <img
             src={album.cover_url}
@@ -33,7 +33,7 @@ export const ProfileAlbumCard: React.FC<ProfileAlbumCardProps> = React.memo(({ a
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-[#151515]">
+          <div className="flex h-full w-full items-center justify-center bg-ink-15">
             <Disc className="h-10 w-10 text-neutral-600" />
           </div>
         )}

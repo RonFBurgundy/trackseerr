@@ -115,7 +115,7 @@ export function usePlexAccountSignIn(onConnected: (username: string) => void): U
       try {
         popup.document.title = 'Plex sign-in';
         popup.document.body.style.cssText =
-          'background:#0a0a0a;color:#a3a3a3;font:14px monospace;display:flex;align-items:center;justify-content:center;height:100vh;margin:0';
+          'background:#0a0a0a;color:#a3a3a3;font:14px monospace;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'; // color-literal-ok: popup window document has no app CSS variables
         popup.document.body.textContent = 'Connecting to Plex...';
       } catch {
         // Placeholder is cosmetic; leave the blank page.

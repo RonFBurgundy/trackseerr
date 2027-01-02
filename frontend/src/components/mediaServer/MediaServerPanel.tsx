@@ -69,7 +69,7 @@ export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({
       )}
 
       <MachinedCard className="p-3 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-22 pb-3">
           <div>
             <h4 className="text-sm font-bold uppercase font-mono text-white">Media Servers</h4>
             <p className="text-xs text-neutral-400 font-mono mt-0.5">
@@ -87,7 +87,7 @@ export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({
         </div>
 
         {hasPlex && (
-          <div className="rounded-[4px] border border-[#222222] bg-[#0f0f0f] p-3 sm:p-4 space-y-3">
+          <div className="rounded-[4px] border border-ink-22 bg-ink-0f p-3 sm:p-4 space-y-3">
             <div className="space-y-1">
               <h5 className="text-xs font-bold uppercase font-mono text-white">Plex account</h5>
               {status?.connected ? (
@@ -126,7 +126,7 @@ export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({
             ) : isWaitingForPlex ? (
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                 <div className="flex items-center gap-2 text-xs font-mono text-neutral-300">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e5a00d] shrink-0" aria-hidden="true" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber shrink-0" aria-hidden="true" />
                   <span>Waiting for Plex sign-in…</span>
                 </div>
                 {plexSignIn.phase === 'blocked' && plexSignIn.authUrl && (
@@ -134,7 +134,7 @@ export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({
                     href={plexSignIn.authUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-mono text-[#e5a00d] underline hover:text-[#f5b82e]"
+                    className="inline-flex items-center gap-1.5 text-xs font-mono text-amber underline hover:text-c-f5b82e"
                   >
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Open Plex sign-in</span>

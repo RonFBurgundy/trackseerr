@@ -24,7 +24,7 @@ export const ArtistNameLink: React.FC<ArtistNameLinkProps> = ({ name, discoveryI
         e.stopPropagation();
         onOpen(discoveryId);
       }}
-      className={`max-w-full truncate text-left hover:text-[#e5a00d] hover:underline focus:text-[#e5a00d] focus:outline-none ${className}`}
+      className={`max-w-full truncate text-left hover:text-amber hover:underline focus:text-amber focus:outline-none ${className}`}
       title={`Open ${name}`}
     >
       {name}

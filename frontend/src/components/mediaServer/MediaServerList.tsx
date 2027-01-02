@@ -529,7 +529,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                         name="rating_issue_max_stars"
                         value={ratingIssueMaxStars}
                         onChange={(e) => draft.setRatingIssueMaxStars(Number(e.target.value))}
-                        className="w-full h-9 px-3 bg-[#0a0a0a] border border-[#2a2a2a] rounded-[3px] text-compact text-white focus:outline-none focus:border-[#e5a00d]"
+                        className="w-full h-9 px-3 bg-ink-0a border border-ink-2a rounded-[3px] text-compact text-white focus:outline-none focus:border-amber"
                       >
                         <option value={1}>1 star or less</option>
                         <option value={2}>2 stars or less</option>

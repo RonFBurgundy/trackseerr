@@ -25,7 +25,7 @@ export interface FindTrackPanelProps {
 }
 
 const fieldClass =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber';
 const labelClass = 'block text-xs uppercase font-mono tracking-wider text-neutral-300';
 
 /** Strips runs of asterisks (censored words) so the prefilled search can still match. */
@@ -147,12 +147,12 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
                 const owned = isDiscoveryStatus(item.status) && isOwnedStatus(item.status);
                 const status = effectiveStatus(item.status, item.id, allRequested, item.request_id, item.request_status);
                 return (
-                  <li key={item.id} className="rounded-[3px] border border-[#222222] bg-[#141414] px-2.5 py-2">
+                  <li key={item.id} className="rounded-[3px] border border-ink-22 bg-ink-14 px-2.5 py-2">
                     <div className="flex items-center gap-3">
                       {item.cover_url ? (
-                        <img src={item.cover_url} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-[3px] border border-[#222222] object-cover" />
+                        <img src={item.cover_url} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-[3px] border border-ink-22 object-cover" />
                       ) : (
-                        <div className="h-10 w-10 shrink-0 rounded-[3px] border border-[#222222] bg-[#0d0d0d]" aria-hidden="true" />
+                        <div className="h-10 w-10 shrink-0 rounded-[3px] border border-ink-22 bg-ink-0d" aria-hidden="true" />
                       )}
                       <div className="min-w-0 flex-1">
                         <p className="text-sm text-white truncate" title={item.title}>

@@ -33,7 +33,7 @@ export const SmartCollectionsSection: React.FC<SmartCollectionsSectionProps> = (
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between pb-2 border-b border-[#1f1f1f]">
+      <div className="flex items-center justify-between pb-2 border-b border-ink-1f">
         <span className="text-xs font-mono uppercase tracking-wider text-neutral-400">
           Smart collections ({collections.length})
         </span>
@@ -74,8 +74,8 @@ export const SmartCollectionsSection: React.FC<SmartCollectionsSectionProps> = (
                 onClick={() => onOpen(col.id)}
               >
                 <div>
-                  <div className="h-44 w-full rounded-[3px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex items-center justify-center mb-3">
-                    <Sparkles className="h-12 w-12 text-neutral-600 group-hover:text-[#e5a00d] transition-colors" />
+                  <div className="h-44 w-full rounded-[3px] bg-ink-1a border border-ink-2a overflow-hidden flex items-center justify-center mb-3">
+                    <Sparkles className="h-12 w-12 text-neutral-600 group-hover:text-amber transition-colors" />
                   </div>
                   <h4 className="font-bold text-sm text-white truncate" title={col.name}>
                     {col.name}
@@ -87,7 +87,7 @@ export const SmartCollectionsSection: React.FC<SmartCollectionsSectionProps> = (
                   ) : null}
                 </div>
 
-                <div className="pt-2 border-t border-[#1f1f1f] space-y-1.5 text-xs font-mono">
+                <div className="pt-2 border-t border-ink-1f space-y-1.5 text-xs font-mono">
                   <div className="flex items-center justify-between">
                     <StatusChip tone={col.enabled ? 'info' : 'neutral'}>
                       {col.enabled ? 'Auto-update' : 'One-time'}

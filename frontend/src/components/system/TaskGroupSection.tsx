@@ -36,8 +36,8 @@ export const TaskGroupSection: React.FC<TaskGroupSectionProps> = ({
           onClick={onToggle}
           aria-expanded={isOpen}
           aria-controls={bodyId}
-          className={`w-full flex items-center justify-between min-h-[44px] px-3 sm:px-4 py-2.5 bg-[#121212] hover:bg-[#181818] transition-colors duration-75 text-left ${
-            isOpen ? 'border-b border-[#1c1c1c]' : ''
+          className={`w-full flex items-center justify-between min-h-[44px] px-3 sm:px-4 py-2.5 bg-ink-12 hover:bg-ink-18 transition-colors duration-75 text-left ${
+            isOpen ? 'border-b border-ink-1c' : ''
           } focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -47,7 +47,7 @@ export const TaskGroupSection: React.FC<TaskGroupSectionProps> = ({
             <span className="text-xs font-mono text-neutral-400 shrink-0">
               {countLabel}
               {runningCount != null && runningCount > 0 && (
-                <span className="text-[#e5a00d]"> · {runningCount} running</span>
+                <span className="text-amber"> · {runningCount} running</span>
               )}
             </span>
           </div>
@@ -59,7 +59,7 @@ export const TaskGroupSection: React.FC<TaskGroupSectionProps> = ({
           />
         </button>
       ) : (
-        <div className="w-full flex items-center justify-between min-h-[44px] px-3 sm:px-4 py-2.5 bg-[#121212] border-b border-[#1c1c1c]">
+        <div className="w-full flex items-center justify-between min-h-[44px] px-3 sm:px-4 py-2.5 bg-ink-12 border-b border-ink-1c">
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-mono font-bold text-xs sm:text-sm uppercase tracking-wider text-white truncate">
               {label}
@@ -67,7 +67,7 @@ export const TaskGroupSection: React.FC<TaskGroupSectionProps> = ({
             <span className="text-xs font-mono text-neutral-400 shrink-0">
               {countLabel}
               {runningCount != null && runningCount > 0 && (
-                <span className="text-[#e5a00d]"> · {runningCount} running</span>
+                <span className="text-amber"> · {runningCount} running</span>
               )}
             </span>
           </div>
@@ -75,7 +75,7 @@ export const TaskGroupSection: React.FC<TaskGroupSectionProps> = ({
       )}
 
       {isOpen && (
-        <ul id={bodyId} className="divide-y divide-[#1c1c1c]">
+        <ul id={bodyId} className="divide-y divide-ink-1c">
           {children}
         </ul>
       )}

@@ -138,7 +138,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
       {isLoadingMore && (
         <div className="snap-start min-w-0">
           <MachinedCard className="flex flex-col overflow-hidden h-full">
-            <div className="relative aspect-square w-full bg-[#151515] overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-square w-full bg-ink-15 overflow-hidden flex items-center justify-center">
               <CassetteLoader size="sm" />
             </div>
             <div className="p-3 flex flex-col flex-1 justify-between gap-2" />

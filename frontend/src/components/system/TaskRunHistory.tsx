@@ -14,7 +14,7 @@ export const TaskRunHistory: React.FC<TaskRunHistoryProps> = ({ taskId }) => {
   const { runs, isLoading, error, reload } = useTaskRuns(taskId, true);
 
   return (
-    <div className="mt-3 border-t border-[#1c1c1c] pt-3">
+    <div className="mt-3 border-t border-ink-1c pt-3">
       <div className="flex items-center justify-between gap-2">
         <h5 className="text-tiny font-mono font-bold uppercase tracking-wider text-neutral-400">
           Run history · last {TASK_RUN_HISTORY_DAYS} days
@@ -41,12 +41,12 @@ export const TaskRunHistory: React.FC<TaskRunHistoryProps> = ({ taskId }) => {
       )}
       {isLoading && runs.length === 0 && (
         <p className="mt-2 flex items-center gap-2 text-xs font-mono text-neutral-400">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e5a00d]" aria-hidden="true" /> Loading history...
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-amber" aria-hidden="true" /> Loading history...
         </p>
       )}
 
       {runs.length > 0 && (
-        <ul className="mt-2 divide-y divide-[#1c1c1c] text-xs font-mono">
+        <ul className="mt-2 divide-y divide-ink-1c text-xs font-mono">
           {runs.map((run) => (
             <li key={run.id} className="py-2 grid gap-1 sm:grid-cols-[7rem_6.5rem_12rem_5rem_minmax(0,1fr)] sm:items-center sm:gap-3">
               <span className="uppercase text-neutral-400">{run.trigger}</span>

@@ -24,7 +24,7 @@ export const TaskProgress: React.FC<TaskProgressProps> = React.memo(({ progress,
         aria-valuemax={determinate ? total : undefined}
         aria-valuenow={determinate ? current : undefined}
         aria-valuetext={determinate ? `${current} of ${total}` : (message ?? 'In progress')}
-        className="relative h-1.5 w-full overflow-hidden rounded-[2px] bg-[#0d0d0d] border border-[#1f1f1f]"
+        className="relative h-1.5 w-full overflow-hidden rounded-[2px] bg-ink-0d border border-ink-1f"
       >
         {determinate ? (
           <div className="h-full bg-[var(--accent-amber)] transition-[width] duration-300" style={{ width: `${pct}%` }} />

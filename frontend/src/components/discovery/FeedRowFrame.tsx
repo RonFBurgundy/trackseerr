@@ -70,10 +70,10 @@ export const FeedRowFrame: React.FC<FeedRowFrameProps> = ({
             {children}
           </div>
           {canLeft && (
-            <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-[#0a0a0a] to-transparent" />
+            <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-ink-0a to-transparent" />
           )}
           {canRight && (
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#0a0a0a] to-transparent" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-ink-0a to-transparent" />
           )}
         </div>
         <TapeDeckButton

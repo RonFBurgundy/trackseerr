@@ -348,7 +348,7 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
         {edit.previewLoading ? (
           <p className="mt-2 font-mono text-tiny text-neutral-400">Calculating impact...</p>
         ) : edit.preview ? (
-          <div className="mt-2 space-y-1 rounded-[4px] border border-[#222222] bg-[#121212] px-3 py-2 font-mono text-tiny text-neutral-300">
+          <div className="mt-2 space-y-1 rounded-[4px] border border-ink-22 bg-ink-12 px-3 py-2 font-mono text-tiny text-neutral-300">
             <div>
               Albums:{' '}
               <span className={edit.preview.albums_to_monitor > 0 ? 'text-white' : 'text-neutral-400'}>

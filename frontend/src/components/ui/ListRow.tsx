@@ -52,9 +52,9 @@ export interface ListRowProps {
 }
 
 const TONE_CLASSES: Record<NonNullable<ListRowProps['tone']>, string> = {
-  default: 'border-[#222222] bg-[#141414]',
-  attention: 'border-[#e5a00d]/40 bg-[#e5a00d]/10',
-  dim: 'border-[#222222] bg-[#141414] opacity-60',
+  default: 'border-ink-22 bg-ink-14',
+  attention: 'border-amber/40 bg-amber/10',
+  dim: 'border-ink-22 bg-ink-14 opacity-60',
 };
 
 export const ListRow: React.FC<ListRowProps> = React.memo(({
@@ -187,7 +187,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
         role={clippable ? 'button' : undefined}
         tabIndex={clippable ? 0 : undefined}
         aria-expanded={clippable ? textOpen : undefined}
-        className={`min-w-0 flex-1 cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        className={`min-w-0 flex-1 cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-amber rounded-[2px]' : ''}`}
         onClick={handleTextClick}
         onKeyDown={clippable ? handleTextKeyDown : undefined}
       >
@@ -308,7 +308,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
           aria-controls={detailsId}
           aria-label={open ? `Hide details for ${titleText ?? 'item'}` : `Show details for ${titleText ?? 'item'}`}
           onClick={toggleExpanded}
-          className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+          className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
         >
           <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -316,7 +316,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       </div>
 
       {open && details && (
-        <div id={detailsId} className="border-t border-[#222222] px-2.5 py-2 text-xs text-neutral-300">
+        <div id={detailsId} className="border-t border-ink-22 px-2.5 py-2 text-xs text-neutral-300">
           {details}
         </div>
       )}

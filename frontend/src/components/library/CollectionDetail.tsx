@@ -51,15 +51,15 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
     <div className="space-y-6">
       <MachinedCard className="p-3 sm:p-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
-          <div className="h-32 w-32 rounded-[4px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex-shrink-0 flex items-center justify-center shadow-xl">
-            {col && <CollectionArt collection={col} iconClass="h-16 w-16 text-neutral-600" gridBg="bg-[#1f1f1f]" />}
+          <div className="h-32 w-32 rounded-[4px] bg-ink-1a border border-ink-2a overflow-hidden flex-shrink-0 flex items-center justify-center shadow-xl">
+            {col && <CollectionArt collection={col} iconClass="h-16 w-16 text-neutral-600" gridBg="bg-ink-1f" />}
           </div>
           <div className="flex-1 text-center sm:text-left space-y-2 min-w-0">
-            <span className="text-micro font-mono uppercase tracking-widest text-[#e5a00d]">Collection Drilldown</span>
+            <span className="text-micro font-mono uppercase tracking-widest text-amber">Collection Drilldown</span>
             <h2 className="text-2xl sm:text-3xl font-black text-white font-mono tracking-tight truncate">{col?.name}</h2>
             {col?.summary && <p className="text-xs text-neutral-300 font-mono">{col.summary}</p>}
             <div className="flex items-center justify-center sm:justify-start gap-3 pt-1">
-              <span className="px-2.5 py-0.5 rounded-[2px] text-xs font-mono font-bold bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30">
+              <span className="px-2.5 py-0.5 rounded-[2px] text-xs font-mono font-bold bg-amber/10 text-amber border border-amber/30">
                 {col?.album_count ?? col?.albums?.length ?? 0} Albums
               </span>
             </div>
@@ -81,7 +81,7 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
               {col.albums.map((alb) => (
                 <MachinedCard key={alb.id} className="p-3 sm:p-4 flex flex-col justify-between gap-3 group">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-12 w-12 rounded-[3px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex-shrink-0 flex items-center justify-center">
+                    <div className="h-12 w-12 rounded-[3px] bg-ink-1a border border-ink-2a overflow-hidden flex-shrink-0 flex items-center justify-center">
                       <CoverImage
                         src={alb.cover_url}
                         alt=""
@@ -98,7 +98,7 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
                       </p>
                     </div>
                   </div>
-                  <div className="pt-2 border-t border-[#1f1f1f] flex items-center justify-end">
+                  <div className="pt-2 border-t border-ink-1f flex items-center justify-end">
                     <TapeDeckButton
                       size="sm"
                       variant="danger"
@@ -113,7 +113,7 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
               ))}
             </div>
           ) : (
-            <div className="text-center py-12 text-neutral-500 font-mono text-sm border border-dashed border-[#222] rounded-[4px]">
+            <div className="text-center py-12 text-neutral-500 font-mono text-sm border border-dashed border-ink-22 rounded-[4px]">
               No albums in this collection yet. Drill down into an artist to add albums.
             </div>
           )}

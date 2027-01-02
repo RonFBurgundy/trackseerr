@@ -143,9 +143,9 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
 
   return (
     <MachinedCard className="overflow-hidden" aria-label="Rest of discography">
-      <div className="flex flex-col gap-2 border-b border-[#1f1f1f] p-2 sm:flex-row sm:items-center sm:gap-3 sm:p-3">
+      <div className="flex flex-col gap-2 border-b border-ink-1f p-2 sm:flex-row sm:items-center sm:gap-3 sm:p-3">
         <div className="min-w-0 sm:flex-1">
-          <h3 className="font-mono text-xs font-bold uppercase tracking-widest text-[#e5a00d]">
+          <h3 className="font-mono text-xs font-bold uppercase tracking-widest text-amber">
             Rest of discography
             {!isLoading && profile && <span className="ml-2 text-neutral-500">{releases.length}</span>}
           </h3>
@@ -176,7 +176,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
         {requests.error && <StatusMessage variant="error">{requests.error}</StatusMessage>}
         {isLoading ? (
           <div className="flex justify-center py-6">
-            <Loader2 className="h-5 w-5 animate-spin text-[#e5a00d]" />
+            <Loader2 className="h-5 w-5 animate-spin text-amber" />
           </div>
         ) : error && !profile ? (
           <StatusMessage variant="error">{error}</StatusMessage>
@@ -185,7 +185,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
             {discoveryId ? 'Nothing filtered out — every known release is in the library.' : 'No matching discovery artist, so the wider discography is unknown.'}
           </p>
         ) : (
-          <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
+          <ul className="divide-y divide-ink-1f overflow-hidden rounded-[4px] border border-ink-1f">
             {releases.map((a) => {
               const status = effectiveStatus(a.status, a.id, requestedIds, a.request_id, a.request_status);
               const meta = [releaseYear(a.release_date), a.record_type].filter(Boolean).join(' / ');
@@ -195,7 +195,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
                     type="button"
                     aria-label={`View tracks of ${a.title}`}
                     onClick={() => void openAlbum(profileAlbumToItem(a, status))}
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded-[3px] text-left hover:bg-[#141414] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#e5a00d] sm:gap-3"
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-[3px] text-left hover:bg-ink-14 focus-visible:outline focus-visible:outline-1 focus-visible:outline-amber sm:gap-3"
                   >
                     <CoverImage
                       src={a.cover_url}
@@ -204,9 +204,9 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
                       height={40}
                       loading="lazy"
                       decoding="async"
-                      className="h-10 w-10 shrink-0 rounded-[3px] border border-[#222222] object-cover"
+                      className="h-10 w-10 shrink-0 rounded-[3px] border border-ink-22 object-cover"
                       fallback={
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-[#141414]">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-ink-14">
                           <Disc className="h-5 w-5 text-neutral-600" />
                         </div>
                       }

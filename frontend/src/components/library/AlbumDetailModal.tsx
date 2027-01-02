@@ -142,7 +142,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
     key: `open-in-${link.server_name}-${link.url}`,
     label: `Open in ${link.server_name}`,
-    icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
+    icon: <ExternalLink className="h-3.5 w-3.5 text-c-e599cf" />,
     onSelect: () => {
       window.open(link.url, '_blank', 'noopener,noreferrer');
     },
@@ -162,9 +162,9 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
         key: `store-${link.store}-${link.url}`,
         label: link.label,
         icon: link.listen ? (
-          <Headphones className="h-3.5 w-3.5 text-[#e599cf]" />
+          <Headphones className="h-3.5 w-3.5 text-c-e599cf" />
         ) : (
-          <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />
+          <ExternalLink className="h-3.5 w-3.5 text-c-e599cf" />
         ),
         title: link.listen ? 'Has previews' : undefined,
         onSelect: () => {
@@ -313,8 +313,8 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     >
       {album && trackHost && (
         <div className="space-y-4">
-          <div className="flex items-center gap-4 p-3 bg-[#181818] border border-[#262626] rounded-[4px]">
-            <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-[3px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex-shrink-0 flex items-center justify-center shadow-md">
+          <div className="flex items-center gap-4 p-3 bg-ink-18 border border-ink-26 rounded-[4px]">
+            <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-[3px] bg-ink-1a border border-ink-2a overflow-hidden flex-shrink-0 flex items-center justify-center shadow-md">
               <CoverImage
                 src={album.cover_url}
                 alt=""
@@ -340,7 +340,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
               <button
                 type="button"
                 onClick={goToArtist}
-                className="text-sm text-[#e5a00d] hover:underline truncate block max-w-full min-h-[36px] sm:min-h-0 font-mono text-left"
+                className="text-sm text-amber hover:underline truncate block max-w-full min-h-[36px] sm:min-h-0 font-mono text-left"
                 title="View Artist Discography"
               >
                 {album.artist_name || 'Unknown Artist'}
@@ -350,7 +350,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
                 {genres && (
                   <>
                     <span>&bull;</span>
-                    <span className="px-1.5 py-0.5 rounded-[2px] text-micro bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30">
+                    <span className="px-1.5 py-0.5 rounded-[2px] text-micro bg-amber/10 text-amber border border-amber/30">
                       {genres}
                     </span>
                   </>

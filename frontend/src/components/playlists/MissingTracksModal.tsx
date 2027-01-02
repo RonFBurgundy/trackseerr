@@ -190,7 +190,7 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
             onClose();
             onOpenOverrides();
           }}
-          icon={<History className="h-3.5 w-3.5 text-[#e5a00d]" />}
+          icon={<History className="h-3.5 w-3.5 text-amber" />}
           title="View and manage Match Memory overrides"
         >
           Match Memory ({overridesCount})
@@ -265,7 +265,7 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Artist Title"
-                  className="w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]"
+                  className="w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber"
                 />
                 <TapeDeckButton
                   type="submit"
@@ -326,7 +326,7 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
                   tabIndex={0}
                   role="region"
                   aria-label="Search results (scrollable)"
-                  className="virtual-scroll overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c] max-h-72"
+                  className="virtual-scroll overflow-y-auto border border-ink-22 rounded-[4px] bg-ink-0d divide-y divide-ink-1c max-h-72"
                 >
                   {results.map((hit) => {
                     const durationStr = formatDuration(hit.duration);
@@ -334,7 +334,7 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
                     return (
                       <div
                         key={hit.track_id ?? hit.rating_key ?? `${hit.title}-${hit.artist}`}
-                        className="p-2.5 flex items-center justify-between gap-3 hover:bg-[#141414] transition-colors"
+                        className="p-2.5 flex items-center justify-between gap-3 hover:bg-ink-14 transition-colors"
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <p className="text-xs font-semibold text-white truncate">{hit.title}</p>

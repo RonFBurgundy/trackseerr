@@ -202,11 +202,11 @@ const DuplicateRow: React.FC<DuplicateRowProps> = React.memo(({
       )}
 
       {item.pairs.length > 0 && (
-        <div className="flex flex-col gap-1.5 border-t border-[#222222] pt-2 first:border-t-0 first:pt-0">
+        <div className="flex flex-col gap-1.5 border-t border-ink-22 pt-2 first:border-t-0 first:pt-0">
           {item.pairs.map((pair) => (
             <div
               key={`${pair.source_file.id}-${pair.holder_file.id}`}
-              className="flex flex-col gap-1 border-t border-[#222222] first:border-t-0 pt-1.5 first:pt-0"
+              className="flex flex-col gap-1 border-t border-ink-22 first:border-t-0 pt-1.5 first:pt-0"
             >
               <span className="text-xs text-neutral-300 truncate">{pair.holder_track.title}</span>
               <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
@@ -223,7 +223,7 @@ const DuplicateRow: React.FC<DuplicateRowProps> = React.memo(({
   return (
     <ListRow
       as="div"
-      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      className={`mb-1${isSelected ? ' ring-1 ring-amber/40' : ''}`}
       tone={ambiguous ? 'attention' : 'default'}
       leading={
         <SelectionCheckbox
@@ -452,10 +452,10 @@ export const DuplicatesModal: React.FC<DuplicatesModalProps> = ({ isOpen, onClos
                             onClick={() => toggleKind(kind)}
                             className={`${CHIP_BASE} cursor-pointer transition-colors ${
                               active
-                                ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                ? 'border-amber bg-amber text-black font-bold'
                                 : meta.risky
-                                  ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                                  ? `${CHIP_RISKY} hover:border-amber`
+                                  : `${CHIP_SAFE} hover:text-white hover:border-ink-3a`
                             }`}
                           >
                             {meta.label} · {kindCounts[kind]}
@@ -515,7 +515,7 @@ export const DuplicatesModal: React.FC<DuplicatesModalProps> = ({ isOpen, onClos
                 </FoldAway>
 
                 {/* Pinned Slim Toolbar */}
-                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-ink-22 text-xs font-mono">
                   <SelectionCheckbox
                     name="duplicates-select-all"
                     checked={allSelected}
@@ -547,14 +547,14 @@ export const DuplicatesModal: React.FC<DuplicatesModalProps> = ({ isOpen, onClos
                     <p>
                       Sorting duplicates… {batchProgress.done}/{batchProgress.total}
                     </p>
-                    <div className="h-1 w-full overflow-hidden rounded-[2px] bg-[#1c1c1c]">
+                    <div className="h-1 w-full overflow-hidden rounded-[2px] bg-ink-1c">
                       <div
                         role="progressbar"
                         aria-label="Duplicate resolve progress"
                         aria-valuemin={0}
                         aria-valuenow={batchProgress.done}
                         aria-valuemax={batchProgress.total}
-                        className="h-full bg-[#e5a00d] transition-[width]"
+                        className="h-full bg-amber transition-[width]"
                         style={{
                           width: `${batchProgress.total > 0 ? Math.min(100, (batchProgress.done / batchProgress.total) * 100) : 0}%`,
                         }}
@@ -593,7 +593,7 @@ export const DuplicatesModal: React.FC<DuplicatesModalProps> = ({ isOpen, onClos
                   tabIndex={0}
                   role="region"
                   aria-label="Duplicate albums (scrollable)"
-                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
+                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-ink-22 rounded-[4px] bg-ink-0d p-1"
                 >
                   <div
                     style={{

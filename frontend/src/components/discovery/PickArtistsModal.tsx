@@ -47,7 +47,7 @@ const ArtistImage: React.FC<{ name: string; src: string }> = ({ name, src }) => 
   return (
     <span className="relative block aspect-square w-full max-w-[5.5rem] shrink-0">
       <span
-        className="absolute inset-0 flex items-center justify-center rounded-full border border-[#2a2a2a] bg-[#181818] text-xs font-bold text-neutral-400"
+        className="absolute inset-0 flex items-center justify-center rounded-full border border-ink-2a bg-ink-18 text-xs font-bold text-neutral-400"
         aria-hidden="true"
       >
         {initialsOf(name)}
@@ -61,7 +61,7 @@ const ArtistImage: React.FC<{ name: string; src: string }> = ({ name, src }) => 
           decoding="async"
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
-          className={`absolute inset-0 h-full w-full rounded-full border border-[#2a2a2a] bg-[#181818] object-cover transition-opacity duration-200 motion-reduce:transition-none ${
+          className={`absolute inset-0 h-full w-full rounded-full border border-ink-2a bg-ink-18 object-cover transition-opacity duration-200 motion-reduce:transition-none ${
             loaded ? 'opacity-100' : 'opacity-0'
           }`}
         />
@@ -72,11 +72,11 @@ const ArtistImage: React.FC<{ name: string; src: string }> = ({ name, src }) => 
 
 const SkeletonTile: React.FC = () => (
   <div
-    className="flex animate-pulse flex-col items-center gap-2 rounded-[4px] border border-[#222222] bg-[#141414] p-3 pt-4"
+    className="flex animate-pulse flex-col items-center gap-2 rounded-[4px] border border-ink-22 bg-ink-14 p-3 pt-4"
     aria-hidden="true"
   >
-    <span className="block aspect-square w-full max-w-[5.5rem] rounded-full bg-[#1c1c1c]" />
-    <span className="block h-5 w-3/4 rounded-[3px] bg-[#1c1c1c]" />
+    <span className="block aspect-square w-full max-w-[5.5rem] rounded-full bg-ink-1c" />
+    <span className="block h-5 w-3/4 rounded-[3px] bg-ink-1c" />
   </div>
 );
 
@@ -94,7 +94,7 @@ const ArtistTile = memo(function ArtistTile({ artist, selected, onToggle }: Arti
       aria-label={artist.name}
       onClick={() => onToggle(artist)}
       className={`relative flex flex-col items-center gap-2 rounded-[4px] border p-3 pt-4 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-        selected ? 'border-amber bg-amber/10 ring-1 ring-amber' : 'border-[#222222] bg-[#141414] hover:border-[#2a2a2a]'
+        selected ? 'border-amber bg-amber/10 ring-1 ring-amber' : 'border-ink-22 bg-ink-14 hover:border-ink-2a'
       }`}
     >
       {selected && <Check className="absolute right-1.5 top-1.5 h-3.5 w-3.5 text-amber" aria-hidden="true" />}

@@ -134,8 +134,8 @@ export const NotificationInboxModal: React.FC<NotificationInboxModalProps> = ({
                   key={item.id}
                   className={`group relative flex items-start gap-3 p-3 rounded-[3px] border transition-colors ${
                     isUnread
-                      ? 'bg-[#181818] border-[var(--border-default)] hover:border-amber/60'
-                      : 'bg-[#121212] border-[#222222] hover:border-[#333333]'
+                      ? 'bg-ink-18 border-[var(--border-default)] hover:border-amber/60'
+                      : 'bg-ink-12 border-ink-22 hover:border-ink-33'
                   }`}
                 >
                   {/* Status Indicator */}
@@ -143,7 +143,7 @@ export const NotificationInboxModal: React.FC<NotificationInboxModalProps> = ({
                     <span
                       className={`block w-2 h-2 rounded-full ${
                         isUnread
-                          ? 'bg-[var(--accent-amber)] shadow-[0_0_6px_rgba(229,160,13,0.8)]'
+                          ? 'bg-[var(--accent-amber)] shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.8)]'
                           : 'bg-neutral-600'
                       }`}
                       aria-label={isUnread ? 'Unread notification' : 'Read notification'}

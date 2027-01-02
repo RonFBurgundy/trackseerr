@@ -53,7 +53,7 @@ export const LibraryManagerSwitch: React.FC<LibraryManagerSwitchProps> = ({
             </TapeDeckButton>
           ))}
         </TabStrip>
-        {isLoading && <Loader2 className="h-4 w-4 animate-spin text-[#e5a00d]" />}
+        {isLoading && <Loader2 className="h-4 w-4 animate-spin text-amber" />}
       </div>
 
       {lastImportReport && (
@@ -63,7 +63,7 @@ export const LibraryManagerSwitch: React.FC<LibraryManagerSwitchProps> = ({
             <a
               href={getLidarrImportReportUrl()}
               download={lastImportReport}
-              className="p-1.5 rounded-[3px] text-neutral-300 hover:text-white hover:bg-[#222222] transition-colors"
+              className="p-1.5 rounded-[3px] text-neutral-300 hover:text-white hover:bg-ink-22 transition-colors"
               title="Download the last Lidarr import report"
               aria-label="Download the last Lidarr import report"
             >

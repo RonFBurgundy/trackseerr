@@ -172,7 +172,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
       </ConfirmDialog>
 
       <MachinedCard className="p-3 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-22 pb-3 mb-4">
           <h4 className="text-xs font-bold uppercase font-mono text-white">
             {draft.editingId ? `Edit Download Client (${editing?.name ?? draft.name})` : 'Add Download Client'}
           </h4>
@@ -251,7 +251,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
           {(type === 'sabnzbd' || type === 'slskd') && (
             <div>
               <label htmlFor="client-api-key" className={compactLabelClass}>
-                API Key {type === 'slskd' && <span className="text-[#e5a00d]">*</span>}
+                API Key {type === 'slskd' && <span className="text-amber">*</span>}
               </label>
               <input
                 id="client-api-key"
@@ -274,7 +274,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
 
           {type === 'slskd' && (
             <AdvancedSetting show={showAdvanced} className="col-span-full">
-              <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5">
+              <fieldset className="space-y-2 border border-ink-2a rounded-[4px] p-2.5">
                 <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Soulseek tuning</legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {SLSKD_NUMERIC_FIELDS.map((f) => (
@@ -326,7 +326,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
           {(type === 'qbittorrent' || type === 'transmission' || type === 'rtorrent' || type === 'nzbget') && (
             <div>
               <label htmlFor="client-username" className={compactLabelClass}>
-                Username {type === 'nzbget' && <span className="text-[#e5a00d]">*</span>}
+                Username {type === 'nzbget' && <span className="text-amber">*</span>}
               </label>
               <input
                 id="client-username"
@@ -349,7 +349,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
             type === 'nzbget') && (
             <div>
               <label htmlFor="client-password" className={compactLabelClass}>
-                Password {(type === 'deluge' || type === 'nzbget') && <span className="text-[#e5a00d]">*</span>}
+                Password {(type === 'deluge' || type === 'nzbget') && <span className="text-amber">*</span>}
               </label>
               <input
                 id="client-password"
@@ -388,7 +388,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
           )}
 
           <AdvancedSetting show={showAdvanced} className="col-span-full">
-            <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5">
+            <fieldset className="space-y-2 border border-ink-2a rounded-[4px] p-2.5">
               <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Remote path mappings</legend>
               <SettingHelp more="The client's path is replaced with TrackSeerr's path when importing.">
                 Only needed when the download client sees a different folder than TrackSeerr (e.g. a seedbox or another container).
@@ -481,7 +481,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
           {status && (!status.ok || testPassed) && (
             <p
               role="status"
-              className={`col-span-full text-xs font-mono ${status.ok ? 'text-[#22c55e]' : 'text-[#ef4444]'}`}
+              className={`col-span-full text-xs font-mono ${status.ok ? 'text-c-22c55e' : 'text-c-ef4444'}`}
             >
               {status.message}
             </p>

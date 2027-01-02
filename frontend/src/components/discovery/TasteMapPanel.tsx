@@ -220,7 +220,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
         )}
       </div>
       <ListViewportContext.Provider value={syntheticViewport}>
-        <div className="relative flex min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
+        <div className="relative flex min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-ink-22 bg-[var(--bg-canvas)]">
           <div
             ref={setMapEl}
             className="relative min-w-0 flex-1"
@@ -396,20 +396,20 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-micro uppercase tracking-wider text-[var(--text-muted)]">
           <span>Legend</span>
           <span className="inline-flex items-center gap-1">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(229, 160, 13)' }} />
+            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(var(--c-e5a00d))' }} />
             your music
           </span>
           <span className="inline-flex items-center gap-1">
             <span
               aria-hidden="true"
               className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: 'rgb(255, 214, 120)', boxShadow: '0 0 4px rgb(255, 214, 120)' }}
+              style={{ backgroundColor: 'rgb(var(--c-ffd678))', boxShadow: '0 0 4px rgb(var(--c-ffd678))' }}
             />
             liked
           </span>
           {(taste.window === '30d' || taste.window === '365d') && (
             <span className="inline-flex items-center gap-1">
-              <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(244, 241, 232)' }} />
+              <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(var(--c-f4f1e8))' }} />
               to discover
             </span>
           )}

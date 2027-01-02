@@ -40,7 +40,7 @@ function formatDuration(ms: number): string {
 }
 
 const INPUT =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber';
 
 interface BodyProps extends Omit<PlexPlaylistDetailModalProps, 'playlist' | 'onClose'> {
   playlist: PlexPlaylistSummary;
@@ -151,7 +151,7 @@ const DetailBody: React.FC<BodyProps> = ({
 
       {/* Protection toggle */}
       {canProtect && (
-        <div className="flex items-center justify-between gap-3 p-3 bg-[#161616] border border-[#222222] rounded-[3px]">
+        <div className="flex items-center justify-between gap-3 p-3 bg-ink-16 border border-ink-22 rounded-[3px]">
           <div className="text-xs text-neutral-300">
             <p className="font-bold uppercase tracking-wide">Protect from sync</p>
             <p className="text-neutral-500 mt-0.5">
@@ -230,7 +230,7 @@ const DetailBody: React.FC<BodyProps> = ({
 
       {/* Adopt */}
       {!playlist.trackseerr_playlist_id && (
-        <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
+        <div className="space-y-2 pt-3 border-t border-ink-1f">
           <TapeDeckButton
             size="sm"
             disabled={isMutating}
@@ -245,12 +245,12 @@ const DetailBody: React.FC<BodyProps> = ({
         </div>
       )}
       {adoptMessage && playlist.trackseerr_playlist_id && (
-        <p className="text-xs text-[#22c55e] font-mono">{adoptMessage}</p>
+        <p className="text-xs text-c-22c55e font-mono">{adoptMessage}</p>
       )}
 
       {/* Copy to users (admin) */}
       {isAdmin && (
-        <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
+        <div className="space-y-2 pt-3 border-t border-ink-1f">
           <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">Copy to users</span>
           {copyCandidates.length === 0 ? (
             <p className="text-tiny text-neutral-500 font-mono">No other Plex users available.</p>
@@ -266,8 +266,8 @@ const DetailBody: React.FC<BodyProps> = ({
                     onClick={() => toggleTarget(u.username)}
                     className={`px-2.5 py-2 min-h-[36px] sm:min-h-0 sm:py-1 rounded-[3px] text-xs font-mono transition-all ${
                       on
-                        ? 'bg-[#e5a00d]/20 border border-[#e5a00d] text-[#e5a00d]'
-                        : 'bg-[#121212] border border-[#222222] text-neutral-500 hover:text-neutral-300'
+                        ? 'bg-amber/20 border border-amber text-amber'
+                        : 'bg-ink-12 border border-ink-22 text-neutral-500 hover:text-neutral-300'
                     }`}
                   >
                     {u.username}
@@ -294,10 +294,10 @@ const DetailBody: React.FC<BodyProps> = ({
                   key={r.username}
                   className={`text-xs font-mono ${
                     !r.success
-                      ? 'text-[#ef4444]'
+                      ? 'text-c-ef4444'
                       : r.omitted_tracks > 0
                         ? 'text-[var(--accent-amber)]'
-                        : 'text-[#22c55e]'
+                        : 'text-c-22c55e'
                   }`}
                 >
                   {r.username}:{' '}
@@ -318,9 +318,9 @@ const DetailBody: React.FC<BodyProps> = ({
       )}
 
       {/* Delete with in-modal confirmation */}
-      <div className="pt-3 border-t border-[#1f1f1f]">
+      <div className="pt-3 border-t border-ink-1f">
         {confirmDelete ? (
-          <div className="p-3 bg-[#1a0f0f] border border-[#ef4444]/40 rounded-[3px] space-y-3">
+          <div className="p-3 bg-c-1a0f0f border border-c-ef4444/40 rounded-[3px] space-y-3">
             <p className="text-xs text-neutral-200">
               Delete &ldquo;{playlist.title}&rdquo; from Plex? This cannot be undone.
             </p>

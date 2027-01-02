@@ -24,12 +24,12 @@ import {
 } from './itemHistoryFormat';
 
 const CATEGORY_STYLE: Readonly<Record<HistoryCategory, { icon: LucideIcon; tone: string; label: string }>> = {
-  acquisition: { icon: Download, tone: 'text-[#e5a00d] border-[#e5a00d]/40', label: 'Acquisition' },
-  failure: { icon: AlertTriangle, tone: 'text-[#ef4444] border-[#ef4444]/40', label: 'Failure' },
-  file: { icon: FileIcon, tone: 'text-[#22c55e] border-[#22c55e]/40', label: 'File' },
-  monitoring: { icon: SlidersHorizontal, tone: 'text-[#a3a3a3] border-[#2a2a2a]', label: 'Monitoring' },
-  issues: { icon: Flag, tone: 'text-[#e5a00d] border-[#2a2a2a]', label: 'Issue' },
-  health: { icon: HeartPulse, tone: 'text-[#ef4444] border-[#2a2a2a]', label: 'Health' },
+  acquisition: { icon: Download, tone: 'text-amber border-amber/40', label: 'Acquisition' },
+  failure: { icon: AlertTriangle, tone: 'text-c-ef4444 border-c-ef4444/40', label: 'Failure' },
+  file: { icon: FileIcon, tone: 'text-c-22c55e border-c-22c55e/40', label: 'File' },
+  monitoring: { icon: SlidersHorizontal, tone: 'text-ink-a3 border-ink-2a', label: 'Monitoring' },
+  issues: { icon: Flag, tone: 'text-amber border-ink-2a', label: 'Issue' },
+  health: { icon: HeartPulse, tone: 'text-c-ef4444 border-ink-2a', label: 'Health' },
 };
 
 /** Events that describe where an item's files came from (the release lineage). */
@@ -79,9 +79,9 @@ const HistoryRow: React.FC<RowProps> = React.memo(({ event, entity }) => {
   if (entity === 'artist' && event.album_title) scope.push(event.album_title);
   return (
     <li className="relative flex gap-3 pb-4 last:pb-0">
-      <span className="absolute left-[13px] top-7 bottom-0 w-px bg-[#222222] [li:last-child_&]:hidden" aria-hidden="true" />
+      <span className="absolute left-[13px] top-7 bottom-0 w-px bg-ink-22 [li:last-child_&]:hidden" aria-hidden="true" />
       <span
-        className={`z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] border bg-[#0d0d0d] ${cat.tone}`}
+        className={`z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] border bg-ink-0d ${cat.tone}`}
         title={cat.label}
       >
         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -90,7 +90,7 @@ const HistoryRow: React.FC<RowProps> = React.memo(({ event, entity }) => {
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-mono text-xs font-bold text-white">{eventLabel(event.event)}</span>
           {failures !== null && (
-            <span className="rounded-[2px] border border-[#ef4444]/40 px-1 font-mono text-micro text-[#ef4444]">
+            <span className="rounded-[2px] border border-c-ef4444/40 px-1 font-mono text-micro text-c-ef4444">
               failure #{failures}
             </span>
           )}
@@ -107,20 +107,20 @@ const HistoryRow: React.FC<RowProps> = React.memo(({ event, entity }) => {
             {scope.join(' · ')}
           </p>
         )}
-        {phrase && <p className="font-mono text-tiny text-[#e5a00d]/80">{phrase}</p>}
+        {phrase && <p className="font-mono text-tiny text-amber/80">{phrase}</p>}
         {summary.release && (
           <p className="break-all font-mono text-tiny text-neutral-200" title={summary.release}>
             {summary.release}
           </p>
         )}
-        {summary.line && <p className="font-mono text-tiny text-[#e5a00d]/80">{summary.line}</p>}
+        {summary.line && <p className="font-mono text-tiny text-amber/80">{summary.line}</p>}
         {event.message && <p className="break-words text-xs text-neutral-300">{event.message}</p>}
         {rows.length > 0 && (
           <details className="mt-1 text-tiny">
             <summary className="cursor-pointer select-none font-mono text-neutral-500 hover:text-neutral-300">
               Details
             </summary>
-            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-[3px] border border-[#1f1f1f] bg-[#0d0d0d] p-2 font-mono">
+            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-[3px] border border-ink-1f bg-ink-0d p-2 font-mono">
               {rows.map(([k, v]) => (
                 <React.Fragment key={k}>
                   <dt className="text-neutral-500">{k}</dt>

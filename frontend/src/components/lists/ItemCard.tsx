@@ -110,9 +110,9 @@ function ItemCardInner<T>({
             }
           : undefined
       }
-      className={`${details != null && onToggleExpand ? 'lg:cursor-pointer ' : ''}flex items-start gap-2.5 border-b border-[#1c1c1c] border-l-2 hover:bg-[#1a1a1a] px-3 py-2 sm:py-1.5 ${
+      className={`${details != null && onToggleExpand ? 'lg:cursor-pointer ' : ''}flex items-start gap-2.5 border-b border-ink-1c border-l-2 hover:bg-ink-1a px-3 py-2 sm:py-1.5 ${
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
-      } ${selected ? 'bg-[#e5a00d]/5' : 'bg-[#141414]'} ${className}`}
+      } ${selected ? 'bg-amber/5' : 'bg-ink-14'} ${className}`}
     >
       {selectable && (
         <div role="cell" className="shrink-0 flex items-center pt-0.5">
@@ -133,7 +133,7 @@ function ItemCardInner<T>({
             role={clippable ? 'button' : undefined}
             tabIndex={clippable ? 0 : undefined}
             aria-expanded={clippable ? textOpen : undefined}
-            className={`min-w-0 flex-1 cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+            className={`min-w-0 flex-1 cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-amber rounded-[2px]' : ''}`}
             onClick={handleTextClick}
             onKeyDown={clippable ? handleTextKeyDown : undefined}
           >
@@ -199,7 +199,7 @@ function ItemCardInner<T>({
                 aria-expanded={expanded}
                 aria-controls={detailsId}
                 onClick={onToggleExpand}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
               >
                 <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} />
               </button>

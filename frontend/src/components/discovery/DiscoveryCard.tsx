@@ -45,7 +45,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
       className={`group flex flex-col overflow-hidden ${className}`}
     >
       {/* Artwork with optional left release spine, overlay transport controls, and status badges */}
-      <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden flex">
+      <div className="relative aspect-square w-full bg-ink-1c overflow-hidden flex">
         {spine && (
           <StatusChip
             tone={spine.tone}
@@ -72,7 +72,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
               }}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-[#151515]">
+            <div className="w-full h-full flex items-center justify-center bg-ink-15">
               <Disc className="h-10 w-10 text-neutral-600" />
             </div>
           )}

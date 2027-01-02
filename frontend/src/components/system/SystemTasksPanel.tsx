@@ -144,7 +144,7 @@ export const SystemTasksPanel: React.FC<SystemTasksPanelProps> = ({ onToast }) =
         </div>
       )}
 
-      <MachinedCard className="overflow-hidden p-0 border-[#222222] divide-y divide-[#222222]">
+      <MachinedCard className="overflow-hidden p-0 border-ink-22 divide-y divide-ink-22">
         {tasks.length > 0 && (
           <>
             {running.length > 0 && (

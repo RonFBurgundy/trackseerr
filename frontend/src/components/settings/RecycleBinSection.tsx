@@ -41,7 +41,7 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
   };
 
   return (
-    <div className="pt-2 border-t border-[#1f1f1f] space-y-3">
+    <div className="pt-2 border-t border-ink-1f space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h5 className="text-xs font-bold uppercase font-mono text-white">Recycle bin &amp; quarantine</h5>
@@ -133,7 +133,7 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
           {warnings.map((w) => (
             <li
               key={w}
-              className="px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
+              className="px-2 py-1.5 rounded-[3px] border border-amber/50 bg-amber/10 text-tiny font-mono text-amber"
             >
               {w}
             </li>

@@ -22,7 +22,7 @@ function formatDuration(seconds: number | null | undefined): string {
 /** One top track: index, title/album, duration, status and request key. */
 export const ProfileTrackRow: React.FC<ProfileTrackRowProps> = React.memo(({ index, track, status, busy, isAdmin = false, onRequest, onOpen }) => (
   <li
-    className="flex cursor-pointer items-center gap-2 p-2 transition-colors hover:bg-[#181818] sm:gap-3 sm:p-2.5"
+    className="flex cursor-pointer items-center gap-2 p-2 transition-colors hover:bg-ink-18 sm:gap-3 sm:p-2.5"
     onClick={() => onOpen(track)}
   >
     <span className="w-5 shrink-0 text-center font-mono text-xs text-neutral-500">{index + 1}</span>
