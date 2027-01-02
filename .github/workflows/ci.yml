@@ -47,12 +47,16 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
 
-      - name: Check UI guard (no stray blue classes or native controls)
+      - name: Check UI guard (colours are palette tokens, no conflicting state classes, no stray blue or native controls)
         run: npm run check:ui
         working-directory: frontend
 
       - name: Typecheck frontend
         run: npx tsc --noEmit
+        working-directory: frontend
+
+      - name: Frontend unit tests
+        run: npm run test:unit
         working-directory: frontend
 
       - name: Test Spotify history parser
