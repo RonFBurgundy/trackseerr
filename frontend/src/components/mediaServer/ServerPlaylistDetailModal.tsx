@@ -105,7 +105,7 @@ const DetailBody: React.FC<BodyProps> = ({
 
       {/* Adopt */}
       {!playlist.adopted_playlist_id && (
-        <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
+        <div className="space-y-2 pt-3 border-t border-ink-1f">
           <TapeDeckButton
             size="sm"
             disabled={isMutating}
@@ -120,12 +120,12 @@ const DetailBody: React.FC<BodyProps> = ({
         </div>
       )}
       {adoptMessage && playlist.adopted_playlist_id && (
-        <p className="text-xs text-[#22c55e] font-mono">{adoptMessage}</p>
+        <p className="text-xs text-c-22c55e font-mono">{adoptMessage}</p>
       )}
 
       {/* Copy to users (after adopt) */}
       {playlist.adopted_playlist_id && (
-        <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
+        <div className="space-y-2 pt-3 border-t border-ink-1f">
           <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">Copy to users</span>
           {copyCandidates.length === 0 ? (
             <p className="text-tiny text-neutral-500 font-mono">No other users available.</p>
@@ -141,8 +141,8 @@ const DetailBody: React.FC<BodyProps> = ({
                     onClick={() => toggleTarget(u.id)}
                     className={`px-2.5 py-2 min-h-[36px] sm:min-h-0 sm:py-1 rounded-[3px] text-xs font-mono transition-all ${
                       on
-                        ? 'bg-[#e5a00d]/20 border border-[#e5a00d] text-[#e5a00d]'
-                        : 'bg-[#121212] border border-[#222222] text-neutral-500 hover:text-neutral-300'
+                        ? 'bg-amber/20 border border-amber text-amber'
+                        : 'bg-ink-12 border border-ink-22 text-neutral-500 hover:text-neutral-300'
                     }`}
                   >
                     {u.username}
@@ -163,7 +163,7 @@ const DetailBody: React.FC<BodyProps> = ({
             Copy to users
           </TapeDeckButton>
           {targetsSavedMessage && (
-            <p className="text-xs text-[#22c55e] font-mono">{targetsSavedMessage}</p>
+            <p className="text-xs text-c-22c55e font-mono">{targetsSavedMessage}</p>
           )}
         </div>
       )}

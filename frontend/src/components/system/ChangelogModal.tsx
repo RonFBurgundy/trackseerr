@@ -49,7 +49,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
             return (
               <div
                 key={rel.version}
-                className="border-b border-[#222222] pb-5 last:border-b-0 space-y-3"
+                className="border-b border-ink-22 pb-5 last:border-b-0 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

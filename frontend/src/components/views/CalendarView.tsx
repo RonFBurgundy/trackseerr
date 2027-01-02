@@ -76,7 +76,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onNavigate, tabs }) 
           {error && <ToastBanner message={error} tone="error" />}
 
           {/* Recessed transport bay toolbar */}
-          <div className="tape-transport-bay flex flex-wrap items-center justify-between gap-2 p-1 bg-[#0d0d0d] border border-[#1f1f1f] rounded-[4px]">
+          <div className="tape-transport-bay flex flex-wrap items-center justify-between gap-2 p-1 bg-ink-0d border border-ink-1f rounded-[4px]">
             {/* Month navigation controls */}
             <div className="flex items-center gap-1.5">
               <TapeDeckButton

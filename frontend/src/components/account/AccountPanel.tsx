@@ -105,8 +105,8 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
           {notice && (
             <div
               role="status"
-              className={`flex items-center gap-2 bg-[#161616] border rounded-[4px] px-4 py-2.5 text-xs font-mono ${
-                notice.kind === 'success' ? 'border-[#22c55e] text-[#22c55e]' : 'border-[#ef4444] text-[#ef4444]'
+              className={`flex items-center gap-2 bg-ink-16 border rounded-[4px] px-4 py-2.5 text-xs font-mono ${
+                notice.kind === 'success' ? 'border-c-22c55e text-c-22c55e' : 'border-c-ef4444 text-c-ef4444'
               }`}
             >
               {notice.kind === 'success' ? <Check className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}

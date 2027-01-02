@@ -4,10 +4,10 @@ import { formatTimestamp } from '@/lib';
 import { MachinedCard } from '@/components/ui';
 
 const STATUS_STYLE: Record<ListenForwardStatus, string> = {
-  sent: 'bg-[#22c55e]',
-  pending: 'bg-[#e5a00d]',
-  failed: 'bg-[#ef4444]',
-  skipped: 'bg-[#666666]',
+  sent: 'bg-c-22c55e',
+  pending: 'bg-amber',
+  failed: 'bg-c-ef4444',
+  skipped: 'bg-ink-66',
 };
 
 const StatusDot: React.FC<{ label: string; status: ListenForwardStatus }> = ({ label, status }) => (
@@ -31,7 +31,7 @@ export const RecentListens: React.FC<RecentListensProps> = ({ listens }) => (
     {listens.length === 0 ? (
       <p className="text-sm text-neutral-500 font-mono">No listens captured yet.</p>
     ) : (
-      <ul className="divide-y divide-[#222222]">
+      <ul className="divide-y divide-ink-22">
         {listens.map((l) => (
           <li key={l.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
             <div className="min-w-0">

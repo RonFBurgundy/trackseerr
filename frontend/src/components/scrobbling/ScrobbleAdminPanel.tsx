@@ -17,7 +17,7 @@ import {
 import { copyText } from '@/lib/clipboard';
 
 const inputClass =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d] disabled:opacity-50';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber disabled:opacity-50';
 const labelClass = 'block text-xs uppercase font-mono tracking-wider text-neutral-300 mb-1.5';
 
 export interface ScrobbleAdminPanelProps {
@@ -177,7 +177,7 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
           <p className="text-xs text-neutral-400 mb-3">
             Add this URL in Plex under Settings, Webhooks (requires Plex Pass on the server owner).
           </p>
-          <div className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-xs font-mono text-neutral-200 break-all select-all">
+          <div className="bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-xs font-mono text-neutral-200 break-all select-all">
             {webhookUrl ?? 'Unavailable'}
           </div>
           <div className="flex flex-wrap items-center gap-2 mt-3">

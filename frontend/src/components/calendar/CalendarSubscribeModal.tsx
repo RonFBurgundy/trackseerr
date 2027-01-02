@@ -29,7 +29,7 @@ export const CalendarSubscribeModal: React.FC<CalendarSubscribeModalProps> = ({ 
       maxWidth="sm:max-w-xl"
     >
       <div className="space-y-4 py-2">
-        <div className="p-3 rounded-[4px] bg-[#141414] border border-[#222222] space-y-2">
+        <div className="p-3 rounded-[4px] bg-ink-14 border border-ink-22 space-y-2">
           <label
             htmlFor="calendar-feed-url"
             className="block text-xs font-mono font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
@@ -43,7 +43,7 @@ export const CalendarSubscribeModal: React.FC<CalendarSubscribeModalProps> = ({ 
               type="text"
               readOnly
               value={feedUrl}
-              className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-[#0d0d0d] text-white border border-[#262626] rounded-[3px] focus:outline-none focus:border-[var(--accent-amber)]"
+              className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-ink-0d text-white border border-ink-26 rounded-[3px] focus:outline-none focus:border-[var(--accent-amber)]"
               onFocus={(e) => e.currentTarget.select()}
             />
             <TapeDeckButton
@@ -58,11 +58,11 @@ export const CalendarSubscribeModal: React.FC<CalendarSubscribeModalProps> = ({ 
           </div>
         </div>
 
-        <div className="flex items-start gap-2.5 p-3 rounded-[4px] bg-[#121212] border border-[#262626] text-xs font-mono text-[var(--text-secondary)]">
+        <div className="flex items-start gap-2.5 p-3 rounded-[4px] bg-ink-12 border border-ink-26 text-xs font-mono text-[var(--text-secondary)]">
           <KeyRound className="h-4 w-4 text-[var(--accent-amber)] shrink-0 mt-0.5" />
           <p className="leading-relaxed">
             Authentication required: calendar apps must supply your configured feed token (e.g.{' '}
-            <code className="text-white bg-[#1a1a1a] px-1 py-0.5 rounded-[2px]">?token=&lt;feed_token&gt;</code>) or API
+            <code className="text-white bg-ink-1a px-1 py-0.5 rounded-[2px]">?token=&lt;feed_token&gt;</code>) or API
             key.
           </p>
         </div>

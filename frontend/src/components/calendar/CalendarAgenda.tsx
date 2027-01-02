@@ -62,7 +62,7 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
 
   if (items.length === 0 && shows.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-8 text-center rounded-[4px] border border-[#222222] bg-[#121212]">
+      <div className="flex flex-col items-center justify-center p-8 text-center rounded-[4px] border border-ink-22 bg-ink-12">
         <CalendarIcon className="h-10 w-10 text-[var(--text-muted)] mb-3 opacity-60" />
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">No Releases Found</h3>
         <p className="text-xs text-[var(--text-secondary)] font-mono mt-1">
@@ -81,7 +81,7 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
         return (
           <div key={dateKey} className="space-y-2">
             {/* Day Header */}
-            <div className="sticky top-0 z-10 flex items-center justify-between py-1 px-2 rounded-[3px] bg-[#161616] border border-[#262626] backdrop-blur">
+            <div className="sticky top-0 z-10 flex items-center justify-between py-1 px-2 rounded-[3px] bg-ink-16 border border-ink-26 backdrop-blur">
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-2">
                 {dayLabel}
                 {isToday && (
@@ -118,10 +118,10 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
                         onNavigateToAlbum(item);
                       }
                     }}
-                    className="flex items-center gap-3 p-2.5 rounded-[4px] bg-[#141414] hover:bg-[#1a1a1a] border border-[#222222] hover:border-[var(--border-hover)] transition-colors duration-100 group"
+                    className="flex items-center gap-3 p-2.5 rounded-[4px] bg-ink-14 hover:bg-ink-1a border border-ink-22 hover:border-[var(--border-hover)] transition-colors duration-100 group"
                   >
                     {/* Cover art */}
-                    <div className="relative h-12 w-12 shrink-0 rounded-[3px] overflow-hidden bg-[#181818] border border-[#262626] flex items-center justify-center">
+                    <div className="relative h-12 w-12 shrink-0 rounded-[3px] overflow-hidden bg-ink-18 border border-ink-26 flex items-center justify-center">
                       {item.cover_url ? (
                         <img
                           src={item.cover_url}
@@ -165,9 +165,9 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
                     key={show.id}
                     type="button"
                     onClick={() => onOpenShow(show)}
-                    className="flex w-full items-center gap-3 rounded-[4px] border border-[#222222] border-l-2 border-l-[#ba478f] bg-[#141414] p-2.5 text-left transition-colors duration-100 hover:border-[var(--border-hover)] hover:border-l-[#ba478f] hover:bg-[#1a1a1a]"
+                    className="flex w-full items-center gap-3 rounded-[4px] border border-ink-22 border-l-2 border-l-c-ba478f bg-ink-14 p-2.5 text-left transition-colors duration-100 hover:border-[var(--border-hover)] hover:border-l-c-ba478f hover:bg-ink-1a"
                   >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[3px] border border-[#ba478f]/40 bg-[#ba478f]/20 text-[#e599cf]">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[3px] border border-c-ba478f/40 bg-c-ba478f/20 text-c-e599cf">
                       <Ticket className="h-6 w-6" />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col justify-center">

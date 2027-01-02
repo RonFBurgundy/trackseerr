@@ -97,9 +97,9 @@ const WeakMatchRow: React.FC<WeakMatchRowProps> = React.memo(({ finding, busy, o
             {compare.rows[0].number} · {compare.rows[0].title}, {compare.rows[0].length}
           </span>
         </div>
-        <div className="flex items-start gap-1.5 text-[#e5a00d]/80">
-          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[#e5a00d]/70" />
-          <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">Album:</span>
+        <div className="flex items-start gap-1.5 text-amber/80">
+          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-amber/70" />
+          <span className="shrink-0 text-micro uppercase text-amber/80 font-bold">Album:</span>
           <span className="min-w-0 break-words whitespace-normal">
             {albumNumberNode} · {albumTitleNode}, {albumLengthNode}
           </span>

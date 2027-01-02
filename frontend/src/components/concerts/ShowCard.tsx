@@ -32,9 +32,9 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`Show details for ${headliner}`}
-          className="flex flex-1 flex-col text-left cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+          className="flex flex-1 flex-col text-left cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
         >
-          <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden flex">
+          <div className="relative aspect-square w-full bg-ink-1c overflow-hidden flex">
           <StatusChip
             tone="neutral"
             solid
@@ -57,7 +57,7 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[#151515]">
+            <div className="flex h-full w-full items-center justify-center bg-ink-15">
               <Ticket className="h-10 w-10 text-neutral-600" />
             </div>
           )}

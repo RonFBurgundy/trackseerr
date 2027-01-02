@@ -123,10 +123,10 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
               width={112}
               height={112}
               decoding="async"
-              className="aspect-square h-28 w-28 sm:h-56 sm:w-56 md:h-64 md:w-64 shrink-0 rounded-[3px] border border-[#222222] object-cover"
+              className="aspect-square h-28 w-28 sm:h-56 sm:w-56 md:h-64 md:w-64 shrink-0 rounded-[3px] border border-ink-22 object-cover"
             />
           ) : (
-            <div className="flex aspect-square h-28 w-28 sm:h-56 sm:w-56 md:h-64 md:w-64 shrink-0 items-center justify-center rounded-[3px] border border-[#222222] bg-[#151515]">
+            <div className="flex aspect-square h-28 w-28 sm:h-56 sm:w-56 md:h-64 md:w-64 shrink-0 items-center justify-center rounded-[3px] border border-ink-22 bg-ink-15">
               <Ticket className="h-10 w-10 sm:h-16 sm:w-16 text-neutral-600" />
             </div>
           )}

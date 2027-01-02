@@ -24,17 +24,17 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({ pick
           <CassetteLoader size="sm" />
         </div>
       ) : picker.collections.length > 0 ? (
-        <div className="divide-y divide-[#222] border border-[#262626] rounded-[4px] max-h-80 overflow-y-auto bg-[#141414]">
+        <div className="divide-y divide-ink-22 border border-ink-26 rounded-[4px] max-h-80 overflow-y-auto bg-ink-14">
           {picker.collections.map((col) => (
             <button
               type="button"
               key={col.id}
               disabled={picker.adding}
               onClick={() => void picker.add(col.id, col.name)}
-              className="w-full text-left p-2.5 min-h-[36px] flex items-center justify-between gap-3 hover:bg-[#1c1c1c] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full text-left p-2.5 min-h-[36px] flex items-center justify-between gap-3 hover:bg-ink-1c transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Layers className="h-4 w-4 text-[#e5a00d] flex-shrink-0" />
+                <Layers className="h-4 w-4 text-amber flex-shrink-0" />
                 <div className="min-w-0">
                   <h4 className="text-sm font-bold text-white truncate">{col.name}</h4>
                   {col.summary && <p className="text-xs text-neutral-400 truncate">{col.summary}</p>}

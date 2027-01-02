@@ -43,7 +43,7 @@ export const ReviewSeeding: React.FC<ReviewSeedingProps> = React.memo(({ items }
       <p className="text-tiny font-mono text-[var(--text-muted)]">
         Removed from the queue but still seeding. Seed cleanup removes each one when its seed goal is met.
       </p>
-      <div className="rounded-[4px] border border-[#222222] overflow-hidden">
+      <div className="rounded-[4px] border border-ink-22 overflow-hidden">
         {items.map((item) => {
           const titleCol: FlatListColumn<SeedingItem> = {
             key: 'title',

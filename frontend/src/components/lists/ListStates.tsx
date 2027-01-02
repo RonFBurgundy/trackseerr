@@ -44,7 +44,7 @@ export const ListStates: React.FC<ListStatesProps> = ({ total, loading, error, e
 export const ListErrorBar: React.FC<{ error: string; onRetry: () => void }> = ({ error, onRetry }) => (
   <div
     role="alert"
-    className="flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-[#1a0e0e] border-t border-red-900/60 text-tiny font-mono text-red-300"
+    className="flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-c-1a0e0e border-t border-red-900/60 text-tiny font-mono text-red-300"
   >
     <AlertTriangle className="h-3.5 w-3.5" />
     <span className="break-words">{error}</span>

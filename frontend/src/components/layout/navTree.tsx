@@ -79,7 +79,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
     key: 'settings',
     label: 'Settings',
     description: 'System and server setup',
-    icon: <Settings className={`${ico} text-[#e5a00d]`} />,
+    icon: <Settings className={`${ico} text-amber`} />,
     children: settingsChildren,
   };
   if (mfaEnrollmentRequired) return [settings];

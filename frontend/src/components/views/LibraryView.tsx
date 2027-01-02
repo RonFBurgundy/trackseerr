@@ -659,7 +659,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             {chips.map((chip) => (
               <span
                 key={chip.key}
-                className="inline-flex items-center gap-1 rounded-[3px] border border-[#2a2a2a] bg-[#181818] px-2 py-0.5 text-xs font-mono text-[var(--text-secondary)] shrink-0"
+                className="inline-flex items-center gap-1 rounded-[3px] border border-ink-2a bg-ink-18 px-2 py-0.5 text-xs font-mono text-[var(--text-secondary)] shrink-0"
               >
                 <span>{chip.label}</span>
                 <button
@@ -744,7 +744,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {activeTab === 'tracks' &&
         (lidarrMode ? (
-          <div className="p-6 border border-dashed border-[#222] rounded-[4px] text-center text-xs font-mono text-neutral-400">
+          <div className="p-6 border border-dashed border-ink-22 rounded-[4px] text-center text-xs font-mono text-neutral-400">
             Lidarr manages tracks per album &mdash; open an album to browse its tracks
           </div>
         ) : (
@@ -780,7 +780,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         ))}
 
       {activeTab === 'collections' && lidarrMode && (
-        <div className="p-6 border border-dashed border-[#222] rounded-[4px] text-center text-xs font-mono text-neutral-400">
+        <div className="p-6 border border-dashed border-ink-22 rounded-[4px] text-center text-xs font-mono text-neutral-400">
           Collections are available when TrackSeerr manages the library
         </div>
       )}

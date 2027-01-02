@@ -31,7 +31,7 @@ export const seedingDetailText = (seeding: ActivitySeeding): string =>
 
 /** Whole-line seeding summary for ReviewSeeding's full-width meta row (wraps, not a badge). */
 export const SeedingLine: React.FC<{ seeding: ActivitySeeding }> = ({ seeding }) => (
-  <span className="basis-full text-micro font-mono text-[#e5a00d] break-words" title={seedingDetailText(seeding)}>
+  <span className="basis-full text-micro font-mono text-amber break-words" title={seedingDetailText(seeding)}>
     Seeding &middot; {seedingDetailText(seeding)}
   </span>
 );

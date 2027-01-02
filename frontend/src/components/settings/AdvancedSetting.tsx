@@ -16,9 +16,9 @@ export const AdvancedSetting: React.FC<AdvancedSettingProps> = ({ show, children
       <div className="mb-1.5 flex items-center gap-1.5">
         <span
           aria-hidden="true"
-          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#22c55e] shadow-[0_0_6px_rgba(34,197,94,0.8)]"
+          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-c-22c55e shadow-[0_0_6px_rgb(var(--c-22c55e)/0.8)]"
         />
-        <span className="text-micro font-mono uppercase tracking-wider text-[#22c55e]/90">
+        <span className="text-micro font-mono uppercase tracking-wider text-c-22c55e/90">
           Advanced
         </span>
       </div>

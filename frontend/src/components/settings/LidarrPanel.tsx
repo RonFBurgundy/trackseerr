@@ -127,7 +127,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
       )}
 
       <MachinedCard className="p-3 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-22 pb-3">
           <div>
             <h4 className="text-sm font-bold uppercase font-mono text-white">Lidarr Integration</h4>
             <p className="text-xs text-neutral-400 font-mono mt-0.5">Automated music acquisition &amp; trickle sync</p>
@@ -181,7 +181,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
             disabled={!isActive}
             className={`col-span-full m-0 min-w-0 border-0 p-0 space-y-4 ${isActive ? '' : 'opacity-50 grayscale'}`}
           >
-            <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
+            <div className="pt-2 border-t border-ink-1f space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <h5 className="text-xs font-bold uppercase font-mono text-white">Root Folder</h5>
                 <TapeDeckButton
@@ -229,7 +229,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
               </div>
 
               {defaults && (
-                <div className="border border-[#222222] bg-[#0d0d0d] rounded-[4px] p-3 space-y-2" aria-label="From your Lidarr">
+                <div className="border border-ink-22 bg-ink-0d rounded-[4px] p-3 space-y-2" aria-label="From your Lidarr">
                   <span className={compactLabelClass}>From your Lidarr</span>
                   {defaults.source === 'fallback' && (
                     <p className="flex items-start gap-2 text-tiny font-mono text-amber-300" role="alert">
@@ -316,7 +316,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
             </div>
 
             <AdvancedSetting show={showAdvanced}>
-              <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
+              <div className="pt-2 border-t border-ink-1f space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <span className="text-xs font-mono font-medium text-white block">Auto Trickle Sync</span>

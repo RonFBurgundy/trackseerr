@@ -165,7 +165,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   };
 
   return (
-    <MachinedCard className={`relative p-2 sm:p-4 space-y-2 sm:space-y-4 ${selected?.checked ? 'ring-1 ring-[#e5a00d]' : ''}`}>
+    <MachinedCard className={`relative p-2 sm:p-4 space-y-2 sm:space-y-4 ${selected?.checked ? 'ring-1 ring-amber' : ''}`}>
       <div
         className="flex flex-row items-center justify-between gap-2 sm:gap-4 lg:cursor-pointer"
         onClick={
@@ -190,7 +190,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             type="button"
             aria-label={`Open ${album.title ?? 'album'}`}
             onClick={() => onOpenAlbum(album)}
-            className={`h-10 w-10 sm:h-12 sm:w-12 rounded-[3px] bg-[#1a1a1a] border border-[#262626] overflow-hidden flex-shrink-0 flex items-center justify-center cursor-pointer p-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] ${
+            className={`h-10 w-10 sm:h-12 sm:w-12 rounded-[3px] bg-ink-1a border border-ink-26 overflow-hidden flex-shrink-0 flex items-center justify-center cursor-pointer p-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber ${
               album.in_profile === false ? 'opacity-60' : ''
             }`}
           >
@@ -208,7 +208,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
                 type="button"
                 aria-label={`Open ${album.title ?? 'album'}`}
                 onClick={() => onOpenAlbum(album)}
-                className="max-w-full truncate text-left font-bold cursor-pointer hover:underline focus:outline-none focus-visible:underline focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                className="max-w-full truncate text-left font-bold cursor-pointer hover:underline focus:outline-none focus-visible:underline focus-visible:ring-1 focus-visible:ring-amber"
               >
                 {album.title}
               </button>
@@ -274,10 +274,10 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             aria-expanded={expanded}
             aria-controls={tracksId}
             onClick={toggleExpanded}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
           >
             {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin text-[#e5a00d]" />
+              <Loader2 className="h-4 w-4 animate-spin text-amber" />
             ) : (
               <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} />
             )}
@@ -287,7 +287,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
       </div>
 
       {expanded && (
-        <div id={tracksId} className="pt-2 border-t border-[#1f1f1f]">
+        <div id={tracksId} className="pt-2 border-t border-ink-1f">
           <AlbumTrackList
             tracks={shownTracks}
             loading={loading}

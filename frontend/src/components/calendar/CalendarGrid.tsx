@@ -49,9 +49,9 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
   }, [gridStartDate, currentMonth, todayKey]);
 
   return (
-    <div className="w-full flex flex-col rounded-[4px] border border-[#222222] bg-[#0d0d0d] overflow-hidden shadow-xl">
+    <div className="w-full flex flex-col rounded-[4px] border border-ink-22 bg-ink-0d overflow-hidden shadow-xl">
       {/* Week day headers */}
-      <div className="grid grid-cols-7 border-b border-[#222222] bg-[#141414]">
+      <div className="grid grid-cols-7 border-b border-ink-22 bg-ink-14">
         {WEEK_DAYS.map((day) => (
           <div
             key={day}
@@ -63,7 +63,7 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
       </div>
 
       {/* Days grid */}
-      <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-[#1f1f1f] bg-[#0a0a0a]">
+      <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-ink-1f bg-ink-0a">
         {days.map(({ date, dateKey, isCurrentMonth, isToday }) => {
           const dayItems = itemsByDate.get(dateKey) || [];
 
@@ -71,8 +71,8 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
             <div
               key={dateKey}
               className={`min-h-[110px] p-1.5 flex flex-col gap-1 transition-colors duration-150 ${
-                isCurrentMonth ? 'bg-[#0f0f0f]' : 'bg-[#0a0a0a]/60 opacity-40'
-              } ${isToday ? 'ring-1 ring-inset ring-amber/60 bg-[#16130d]' : ''}`}
+                isCurrentMonth ? 'bg-ink-0f' : 'bg-ink-0a/60 opacity-40'
+              } ${isToday ? 'ring-1 ring-inset ring-amber/60 bg-c-16130d' : ''}`}
             >
               {/* Day header row */}
               <div className="flex items-center justify-between px-1">

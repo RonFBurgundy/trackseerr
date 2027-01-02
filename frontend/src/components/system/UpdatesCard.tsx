@@ -32,7 +32,7 @@ export const UpdatesCard: React.FC<UpdatesCardProps> = ({ updateCheck }) => {
           size="sm"
           onClick={() => void checkNow()}
           disabled={isChecking || isLoading}
-          icon={isChecking ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e5a00d]" /> : <RotateCw className="h-3.5 w-3.5" />}
+          icon={isChecking ? <Loader2 className="h-3.5 w-3.5 animate-spin text-amber" /> : <RotateCw className="h-3.5 w-3.5" />}
           title="Run update check task now"
           aria-label="Check for updates now"
         >
@@ -47,7 +47,7 @@ export const UpdatesCard: React.FC<UpdatesCardProps> = ({ updateCheck }) => {
         </div>
       )}
 
-      <div className="divide-y divide-[#1f1f1f] text-xs font-mono">
+      <div className="divide-y divide-ink-1f text-xs font-mono">
         <div className="py-2.5 flex justify-between gap-3 items-center">
           <span className="text-neutral-400">Current Version:</span>
           <span className="text-white">
@@ -65,7 +65,7 @@ export const UpdatesCard: React.FC<UpdatesCardProps> = ({ updateCheck }) => {
           <div className="flex items-center gap-2">
             {latestVersion ? (
               <>
-                <span className={updateAvailable ? 'text-[#e5a00d] font-bold' : 'text-neutral-200'}>
+                <span className={updateAvailable ? 'text-amber font-bold' : 'text-neutral-200'}>
                   {latestVersion}
                 </span>
                 {updateAvailable && (

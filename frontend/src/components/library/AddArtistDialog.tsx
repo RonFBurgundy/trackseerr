@@ -147,7 +147,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
                 />
                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-neutral-500">
                   {isSearching ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#e5a00d]" />
+                    <Loader2 className="h-4 w-4 animate-spin text-amber" />
                   ) : (
                     <Search className="h-4 w-4" />
                   )}
@@ -158,7 +158,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
             {searchError && (
               <div
                 role="alert"
-                className="rounded-[3px] border border-red-900/60 bg-[#1a0e0e] px-3 py-2 text-xs font-mono text-red-300"
+                className="rounded-[3px] border border-red-900/60 bg-c-1a0e0e px-3 py-2 text-xs font-mono text-red-300"
               >
                 {searchError}
               </div>
@@ -177,9 +177,9 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
                         imageUrl: item.cover_url ?? undefined,
                       })
                     }
-                    className="flex w-full items-center gap-3 rounded-[3px] border border-[#222222] bg-[#141414] p-2 text-left transition-colors hover:border-[#e5a00d]/40 hover:bg-[#1a1a1a]"
+                    className="flex w-full items-center gap-3 rounded-[3px] border border-ink-22 bg-ink-14 p-2 text-left transition-colors hover:border-amber/40 hover:bg-ink-1a"
                   >
-                    <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[#2a2a2a] bg-[#0d0d0d]">
+                    <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-ink-2a bg-ink-0d">
                       {item.cover_url ? (
                         <img
                           src={item.cover_url}
@@ -218,8 +218,8 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
         ) : (
           <>
             {/* Selected Artist Card */}
-            <div className="flex items-center gap-3.5 rounded-[4px] border border-[#2a2a2a] bg-[#141414] p-3">
-              <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[#333333] bg-[#0d0d0d]">
+            <div className="flex items-center gap-3.5 rounded-[4px] border border-ink-2a bg-ink-14 p-3">
+              <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-ink-33 bg-ink-0d">
                 {selectedArtist.imageUrl ? (
                   <img
                     src={selectedArtist.imageUrl}
@@ -235,7 +235,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <span className="font-mono text-micro uppercase tracking-widest text-[#e5a00d]">Artist</span>
+                <span className="font-mono text-micro uppercase tracking-widest text-amber">Artist</span>
                 <h4 className="truncate font-mono text-base font-black text-white">{selectedArtist.name}</h4>
                 <p className="truncate font-mono text-xs text-neutral-500">{selectedArtist.foreignArtistId}</p>
               </div>
@@ -261,7 +261,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
             {submitError && (
               <div
                 role="alert"
-                className="rounded-[3px] border border-red-900/60 bg-[#1a0e0e] px-3 py-2 text-xs font-mono text-red-300"
+                className="rounded-[3px] border border-red-900/60 bg-c-1a0e0e px-3 py-2 text-xs font-mono text-red-300"
               >
                 {submitError}
               </div>

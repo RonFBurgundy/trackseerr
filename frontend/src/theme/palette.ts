@@ -150,6 +150,10 @@ export const PALETTE = {
   'c-3b82f6': '#3b82f6',
   'c-1e40af': '#1e40af',
   'c-172554': '#172554',
+
+  // added by tokenize-colors
+  'c-f7fee7': '#f7fee7',
+  'c-84cc16': '#84cc16',
 } as const satisfies Record<string, string>;
 
 export type PaletteToken = keyof typeof PALETTE;

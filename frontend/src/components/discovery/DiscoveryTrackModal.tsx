@@ -44,7 +44,7 @@ interface MetaCellProps {
 }
 
 const MetaCell: React.FC<MetaCellProps> = ({ label, children }) => (
-  <div className="min-w-0 rounded-[3px] border border-[#1f1f1f] bg-[#0d0d0d] px-2.5 py-2">
+  <div className="min-w-0 rounded-[3px] border border-ink-1f bg-ink-0d px-2.5 py-2">
     <dt className="font-mono text-micro uppercase tracking-wider text-neutral-500">{label}</dt>
     <dd className="mt-0.5 break-words text-xs text-neutral-200">{children}</dd>
   </div>
@@ -173,7 +173,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
             width={112}
             height={112}
             decoding="async"
-            className="h-28 w-28 shrink-0 rounded-[3px] border border-[#222222] object-cover"
+            className="h-28 w-28 shrink-0 rounded-[3px] border border-ink-22 object-cover"
           />
           <div className="min-w-0 flex-1 space-y-1">
             <h4 className="break-words text-sm font-bold text-white sm:text-base">{title}</h4>
@@ -186,7 +186,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenAlbum(albumId)}
-                    className="max-w-full truncate text-left hover:text-[#e5a00d] hover:underline focus:text-[#e5a00d] focus:outline-none"
+                    className="max-w-full truncate text-left hover:text-amber hover:underline focus:text-amber focus:outline-none"
                     title={`Open album ${albumTitle}`}
                   >
                     {albumTitle}

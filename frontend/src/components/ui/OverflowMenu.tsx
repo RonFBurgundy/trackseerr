@@ -244,14 +244,14 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
         }}
         className={
           triggerLabel
-            ? `tape-deck-btn relative inline-flex w-full items-center justify-center gap-1.5 sm:gap-2 font-semibold after:absolute after:content-[''] after:inset-x-0 after:-inset-y-[2px] sm:after:hidden uppercase tracking-wider select-none rounded-[3px] transition-all duration-75 active:translate-y-[2px] text-xs px-2.5 py-1 min-h-[36px] sm:py-1.5 sm:min-h-[32px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] ${
+            ? `tape-deck-btn relative inline-flex w-full items-center justify-center gap-1.5 sm:gap-2 font-semibold after:absolute after:content-[''] after:inset-x-0 after:-inset-y-[2px] sm:after:hidden uppercase tracking-wider select-none rounded-[3px] transition-all duration-75 active:translate-y-[2px] text-xs px-2.5 py-1 min-h-[36px] sm:py-1.5 sm:min-h-[32px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber ${
                 triggerTone === 'external'
                   ? 'tape-deck-btn--external'
                   : 'text-neutral-300 hover:text-white'
               }`
             : compact
-              ? "relative inline-flex h-6 w-6 items-center justify-center rounded-[3px] border border-[#2a2a2a] bg-black/70 text-neutral-300 hover:text-white after:absolute after:content-[''] after:-inset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
-              : "relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] after:absolute after:content-[''] after:-inset-[2px] sm:after:hidden focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              ? "relative inline-flex h-6 w-6 items-center justify-center rounded-[3px] border border-ink-2a bg-black/70 text-neutral-300 hover:text-white after:absolute after:content-[''] after:-inset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
+              : "relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-ink-1c after:absolute after:content-[''] after:-inset-[2px] sm:after:hidden focus:outline-none focus-visible:ring-1 focus-visible:ring-amber"
         }
       >
         {triggerLabel ? (
@@ -271,7 +271,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
         ) : attention ? (
           <span
             aria-hidden="true"
-            className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#e5a00d]"
+            className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-amber"
           />
         ) : null}
       </button>
@@ -284,11 +284,11 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
           aria-label={label}
           style={{ top: pos?.top ?? 0, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
           onScroll={updateScrollCues}
-          className="fixed z-[70] max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
+          className="fixed z-[70] max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto min-w-[11rem] rounded-[4px] border border-ink-2a bg-ink-18 py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
         >
           <div
             aria-hidden="true"
-            className={`pointer-events-none sticky top-0 z-10 -mb-5 h-5 bg-gradient-to-b from-[#181818] to-transparent transition-opacity duration-150 motion-reduce:transition-none ${
+            className={`pointer-events-none sticky top-0 z-10 -mb-5 h-5 bg-gradient-to-b from-ink-18 to-transparent transition-opacity duration-150 motion-reduce:transition-none ${
               canScrollUp ? 'opacity-100' : 'opacity-0'
             }`}
           />
@@ -299,7 +299,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                   key={item.key}
                   role="presentation"
                   className={`px-3 pb-1 pt-2 text-micro font-mono font-bold uppercase tracking-wider text-neutral-500 ${
-                    index > 0 ? 'mt-1 border-t border-[#2a2a2a]' : ''
+                    index > 0 ? 'mt-1 border-t border-ink-2a' : ''
                   }`}
                 >
                   {item.label}
@@ -319,8 +319,8 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                     title={item.title}
                     onClick={() => toggleExpanded(item.key)}
                     className={`flex min-h-[36px] w-full items-center gap-2 px-3 text-left text-xs font-mono ${
-                      item.highlight ? 'text-[#e5a00d]' : 'text-neutral-200'
-                    } hover:bg-[#1c1c1c] disabled:opacity-50 focus:outline-none focus-visible:bg-[#1c1c1c]`}
+                      item.highlight ? 'text-amber' : 'text-neutral-200'
+                    } hover:bg-ink-1c disabled:opacity-50 focus:outline-none focus-visible:bg-ink-1c`}
                   >
                     {item.icon}
                     <span className="flex-1">{item.label}</span>
@@ -345,13 +345,13 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                           child.onSelect();
                         }}
                         className={`flex min-h-[36px] w-full items-center gap-2 pl-7 pr-3 text-left text-xs font-mono ${
-                          child.highlight ? 'text-[#e5a00d]' : 'text-neutral-200'
-                        } hover:bg-[#1c1c1c] disabled:opacity-50 focus:outline-none focus-visible:bg-[#1c1c1c]`}
+                          child.highlight ? 'text-amber' : 'text-neutral-200'
+                        } hover:bg-ink-1c disabled:opacity-50 focus:outline-none focus-visible:bg-ink-1c`}
                       >
                         {child.icon}
                         <span className="flex-1">{child.label}</span>
                         {child.checked !== undefined && (
-                          <span className={child.checked ? 'text-[#e5a00d]' : 'text-neutral-500'}>
+                          <span className={child.checked ? 'text-amber' : 'text-neutral-500'}>
                             {child.checked ? 'On' : 'Off'}
                           </span>
                         )}
@@ -373,20 +373,20 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                   item.onSelect();
                 }}
                 className={`flex min-h-[36px] w-full items-center gap-2 px-3 text-left text-xs font-mono ${
-                  item.highlight ? 'text-[#e5a00d]' : 'text-neutral-200'
-                } hover:bg-[#1c1c1c] disabled:opacity-50 focus:outline-none focus-visible:bg-[#1c1c1c]`}
+                  item.highlight ? 'text-amber' : 'text-neutral-200'
+                } hover:bg-ink-1c disabled:opacity-50 focus:outline-none focus-visible:bg-ink-1c`}
               >
                 {item.icon}
                 <span className="flex-1">{item.label}</span>
                 {item.checked !== undefined && (
-                  <span className={item.checked ? 'text-[#e5a00d]' : 'text-neutral-500'}>{item.checked ? 'On' : 'Off'}</span>
+                  <span className={item.checked ? 'text-amber' : 'text-neutral-500'}>{item.checked ? 'On' : 'Off'}</span>
                 )}
               </button>
             );
           })}
           <div
             aria-hidden="true"
-            className={`pointer-events-none sticky bottom-0 z-10 -mt-6 flex h-6 items-end justify-center bg-gradient-to-t from-[#181818] to-transparent transition-opacity duration-150 motion-reduce:transition-none ${
+            className={`pointer-events-none sticky bottom-0 z-10 -mt-6 flex h-6 items-end justify-center bg-gradient-to-t from-ink-18 to-transparent transition-opacity duration-150 motion-reduce:transition-none ${
               canScrollDown ? 'opacity-100' : 'opacity-0'
             }`}
           >

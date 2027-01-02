@@ -54,7 +54,7 @@ const ServerLoginAccordion: React.FC<ServerLoginAccordionProps> = ({
           <span className="text-tiny normal-case tracking-normal text-[var(--text-muted)]">
             {server.saved ? `Saved as ${server.username}` : 'Not set'}
           </span>
-          <span className="text-[#e5a00d]">{isOpen ? '−' : '+'}</span>
+          <span className="text-amber">{isOpen ? '−' : '+'}</span>
         </span>
       </button>
 
@@ -63,7 +63,7 @@ const ServerLoginAccordion: React.FC<ServerLoginAccordionProps> = ({
           {server.saved && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-[var(--text-primary)]">
               <span>
-                Saved as <span className="font-mono text-[#e5a00d]">{server.username}</span>
+                Saved as <span className="font-mono text-amber">{server.username}</span>
               </span>
               <TapeDeckButton
                 type="button"

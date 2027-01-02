@@ -43,7 +43,7 @@ export function showLinkLabel(show: ConcertShow): string {
 }
 
 export const OUT_LINK_CLASS =
-  'inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-[3px] border border-[#ba478f]/40 bg-[#ba478f]/20 text-[#e599cf] hover:bg-[#ba478f]/30 text-xs font-semibold uppercase tracking-wider select-none';
+  'inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-[3px] border border-c-ba478f/40 bg-c-ba478f/20 text-c-e599cf hover:bg-c-ba478f/30 text-xs font-semibold uppercase tracking-wider select-none';
 
 /** Local start time ("7:30 PM") from `starts_at`, or null when absent or unparseable. */
 export function showStartTime(show: ConcertShow): string | null {

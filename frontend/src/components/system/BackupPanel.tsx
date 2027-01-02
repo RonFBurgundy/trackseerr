@@ -139,8 +139,8 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
       {/* Restarting State Modal Overlay */}
       {isRestarting && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md p-6 bg-[#121212] border border-[#2a2a2a] rounded-[4px] shadow-2xl text-center space-y-4">
-            <Loader2 className="h-10 w-10 animate-spin text-[#e5a00d] mx-auto" />
+          <div className="w-full max-w-md p-6 bg-ink-12 border border-ink-2a rounded-[4px] shadow-2xl text-center space-y-4">
+            <Loader2 className="h-10 w-10 animate-spin text-amber mx-auto" />
             <h3 className="text-lg font-bold text-white uppercase tracking-wider font-mono">
               Restarting TrackSeerr
             </h3>
@@ -154,10 +154,10 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
 
       {/* Main Backups Card */}
       <MachinedCard className="p-4 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#222222] pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-ink-22 pb-4">
           <div>
             <h4 className="text-sm font-bold uppercase font-mono text-white flex items-center gap-2">
-              <Database className="h-4 w-4 text-[#e5a00d]" />
+              <Database className="h-4 w-4 text-amber" />
               Database Backups &amp; Restore
             </h4>
             <p className="text-xs text-neutral-400 font-mono mt-1">
@@ -204,8 +204,8 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
         </div>
 
         {/* Security Warning Notice */}
-        <div className="flex items-start gap-2.5 p-3 rounded-[3px] bg-[#161616] border border-[#2a2a2a] text-xs font-mono text-neutral-300">
-          <ShieldAlert className="h-4 w-4 text-[#e5a00d] shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2.5 p-3 rounded-[3px] bg-ink-16 border border-ink-2a text-xs font-mono text-neutral-300">
+          <ShieldAlert className="h-4 w-4 text-amber shrink-0 mt-0.5" />
           <span>
             Database backups contain sensitive server configuration, API credentials, and password hashes.
             Downloaded backup files should be stored in a secure location.
@@ -218,7 +218,7 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
         {isLoading && backups.length === 0 ? (
           <PageLoader message="Loading backups" />
         ) : backups.length === 0 ? (
-          <div className="py-10 text-center text-neutral-400 font-mono text-xs border border-dashed border-[#222222] rounded-[4px]">
+          <div className="py-10 text-center text-neutral-400 font-mono text-xs border border-dashed border-ink-22 rounded-[4px]">
             No database backups found. Click &quot;Back up now&quot; to generate an initial snapshot.
           </div>
         ) : (
@@ -457,9 +457,9 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
 
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="p-6 border-2 border-dashed border-[#2a2a2a] hover:border-[#e5a00d] rounded-[4px] text-center cursor-pointer transition-colors bg-[#141414]"
+            className="p-6 border-2 border-dashed border-ink-2a hover:border-amber rounded-[4px] text-center cursor-pointer transition-colors bg-ink-14"
           >
-            <Upload className="h-6 w-6 text-[#e5a00d] mx-auto mb-2" />
+            <Upload className="h-6 w-6 text-amber mx-auto mb-2" />
             {selectedUploadFile ? (
               <div>
                 <p className="text-white font-bold">{selectedUploadFile.name}</p>

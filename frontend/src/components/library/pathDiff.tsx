@@ -34,7 +34,7 @@ export function splitPath(filePath: string): { dir: string; name: string } {
   };
 }
 
-export const DIFF_MARK_CLASS = 'rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]';
+export const DIFF_MARK_CLASS = 'rounded-[2px] bg-amber/25 px-0.5 font-semibold text-c-ffc94d';
 
 export const DiffMark: React.FC<{ diff: PathDiff }> = ({ diff }) => (
   <>

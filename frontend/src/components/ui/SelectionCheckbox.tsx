@@ -30,9 +30,9 @@ export const SelectionCheckbox: React.FC<SelectionCheckboxProps> = ({
   const inputId = id ?? autoId;
 
   const boxStateClass = checked
-    ? 'border-[#e5a00d] bg-[#e5a00d]'
+    ? 'border-amber bg-amber'
     : inline
-    ? `border-[#3a3a3a] bg-[#0d0d0d] ${disabled ? '' : 'group-hover:border-[#5a5a5a]'}`
+    ? `border-ink-3a bg-ink-0d ${disabled ? '' : 'group-hover:border-ink-5a'}`
     : `border-white/40 bg-black/60 ${disabled ? '' : 'group-hover:border-white/70'}`;
 
   return (
@@ -54,7 +54,7 @@ export const SelectionCheckbox: React.FC<SelectionCheckboxProps> = ({
       />
       <span
         aria-hidden="true"
-        className={`flex h-[18px] w-[18px] items-center justify-center rounded-[3px] border shadow-[inset_0_1px_2px_rgba(0,0,0,0.6)] transition-colors duration-100 ease-in-out peer-focus-visible:ring-1 peer-focus-visible:ring-[#e5a00d] peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-black ${
+        className={`flex h-[18px] w-[18px] items-center justify-center rounded-[3px] border shadow-[inset_0_1px_2px_rgba(0,0,0,0.6)] transition-colors duration-100 ease-in-out peer-focus-visible:ring-1 peer-focus-visible:ring-amber peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-black ${
           disabled ? 'opacity-40' : ''
         } ${boxStateClass}`}
       >

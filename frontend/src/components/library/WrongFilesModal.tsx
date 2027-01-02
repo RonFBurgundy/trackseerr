@@ -178,7 +178,7 @@ const WrongFileRow: React.FC<WrongFileRowProps> = React.memo(({
   return (
     <ListRow
       as="div"
-      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      className={`mb-1${isSelected ? ' ring-1 ring-amber/40' : ''}`}
       tone="attention"
       leading={
         <SelectionCheckbox
@@ -485,14 +485,14 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
             Checking audio… {status.done}/{status.total}
             {formatRemainingEstimate(status.done, status.total, status.started_at)}
           </p>
-          <div className="h-1 w-full overflow-hidden rounded-[2px] bg-[#1c1c1c]">
+          <div className="h-1 w-full overflow-hidden rounded-[2px] bg-ink-1c">
             <div
               role="progressbar"
               aria-label="Audio check progress"
               aria-valuemin={0}
               aria-valuenow={status.done}
               aria-valuemax={status.total}
-              className="h-full bg-[#e5a00d] transition-[width]"
+              className="h-full bg-amber transition-[width]"
               style={{
                 width: `${status.total > 0 ? Math.min(100, (status.done / status.total) * 100) : 0}%`,
               }}
@@ -506,7 +506,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
             {status.verified} verified · {status.mismatched} mismatched ·{' '}
             {status.unknown} unknown · {status.errors} errors
           </p>
-          {status.message && <p className="text-[#ffc94d]">{status.message}</p>}
+          {status.message && <p className="text-c-ffc94d">{status.message}</p>}
         </div>
       )}
       {checkError && (
@@ -604,7 +604,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                       Checked {checked} of {libraryFiles} files
                     </p>
                     {keyMissing && (
-                      <p className="text-xs font-mono text-[#ffc94d]">
+                      <p className="text-xs font-mono text-c-ffc94d">
                         Set an AcoustID API key in Settings → Media Management
                       </p>
                     )}
@@ -680,10 +680,10 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                               onClick={() => toggleKind(kind)}
                               className={`${CHIP_BASE} cursor-pointer transition-colors ${
                                 active
-                                  ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                  ? 'border-amber bg-amber text-black font-bold'
                                   : info.risky
-                                    ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                                    : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                                    ? `${CHIP_RISKY} hover:border-amber`
+                                    : `${CHIP_SAFE} hover:text-white hover:border-ink-3a`
                               }`}
                             >
                               {info.label} · {kindCounts[kind]}
@@ -788,7 +788,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                   </FoldAway>
 
                   {/* Pinned Slim Toolbar */}
-                  <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                  <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-ink-22 text-xs font-mono">
                     <SelectionCheckbox
                       name="wrong-files-select-all"
                       checked={allSelected}
@@ -823,7 +823,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                     tabIndex={0}
                     role="region"
                     aria-label="Wrong files (scrollable)"
-                    className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
+                    className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-ink-22 rounded-[4px] bg-ink-0d p-1"
                   >
                     <div
                       style={{

@@ -68,7 +68,7 @@ export function deriveArtistLed(
 
 const JEWEL_CLASS: Record<ArtistLedKind, string> = {
   complete: 'bg-[var(--status-success)] shadow-[0_0_5px_var(--status-success)]',
-  upgrade: 'bg-[radial-gradient(circle_at_35%_30%,#f7fee7_0,#bef264_25%,#84cc16_70%)] shadow-[0_0_5px_rgba(163,230,53,0.75)]',
+  upgrade: 'bg-[radial-gradient(circle_at_35%_30%,rgb(var(--c-f7fee7))_0,rgb(var(--c-bef264))_25%,rgb(var(--c-84cc16))_70%)] shadow-[0_0_5px_rgb(var(--c-a3e635)/0.75)]',
   active: 'bg-[var(--status-info)] led-pulse',
   collecting: 'bg-[var(--status-collecting)] shadow-[0_0_5px_var(--status-collecting)]',
   missing: 'bg-[var(--accent-amber)] shadow-[0_0_5px_var(--accent-amber)]',
@@ -107,7 +107,7 @@ export const ArtistStatusBadge: React.FC<ArtistStatusBadgeProps> = React.memo(({
       role="img"
       aria-label={`Status: ${state.label}`}
       title={state.label}
-      className="absolute right-1 top-1 z-10 flex h-[14px] w-[14px] items-center justify-center rounded-[3px] border border-[#1f1f1f] bg-[#0d0d0d]/90 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8)]"
+      className="absolute right-1 top-1 z-10 flex h-[14px] w-[14px] items-center justify-center rounded-[3px] border border-ink-1f bg-ink-0d/90 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8)]"
     >
       <LedJewel kind={state.kind} ended={state.ended} />
     </span>

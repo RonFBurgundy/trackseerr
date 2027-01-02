@@ -32,7 +32,7 @@ export const ViewMoreCard: React.FC<ViewMoreCardProps> = React.memo(({
       }}
       className={`group flex flex-col overflow-hidden h-full ${className}`}
     >
-      <div className="relative aspect-square w-full bg-[#151515] overflow-hidden flex items-center justify-center">
+      <div className="relative aspect-square w-full bg-ink-15 overflow-hidden flex items-center justify-center">
         <img
           src="/trackseerr-logo.svg"
           alt=""
@@ -40,7 +40,7 @@ export const ViewMoreCard: React.FC<ViewMoreCardProps> = React.memo(({
           decoding="async"
           className="w-1/2 h-1/2 object-contain opacity-20 transition-opacity duration-200 group-hover:opacity-30"
         />
-        <FastForward className="absolute h-8 w-8 text-[#e5a00d] drop-shadow-md transition-transform duration-200 group-hover:scale-110" />
+        <FastForward className="absolute h-8 w-8 text-amber drop-shadow-md transition-transform duration-200 group-hover:scale-110" />
       </div>
 
       <div className="p-3 flex flex-col flex-1 justify-between gap-2">

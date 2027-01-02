@@ -15,7 +15,7 @@ export interface PlexMixesPanelProps {
 }
 
 const INPUT =
-  'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-[#e5a00d]';
+  'w-full bg-ink-0d border border-ink-2a rounded-[3px] px-3 py-2 text-sm text-white focus:outline-none focus:border-amber';
 
 const MixCard: React.FC<{
   mix: PlexMix;

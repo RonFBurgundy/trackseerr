@@ -67,13 +67,13 @@ export const FeaturedChartsTab: React.FC<FeaturedChartsTabProps> = ({ enabled, o
       )}
 
       {charts.length === 0 && !isLoading && !loadError ? (
-        <div className="p-6 text-center text-xs text-neutral-500 font-mono bg-[#141414] border border-[#222222] rounded-[4px]">
+        <div className="p-6 text-center text-xs text-neutral-500 font-mono bg-ink-14 border border-ink-22 rounded-[4px]">
           No featured charts available.
         </div>
       ) : (
         Array.from(groupedCharts.entries()).map(([category, items]) => (
           <div key={category} className="space-y-2">
-            <h4 className="text-xs font-mono uppercase tracking-wider text-[#e5a00d] font-semibold">
+            <h4 className="text-xs font-mono uppercase tracking-wider text-amber font-semibold">
               {category}
             </h4>
             <div className="flex flex-col gap-2">
@@ -82,13 +82,13 @@ export const FeaturedChartsTab: React.FC<FeaturedChartsTabProps> = ({ enabled, o
                 return (
                   <div
                     key={chart.id}
-                    className="flex items-center gap-3 p-2.5 bg-[#141414] border border-[#222222] rounded-[4px] hover:border-[#2f2f2f] transition-colors"
+                    className="flex items-center gap-3 p-2.5 bg-ink-14 border border-ink-22 rounded-[4px] hover:border-ink-2f transition-colors"
                   >
                     {!chart.poster_url || failedImageIds.has(chart.id) ? (
                       <div
                         role="img"
                         aria-label={chart.name}
-                        className="w-12 h-12 shrink-0 rounded-[3px] bg-[#1a1a1a] border border-[#222222] flex items-center justify-center"
+                        className="w-12 h-12 shrink-0 rounded-[3px] bg-ink-1a border border-ink-22 flex items-center justify-center"
                       >
                         <Music className="h-5 w-5 text-neutral-500" aria-hidden="true" />
                       </div>
@@ -108,7 +108,7 @@ export const FeaturedChartsTab: React.FC<FeaturedChartsTabProps> = ({ enabled, o
                             return next;
                           })
                         }
-                        className="w-12 h-12 shrink-0 rounded-[3px] object-cover bg-[#0d0d0d] border border-[#222222]"
+                        className="w-12 h-12 shrink-0 rounded-[3px] object-cover bg-ink-0d border border-ink-22"
                       />
                     )}
                     <div className="flex-1 min-w-0">
@@ -116,7 +116,7 @@ export const FeaturedChartsTab: React.FC<FeaturedChartsTabProps> = ({ enabled, o
                         <span className="font-semibold text-sm text-white truncate" title={chart.name}>
                           {chart.name}
                         </span>
-                        <span className="shrink-0 px-1.5 py-0.5 text-micro uppercase font-mono tracking-wider bg-[#1f1f1f] border border-[#2a2a2a] text-neutral-300 rounded-[3px]">
+                        <span className="shrink-0 px-1.5 py-0.5 text-micro uppercase font-mono tracking-wider bg-ink-1f border border-ink-2a text-neutral-300 rounded-[3px]">
                           {chart.service}
                         </span>
                       </div>

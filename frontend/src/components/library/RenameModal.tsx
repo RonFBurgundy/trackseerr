@@ -119,9 +119,9 @@ const RenameRow: React.FC<RenameRowProps> = React.memo(({
           <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">From:</span>
           <span className="break-all whitespace-normal">{item.current_path}</span>
         </div>
-        <div className="flex items-start gap-1.5 text-[#e5a00d]/80">
-          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[#e5a00d]/70" />
-          <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">To:</span>
+        <div className="flex items-start gap-1.5 text-amber/80">
+          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-amber/70" />
+          <span className="shrink-0 text-micro uppercase text-amber/80 font-bold">To:</span>
           <span className="break-all whitespace-normal">
             <DiffMark diff={fullDiff} />
           </span>
@@ -167,7 +167,7 @@ const RenameRow: React.FC<RenameRowProps> = React.memo(({
   return (
     <ListRow
       as="div"
-      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      className={`mb-1${isSelected ? ' ring-1 ring-amber/40' : ''}`}
       tone={mismatch ? 'attention' : 'default'}
       leading={
         <div title={mismatch ? 'Blocked: the audio is a different track' : undefined}>
@@ -437,7 +437,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
         {/* Success / Result State */}
         {result && (
           <div className="space-y-3">
-            <div className="p-4 rounded-[4px] border border-[var(--border-default)] bg-[#141414] space-y-2">
+            <div className="p-4 rounded-[4px] border border-[var(--border-default)] bg-ink-14 space-y-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-[var(--status-success)]">
                 <Check className="h-4 w-4" />
                 <span>Rename completed</span>
@@ -449,7 +449,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
             </div>
 
             {result.blocked_count > 0 && (
-              <p className="p-3 rounded-[3px] border border-[#e5a00d]/40 bg-[#e5a00d]/10 text-xs font-mono text-[#ffc94d]">
+              <p className="p-3 rounded-[3px] border border-amber/40 bg-amber/10 text-xs font-mono text-c-ffc94d">
                 {result.blocked_count} file{result.blocked_count === 1 ? '' : 's'} skipped — the audio is a
                 different track
               </p>
@@ -540,10 +540,10 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                             onClick={() => toggleReason(code)}
                             className={`${CHIP_BASE} cursor-pointer transition-colors ${
                               active
-                                ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                ? 'border-amber bg-amber text-black font-bold'
                                 : info.risky
-                                  ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                                  ? `${CHIP_RISKY} hover:border-amber`
+                                  : `${CHIP_SAFE} hover:text-white hover:border-ink-3a`
                             }`}
                           >
                             {info.label} · {reasonCounts[code]}
@@ -625,7 +625,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                 </FoldAway>
 
                 {/* Pinned Slim Toolbar */}
-                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-ink-22 text-xs font-mono">
                   <SelectionCheckbox
                     name="rename-select-all"
                     checked={allSelected}
@@ -677,14 +677,14 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                     <p>
                       Verifying audio… {verifyStatus.done}/{verifyStatus.total}
                     </p>
-                    <div className="h-1 w-full overflow-hidden rounded-[2px] bg-[#1c1c1c]">
+                    <div className="h-1 w-full overflow-hidden rounded-[2px] bg-ink-1c">
                       <div
                         role="progressbar"
                         aria-label="Audio verification progress"
                         aria-valuemin={0}
                         aria-valuenow={verifyStatus.done}
                         aria-valuemax={verifyStatus.total}
-                        className="h-full bg-[#e5a00d] transition-[width]"
+                        className="h-full bg-amber transition-[width]"
                         style={{
                           width: `${verifyStatus.total > 0 ? Math.min(100, (verifyStatus.done / verifyStatus.total) * 100) : 0}%`,
                         }}
@@ -698,7 +698,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                       {verifyStatus.verified} verified · {verifyStatus.mismatched} mismatched ·{' '}
                       {verifyStatus.unknown} unknown · {verifyStatus.errors} errors
                     </p>
-                    {verifyStatus.message && <p className="text-[#ffc94d]">{verifyStatus.message}</p>}
+                    {verifyStatus.message && <p className="text-c-ffc94d">{verifyStatus.message}</p>}
                   </div>
                 )}
                 {verifyError && (
@@ -740,7 +740,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                   tabIndex={0}
                   role="region"
                   aria-label="Rename preview files (scrollable)"
-                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
+                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-ink-22 rounded-[4px] bg-ink-0d p-1"
                 >
                   <div
                     style={{

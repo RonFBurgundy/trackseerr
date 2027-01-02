@@ -52,7 +52,7 @@ export const InactiveBanner: React.FC<InactiveBannerProps> = ({
   return (
     <div
       role="status"
-      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#121212] border border-[#2a2a2a] rounded-[4px] px-3 py-2 sm:px-4 sm:py-3"
+      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-ink-12 border border-ink-2a rounded-[4px] px-3 py-2 sm:px-4 sm:py-3"
     >
       <div className="flex items-start gap-2 text-xs font-mono text-neutral-300">
         <PowerOff className="h-4 w-4 shrink-0 text-neutral-500 mt-px" />
@@ -68,7 +68,7 @@ export const InactiveBanner: React.FC<InactiveBannerProps> = ({
                   href={managedExternally.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[#e5a00d] hover:underline"
+                  className="inline-flex items-center gap-1 text-amber hover:underline"
                 >
                   Open Lidarr <ExternalLink className="h-3 w-3" />
                 </a>
@@ -76,7 +76,7 @@ export const InactiveBanner: React.FC<InactiveBannerProps> = ({
                 <button
                   type="button"
                   onClick={managedExternally.onOpenLidarrSettings}
-                  className="text-[#e5a00d] hover:underline"
+                  className="text-amber hover:underline"
                 >
                   Set the Lidarr URL in Lidarr settings
                 </button>

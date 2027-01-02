@@ -411,7 +411,7 @@ const MainApp: React.FC = () => {
   return (
     <RefreshContext.Provider value={refreshRegistry}>
     <div
-      className={`h-screen w-screen flex ${isDeckPinned ? 'flex-row' : 'flex-col'} overflow-hidden bg-[#0a0a0a] text-white selection:bg-[#e5a00d] selection:text-black`}
+      className={`h-screen w-screen flex ${isDeckPinned ? 'flex-row' : 'flex-col'} overflow-hidden bg-ink-0a text-white selection:bg-amber selection:text-black`}
       style={{ height: '100dvh' }}
     >
       {/* Hub navigator: pinned left column at xl+ when signed in, modal drawer below xl */}
@@ -488,9 +488,9 @@ const MainApp: React.FC = () => {
           /* Landing Hero for Unauthenticated Visitors */
           <PageFrame className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 xl:pl-4" bodyClassName="flex">
           <div className="m-auto p-4 relative flex items-center justify-center w-full">
-            <div className="absolute w-72 h-72 bg-[#e5a00d]/10 rounded-full blur-3xl pointer-events-none" />
-            <MachinedCard className="max-w-md w-full p-8 text-center space-y-6 border-[#262626] bg-[#121212] relative z-10 shadow-2xl">
-              <div className="w-20 h-20 rounded-[4px] bg-[#141414] border border-[#262626] flex items-center justify-center mx-auto shadow-xl">
+            <div className="absolute w-72 h-72 bg-amber/10 rounded-full blur-3xl pointer-events-none" />
+            <MachinedCard className="max-w-md w-full p-8 text-center space-y-6 border-ink-26 bg-ink-12 relative z-10 shadow-2xl">
+              <div className="w-20 h-20 rounded-[4px] bg-ink-14 border border-ink-26 flex items-center justify-center mx-auto shadow-xl">
                 <img
                   src="/trackseerr-logo.svg"
                   alt="TrackSeerr"
@@ -502,7 +502,7 @@ const MainApp: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <h2 className="text-2xl font-black tracking-tight text-white uppercase font-mono">
-                  Track<span className="text-[#e5a00d]">Seerr</span>
+                  Track<span className="text-amber">Seerr</span>
                   {identity.isGateway && ' Requests'}
                 </h2>
                 <p className="text-neutral-400 text-xs font-mono">
@@ -526,7 +526,7 @@ const MainApp: React.FC = () => {
                   <>
                     {auth.isAuthenticating ? (
                       <div className="space-y-3">
-                        <div className="flex items-center justify-center gap-2 text-xs font-mono text-[#e5a00d]">
+                        <div className="flex items-center justify-center gap-2 text-xs font-mono text-amber">
                           <Loader2 className="h-4 w-4 animate-spin" />
                           <span>Connecting to Plex...</span>
                         </div>
@@ -757,7 +757,7 @@ const MainApp: React.FC = () => {
       >
         <div className="space-y-5 text-center py-4">
           <div className="flex justify-center">
-            <div className="h-16 w-16 rounded-[4px] bg-[#141414] border border-[#262626] flex items-center justify-center shadow-lg">
+            <div className="h-16 w-16 rounded-[4px] bg-ink-14 border border-ink-26 flex items-center justify-center shadow-lg">
               <img
                 src="/trackseerr-logo.svg"
                 alt="TrackSeerr"
@@ -832,7 +832,7 @@ export const App: React.FC = () => {
   const startup = useStartupStatus();
   const inviteToken = parseInviteToken(window.location.pathname);
   // Hold the whole app (hooks included) back until the server is up, so nothing fires 503-ing requests.
-  if (startup.phase === 'checking') return <div className="h-full bg-[#0a0a0a]" />;
+  if (startup.phase === 'checking') return <div className="h-full bg-ink-0a" />;
   if (startup.phase === 'starting') return <StartupScreen step={startup.step} />;
   // The invite page must work without a session, so it bypasses auth (and its hooks) entirely.
   return inviteToken ? <InvitePage token={inviteToken} /> : <MainApp />;

@@ -28,7 +28,7 @@ export const ItunesImportCard: React.FC = () => {
       </div>
 
       {imp.error && (
-        <div className="text-xs font-mono text-[#ef4444] break-words" role="alert">
+        <div className="text-xs font-mono text-c-ef4444 break-words" role="alert">
           {imp.error}
         </div>
       )}
@@ -76,12 +76,12 @@ export const ItunesImportCard: React.FC = () => {
                 <TapeDeckButton size="sm" onClick={() => imp.setAll(false)}>None</TapeDeckButton>
               </div>
             </div>
-            <div className="max-h-80 overflow-y-auto border border-[#2a2a2a] rounded-[3px] divide-y divide-[#222222]">
+            <div className="max-h-80 overflow-y-auto border border-ink-2a rounded-[3px] divide-y divide-ink-22">
               {imp.preview.playlists.map((p) => (
                 <div
                   key={p.key}
                   onClick={() => imp.toggle(p.key)}
-                  className="flex items-center gap-3 px-3 min-h-[36px] cursor-pointer hover:bg-[#1c1c1c]"
+                  className="flex items-center gap-3 px-3 min-h-[36px] cursor-pointer hover:bg-ink-1c"
                 >
                   <SelectionCheckbox
                     name="playlist"
@@ -135,7 +135,7 @@ export const ItunesImportCard: React.FC = () => {
                     <TapeDeckButton aria-label="Remove mapping" icon={<Trash2 className="h-4 w-4" />} onClick={() => imp.removeMapping(i)} />
                   </div>
                   {hits !== undefined && (
-                    <div className="text-tiny font-mono text-[#22c55e]">{hits} sampled files line up with this mapping</div>
+                    <div className="text-tiny font-mono text-c-22c55e">{hits} sampled files line up with this mapping</div>
                   )}
                 </div>
               );
@@ -218,23 +218,23 @@ export const ItunesImportCard: React.FC = () => {
       {(imp.stage === 'running' || imp.stage === 'done') && (
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-sm text-white">
-            {imp.stage === 'running' && <Loader2 className="h-4 w-4 animate-spin text-[#e5a00d]" />}
+            {imp.stage === 'running' && <Loader2 className="h-4 w-4 animate-spin text-amber" />}
             {imp.stage === 'running'
               ? `Importing ${imp.status?.done ?? 0} of ${imp.status?.total ?? imp.selected.size}`
               : imp.status?.state === 'failed'
                 ? 'Import failed'
                 : 'Import complete'}
           </div>
-          {imp.status?.error && <div className="text-xs font-mono text-[#ef4444]" role="alert">{imp.status.error}</div>}
-          <div className="max-h-80 overflow-y-auto border border-[#2a2a2a] rounded-[3px] divide-y divide-[#222222]">
+          {imp.status?.error && <div className="text-xs font-mono text-c-ef4444" role="alert">{imp.status.error}</div>}
+          <div className="max-h-80 overflow-y-auto border border-ink-2a rounded-[3px] divide-y divide-ink-22">
             {(imp.status?.playlists ?? []).map((p) => (
               <div key={p.key} className="flex items-center gap-3 px-3 min-h-[36px] text-sm">
                 <span className="min-w-0 flex-1 truncate text-white" title={p.name}>{p.name}</span>
                 {p.state === 'pending' && <span className="text-xs font-mono text-neutral-500">waiting</span>}
-                {p.state === 'failed' && <span className="text-xs font-mono text-[#ef4444]">failed</span>}
+                {p.state === 'failed' && <span className="text-xs font-mono text-c-ef4444">failed</span>}
                 {p.state === 'done' && (
                   <span className="text-xs font-mono tabular-nums">
-                    <span className="text-[#22c55e]">{p.matched} matched</span>
+                    <span className="text-c-22c55e">{p.matched} matched</span>
                     <span className="text-neutral-500"> / </span>
                     <span className="text-neutral-300">{p.missing} missing</span>
                   </span>

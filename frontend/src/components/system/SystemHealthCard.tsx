@@ -75,7 +75,7 @@ export const SystemHealthCard: React.FC = () => {
 
       {loading && !health && !error && (
         <div className="flex items-center gap-2 text-xs font-mono text-neutral-400">
-          <Loader2 className="h-4 w-4 animate-spin text-[#e5a00d]" /> Reading system health...
+          <Loader2 className="h-4 w-4 animate-spin text-amber" /> Reading system health...
         </div>
       )}
 
@@ -92,7 +92,7 @@ export const SystemHealthCard: React.FC = () => {
       )}
 
       {checks.length > 0 && (
-        <div className="divide-y divide-[#1f1f1f] text-xs font-mono">
+        <div className="divide-y divide-ink-1f text-xs font-mono">
           {checks.map((check) => {
             const isFailing = check.state === 'warning' || check.state === 'error';
             const dotColor =
@@ -145,7 +145,7 @@ export const SystemHealthCard: React.FC = () => {
         </div>
       )}
 
-      <div className="pt-2 border-t border-[#1f1f1f]">
+      <div className="pt-2 border-t border-ink-1f">
         <button
           type="button"
           onClick={() => setThresholdsExpanded((v) => !v)}
@@ -162,7 +162,7 @@ export const SystemHealthCard: React.FC = () => {
         </button>
         <div id="system-health-thresholds">
           {thresholdsExpanded && (
-            <form onSubmit={handleSubmit} className="mt-3 pt-3 border-t border-[#1f1f1f] space-y-4">
+            <form onSubmit={handleSubmit} className="mt-3 pt-3 border-t border-ink-1f space-y-4">
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                 <FormField label="Indexer failing for (minutes)" htmlFor="health-indexer-fail-minutes">
                   <input

@@ -240,7 +240,7 @@ function openInView(host: ToolboxHostBase): ToolView {
     children: host.serverLinks.map((link) => ({
       key: `open-in-${link.server_id}`,
       label: `Open in ${link.server_name}`,
-      icon: <ExternalLink className={`${ICON} text-[#e599cf]`} />,
+      icon: <ExternalLink className={`${ICON} text-c-e599cf`} />,
       onSelect: () => {
         window.open(link.url, '_blank', 'noopener,noreferrer');
       },
@@ -267,7 +267,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     },
     section: 'top',
     label: 'Monitored',
-    icon: <Sliders className={`${ICON} text-[#e5a00d]`} />,
+    icon: <Sliders className={`${ICON} text-amber`} />,
     adminOnly: true,
     destructive: false,
     bulk: true,
@@ -460,7 +460,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     act: { kind: 'picker', album: (album) => album },
     section: 'library',
     label: 'Add to Collection',
-    icon: <BookmarkPlus className={`${ICON} text-[#e5a00d]`} />,
+    icon: <BookmarkPlus className={`${ICON} text-amber`} />,
     adminOnly: true,
     destructive: false,
     bulk: true,
@@ -575,9 +575,9 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
         key: `store-${link.store}-${link.url}`,
         label: link.label,
         icon: link.listen ? (
-          <Headphones className={`${ICON} text-[#e599cf]`} />
+          <Headphones className={`${ICON} text-c-e599cf`} />
         ) : (
-          <ExternalLink className={`${ICON} text-[#e599cf]`} />
+          <ExternalLink className={`${ICON} text-c-e599cf`} />
         ),
         title: link.listen ? 'Has previews' : undefined,
         onSelect: () => {
@@ -724,7 +724,7 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     entity: 'track',
     section: 'top',
     label: 'Monitored',
-    icon: <Sliders className={`${ICON} text-[#e5a00d]`} />,
+    icon: <Sliders className={`${ICON} text-amber`} />,
     adminOnly: true,
     nativeOnly: true,
     destructive: false,
