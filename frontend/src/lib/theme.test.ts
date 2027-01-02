@@ -1,12 +1,17 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { PALETTE, type PaletteToken } from '../theme/palette';
 import {
   isBrightnessChoice,
   isContrastChoice,
+  mapLightness,
   themeOverrides,
   type BrightnessChoice,
   type ContrastChoice,
 } from './theme';
+
+const BRIGHTNESSES: BrightnessChoice[] = ['default', 'brighter', 'brightest'];
+const CONTRASTS: ContrastChoice[] = ['lower', 'default', 'higher'];
 
 function parseTriplet(value: string): [number, number, number] {
   const parts = value.split(' ').map(Number);
@@ -14,9 +19,132 @@ function parseTriplet(value: string): [number, number, number] {
   return [parts[0], parts[1], parts[2]];
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  return [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+  ];
+}
+
+function resolveTokenRgb(
+  token: PaletteToken,
+  overrides: Record<string, string>,
+): [number, number, number] {
+  const override = overrides[`--${token}`];
+  if (override !== undefined) {
+    return parseTriplet(override);
+  }
+  return hexToRgb(PALETTE[token]);
+}
+
+function srgbToLinear(channel: number): number {
+  const c = channel / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+
+function contrastRatio(
+  rgb1: [number, number, number],
+  rgb2: [number, number, number],
+): number {
+  const l1 = relativeLuminance(rgb1);
+  const l2 = relativeLuminance(rgb2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 describe('themeOverrides', () => {
   it('default/default returns no overrides', () => {
     assert.deepEqual(themeOverrides('default', 'default'), {});
+  });
+
+  it('mapLightness is strictly increasing across all 9 combinations', () => {
+    for (const brightness of BRIGHTNESSES) {
+      for (const contrast of CONTRASTS) {
+        let prev = mapLightness(0, brightness, contrast);
+        for (let i = 1; i <= 100; i += 1) {
+          const l = i / 100;
+          const next = mapLightness(l, brightness, contrast);
+          assert.ok(
+            next > prev,
+            `${brightness}/${contrast} not strictly increasing at L=${l}: ${prev} -> ${next}`,
+          );
+          prev = next;
+        }
+      }
+    }
+  });
+
+  it('surface gaps never shrink across all 9 combinations', () => {
+    const surfaceGrays = (Object.keys(PALETTE) as PaletteToken[])
+      .filter((token) => token.startsWith('ink-'))
+      .map((token) => {
+        const [r] = hexToRgb(PALETTE[token]);
+        return { token, l: r / 255 };
+      })
+      .filter((entry) => entry.l < 0.3)
+      .sort((a, b) => a.l - b.l);
+
+    for (const brightness of BRIGHTNESSES) {
+      for (const contrast of CONTRASTS) {
+        const overrides = themeOverrides(brightness, contrast);
+        for (let i = 0; i < surfaceGrays.length; i += 1) {
+          for (let j = i + 1; j < surfaceGrays.length; j += 1) {
+            const low = surfaceGrays[i];
+            const high = surfaceGrays[j];
+            const origGap = high.l - low.l;
+            const [lowR] = resolveTokenRgb(low.token, overrides);
+            const [highR] = resolveTokenRgb(high.token, overrides);
+            const newGap = (highR - lowR) / 255;
+            assert.ok(
+              newGap >= origGap - 1 / 255 - 1e-12,
+              `${brightness}/${contrast} shrank gap ${low.token}->${high.token}: ${origGap} -> ${newGap}`,
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it('muted text stays readable (>= 4.5) against ink-14 and ink-0a across all 9 combinations', () => {
+    for (const brightness of BRIGHTNESSES) {
+      for (const contrast of CONTRASTS) {
+        const overrides = themeOverrides(brightness, contrast);
+        const muted = resolveTokenRgb('ink-8f', overrides);
+        const card = resolveTokenRgb('ink-14', overrides);
+        const bg = resolveTokenRgb('ink-0a', overrides);
+        const ratioCard = contrastRatio(muted, card);
+        const ratioBg = contrastRatio(muted, bg);
+        assert.ok(
+          ratioCard >= 4.5,
+          `${brightness}/${contrast} ink-8f vs ink-14 ratio ${ratioCard.toFixed(2)} < 4.5`,
+        );
+        assert.ok(
+          ratioBg >= 4.5,
+          `${brightness}/${contrast} ink-8f vs ink-0a ratio ${ratioBg.toFixed(2)} < 4.5`,
+        );
+      }
+    }
+  });
+
+  it('white text stays readable (>= 7) against ink-0a across all 9 combinations', () => {
+    for (const brightness of BRIGHTNESSES) {
+      for (const contrast of CONTRASTS) {
+        const overrides = themeOverrides(brightness, contrast);
+        const white = resolveTokenRgb('ink-ff', overrides);
+        const bg = resolveTokenRgb('ink-0a', overrides);
+        const ratio = contrastRatio(white, bg);
+        assert.ok(
+          ratio >= 7,
+          `${brightness}/${contrast} ink-ff vs ink-0a ratio ${ratio.toFixed(2)} < 7`,
+        );
+      }
+    }
   });
 
   it('brighter lifts ink-0a and leaves amber c-e5a00d untouched', () => {
@@ -27,19 +155,28 @@ describe('themeOverrides', () => {
     assert.equal('--c-e5a00d' in overrides, false);
   });
 
-  it('lower contrast darkens white ink-ff below 255 and lifts ink-0a', () => {
-    const overrides = themeOverrides('default', 'lower');
-    assert.ok('--ink-ff' in overrides);
-    const [wr, wg, wb] = parseTriplet(overrides['--ink-ff']);
+  it('lower contrast softens white (ink-ff below 255); higher contrast lifts mid text (ink-8f brighter than default)', () => {
+    const lowerOverrides = themeOverrides('default', 'lower');
+    assert.ok('--ink-ff' in lowerOverrides);
+    const [wr, wg, wb] = parseTriplet(lowerOverrides['--ink-ff']);
     assert.ok(wr < 255 && wg < 255 && wb < 255);
-    assert.ok('--ink-0a' in overrides);
-    const [dr, dg, db] = parseTriplet(overrides['--ink-0a']);
-    assert.ok(dr > 10 && dg > 10 && db > 10);
+
+    const higherOverrides = themeOverrides('default', 'higher');
+    const [mr, mg, mb] = resolveTokenRgb('ink-8f', higherOverrides);
+    const [dr, dg, db] = hexToRgb(PALETTE['ink-8f']);
+    assert.ok(mr > dr && mg > dg && mb > db);
+  });
+
+  it('higher contrast does not darken the background (ink-0a absent or >= 10 per channel)', () => {
+    for (const brightness of BRIGHTNESSES) {
+      const overrides = themeOverrides(brightness, 'higher');
+      const [r, g, b] = resolveTokenRgb('ink-0a', overrides);
+      assert.ok(r >= 10 && g >= 10 && b >= 10);
+    }
   });
 
   it('higher contrast never produces channels outside 0-255', () => {
-    const brightnesses: BrightnessChoice[] = ['default', 'brighter', 'brightest'];
-    for (const brightness of brightnesses) {
+    for (const brightness of BRIGHTNESSES) {
       const overrides = themeOverrides(brightness, 'higher');
       for (const value of Object.values(overrides)) {
         const channels = parseTriplet(value);
@@ -51,11 +188,9 @@ describe('themeOverrides', () => {
   });
 
   it('every override value is three space-separated integers', () => {
-    const brightnesses: BrightnessChoice[] = ['default', 'brighter', 'brightest'];
-    const contrasts: ContrastChoice[] = ['lower', 'default', 'higher'];
     const pattern = /^\d+ \d+ \d+$/;
-    for (const brightness of brightnesses) {
-      for (const contrast of contrasts) {
+    for (const brightness of BRIGHTNESSES) {
+      for (const contrast of CONTRASTS) {
         const overrides = themeOverrides(brightness, contrast);
         for (const value of Object.values(overrides)) {
           assert.match(value, pattern);

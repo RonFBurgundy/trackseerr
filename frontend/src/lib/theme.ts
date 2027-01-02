@@ -122,26 +122,44 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   ];
 }
 
-function brightnessLift(choice: BrightnessChoice): number {
-  switch (choice) {
-    case 'brighter':
-      return 0.05;
-    case 'brightest':
-      return 0.1;
-    case 'default':
-      return 0;
-  }
+interface BrightnessParams {
+  b: number;
+  g: number;
 }
 
-function contrastFactor(choice: ContrastChoice): number {
-  switch (choice) {
-    case 'lower':
-      return 0.88;
-    case 'higher':
-      return 1.12;
-    case 'default':
-      return 1;
+interface ContrastParams {
+  top: number;
+  p: number;
+  boost: number;
+}
+
+const BRIGHTNESS_PARAMS: Record<BrightnessChoice, BrightnessParams> = {
+  default: { b: 0, g: 1 },
+  brighter: { b: 0.05, g: 1.2 },
+  brightest: { b: 0.1, g: 1.35 },
+};
+
+const CONTRAST_PARAMS: Record<ContrastChoice, ContrastParams> = {
+  lower: { top: 0.92, p: 1.15, boost: 1 },
+  default: { top: 1, p: 1, boost: 1 },
+  higher: { top: 1, p: 0.8, boost: 1.15 },
+};
+
+/** Map a token's HSL lightness through a continuous, strictly increasing curve. */
+export function mapLightness(
+  lightness: number,
+  brightness: BrightnessChoice,
+  contrast: ContrastChoice,
+): number {
+  const { b, g } = BRIGHTNESS_PARAMS[brightness];
+  const { top, p, boost } = CONTRAST_PARAMS[contrast];
+  const surfaceSlope = g * boost;
+  if (lightness < 0.3) {
+    return clamp01(b + lightness * surfaceSlope);
   }
+  const s = b + 0.3 * surfaceSlope;
+  const u = (lightness - 0.3) / 0.7;
+  return clamp01(s + (top - s) * Math.pow(u, p));
 }
 
 export function themeOverrides(
@@ -151,8 +169,6 @@ export function themeOverrides(
   if (brightness === 'default' && contrast === 'default') {
     return {};
   }
-  const b = brightnessLift(brightness);
-  const c = contrastFactor(contrast);
   const overrides: Record<string, string> = {};
 
   for (const [token, hex] of Object.entries(PALETTE)) {
@@ -162,8 +178,7 @@ export function themeOverrides(
     if (s >= 0.25 && l >= 0.2) {
       continue;
     }
-    const l1 = l + b * (1 - l);
-    const l2 = clamp01(0.5 + (l1 - 0.5) * c);
+    const l2 = mapLightness(l, brightness, contrast);
     const [r2, g2, b2] = hslToRgb(h, s, l2);
     if (r2 !== r || g2 !== g || b2 !== bChan) {
       overrides[`--${token}`] = `${r2} ${g2} ${b2}`;
