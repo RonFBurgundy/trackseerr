@@ -1,10 +1,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { applyUiScale } from '@/lib';
+import { applyTheme, applyUiScale } from '@/lib';
 import App from './App';
 import './index.css';
 
 applyUiScale();
+applyTheme();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
