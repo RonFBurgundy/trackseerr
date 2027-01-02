@@ -16,6 +16,9 @@ heading becomes the version and date.
 ### Added
 - **Brightness and Contrast settings.** Settings > Account > Display has two new rows, saved in each browser. **Brightness** is like turning the lights on: backgrounds lift a little and text gets clearly brighter. **Contrast: Lower** takes the glare off bright white text for light-sensitive eyes; **Higher** makes dim labels and borders stand out. On Default, the app looks exactly as before.
 
+### Changed
+- **New logo.** The cassette in the Walkman is now the amber tape from the loading screen, larger and easier to make out at icon size, and the buttons on top sit in one even row. Re-add TrackSeerr to your home screen to pick up the new icon.
+
 ### Fixed
 - **Switches that are on show their amber glow again**, and the calendar's highlight for today no longer goes missing.
 - **Log warnings about a misbehaving list or chart service now say which service it is.**
