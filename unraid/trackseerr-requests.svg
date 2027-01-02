@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
+    <clipPath id="window-clip"><rect x="126" y="80" width="262" height="154" rx="14"/></clipPath>
     <!-- Master Drop Shadow for the Walkman Unit -->
     <filter id="walkman-shadow" x="-20%" y="-20%" width="140%" height="140%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="10"/>
@@ -144,41 +145,32 @@
 
     <!-- Top Hardware Buttons & Switch Gear -->
     <g id="top-controls">
-      <!-- Headphone Jack Socket 1 (Guys) -->
-      <rect x="135" y="32" width="22" height="12" rx="3" fill="#1e293b"/>
-      <circle cx="146" cy="38" r="5" fill="url(#gold-ring)"/>
-      <circle cx="146" cy="38" r="3" fill="#090d16"/>
-
-      <!-- Headphone Jack Socket 2 (Dolls) -->
-      <rect x="165" y="32" width="22" height="12" rx="3" fill="#1e293b"/>
-      <circle cx="176" cy="38" r="5" fill="url(#gold-ring)"/>
-      <circle cx="176" cy="38" r="3" fill="#090d16"/>
-
-      <!-- EJECT Button -->
-      <rect x="206" y="24" width="34" height="22" rx="3" fill="url(#chrome-btn)"/>
-      <rect x="208" y="26" width="30" height="4" rx="1.5" fill="#ffffff" opacity="0.7"/>
-      <!-- Eject Icon -->
-      <path d="M 223 33 L 217 39 L 229 39 Z M 217 41 L 229 41" stroke="#334155" stroke-width="1.6" fill="#334155"/>
-
-      <!-- REWIND (<<) Button -->
-      <rect x="246" y="22" width="34" height="24" rx="3" fill="url(#chrome-btn)"/>
-      <rect x="248" y="24" width="30" height="4" rx="1.5" fill="#ffffff" opacity="0.7"/>
-      <path d="M 260 30 L 254 34 L 260 38 Z M 268 30 L 262 34 L 268 38 Z" fill="#334155"/>
-
-      <!-- FAST FORWARD (>>) Button -->
-      <rect x="286" y="22" width="34" height="24" rx="3" fill="url(#chrome-btn)"/>
-      <rect x="288" y="24" width="30" height="4" rx="1.5" fill="#ffffff" opacity="0.7"/>
-      <path d="M 296 30 L 302 34 L 296 38 Z M 304 30 L 310 34 L 304 38 Z" fill="#334155"/>
-
-      <!-- PLAY Button (Prominent, iconic amber indicator) -->
-      <rect x="326" y="18" width="42" height="28" rx="4" fill="url(#chrome-btn)"/>
-      <rect x="328" y="20" width="38" height="5" rx="2" fill="#ffffff" opacity="0.9"/>
-      <path d="M 343 27 L 353 33 L 343 39 Z" fill="url(#play-btn-grad)"/>
-
-      <!-- STOP Button (Square) -->
-      <rect x="374" y="24" width="34" height="22" rx="3" fill="url(#chrome-btn)"/>
-      <rect x="376" y="26" width="30" height="4" rx="1.5" fill="#ffffff" opacity="0.7"/>
-      <rect x="386" y="31" width="10" height="10" rx="1" fill="#334155"/>
+      <rect x="112" y="32" width="22" height="12" rx="3" fill="#1e293b"/>
+      <circle cx="123" cy="38" r="5" fill="url(#gold-ring)"/>
+      <circle cx="123" cy="38" r="3" fill="#090d16"/>
+      <rect x="140" y="32" width="22" height="12" rx="3" fill="#1e293b"/>
+      <circle cx="151" cy="38" r="5" fill="url(#gold-ring)"/>
+      <circle cx="151" cy="38" r="3" fill="#090d16"/>
+      <rect x="168" y="28" width="42" height="28" rx="4" fill="url(#chrome-btn)"/>
+      <rect x="169" y="29" width="40" height="10" rx="3" fill="#f1f5f9"/>
+      <rect x="169" y="38.2" width="40" height="0.9" fill="#94a3b8" opacity="0.8"/>
+      <g transform="translate(0 0.6)" opacity="0.8"><path d="M 189 29.8 L 184.5 34 L 193.5 34 Z M 184.5 36 L 193.5 36" stroke="#ffffff" stroke-width="1.2" fill="#ffffff"/></g><path d="M 189 29.8 L 184.5 34 L 193.5 34 Z M 184.5 36 L 193.5 36" stroke="#334155" stroke-width="1.2" fill="#334155"/>
+      <rect x="215" y="28" width="42" height="28" rx="4" fill="url(#chrome-btn)"/>
+      <rect x="216" y="29" width="40" height="10" rx="3" fill="#f1f5f9"/>
+      <rect x="216" y="38.2" width="40" height="0.9" fill="#94a3b8" opacity="0.8"/>
+      <g transform="translate(0 0.6)" opacity="0.8"><path d="M 235.5 30 L 231 33 L 235.5 36 Z M 241 30 L 236.5 33 L 241 36 Z" fill="#ffffff"/></g><path d="M 235.5 30 L 231 33 L 235.5 36 Z M 241 30 L 236.5 33 L 241 36 Z" fill="#334155"/>
+      <rect x="262" y="28" width="42" height="28" rx="4" fill="url(#chrome-btn)"/>
+      <rect x="263" y="29" width="40" height="10" rx="3" fill="#f1f5f9"/>
+      <rect x="263" y="38.2" width="40" height="0.9" fill="#94a3b8" opacity="0.8"/>
+      <g transform="translate(0 0.6)" opacity="0.8"><path d="M 278 30 L 282.5 33 L 278 36 Z M 283.5 30 L 288 33 L 283.5 36 Z" fill="#ffffff"/></g><path d="M 278 30 L 282.5 33 L 278 36 Z M 283.5 30 L 288 33 L 283.5 36 Z" fill="#334155"/>
+      <rect x="309" y="28" width="42" height="28" rx="4" fill="url(#chrome-btn)"/>
+      <rect x="310" y="29" width="40" height="10" rx="3" fill="#f1f5f9"/>
+      <rect x="310" y="38.2" width="40" height="0.9" fill="#94a3b8" opacity="0.8"/>
+      <g transform="translate(0 0.6)" opacity="0.8"><path d="M 327 29.5 L 334.5 33 L 327 36.5 Z" fill="#ffffff"/></g><path d="M 327 29.5 L 334.5 33 L 327 36.5 Z" fill="url(#play-btn-grad)"/>
+      <rect x="356" y="28" width="42" height="28" rx="4" fill="url(#chrome-btn)"/>
+      <rect x="357" y="29" width="40" height="10" rx="3" fill="#f1f5f9"/>
+      <rect x="357" y="38.2" width="40" height="0.9" fill="#94a3b8" opacity="0.8"/>
+      <g transform="translate(0 0.6)" opacity="0.8"><rect x="373.5" y="29.5" width="7" height="7" rx="0.8" fill="#ffffff"/></g><rect x="373.5" y="29.5" width="7" height="7" rx="0.8" fill="#334155"/>
     </g>
 
     <!-- Right Side Rotary Volume Knob & Sliders -->
@@ -219,57 +211,58 @@
       <!-- Smoked Glass Viewing Window -->
       <rect x="126" y="80" width="262" height="154" rx="14" fill="url(#well-gradient)" stroke="#090d16" stroke-width="3"/>
 
-      <!-- Cassette Shell Inside Well -->
-      <rect x="138" y="90" width="238" height="134" rx="8" fill="#22252e"/>
-      <!-- Cassette Perimeter Groove -->
-      <rect x="144" y="96" width="226" height="122" rx="6" fill="#2d313c"/>
-
-      <!-- Cassette Label -->
-      <rect x="160" y="104" width="194" height="52" rx="4" fill="#f8fafc"/>
-      <!-- Retro Dual Stripes on Label -->
-      <rect x="160" y="104" width="194" height="6.5" rx="1" fill="#e5a00d"/>
-      <rect x="160" y="112" width="194" height="3.5" fill="#0284c7"/>
-      <!-- Label Typography -->
-      <text x="166" y="132" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="900" fill="#0f172a" letter-spacing="1.5">TRACKSEERR</text>
-      <text x="166" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="7.5" font-weight="700" fill="#475569" letter-spacing="0.8">STEREO CASSETTE · CH-1</text>
-      <!-- "A" Side Badge -->
-      <rect x="328" y="122" width="18" height="18" rx="3" fill="#0f172a"/>
-      <text x="333" y="136" font-family="sans-serif" font-size="12" font-weight="900" fill="#f8fafc">A</text>
-
-      <!-- Tape Spool 1 (Left / Supply Reel) -->
-      <!-- Wound Tape Bulk -->
-      <circle cx="204" cy="182" r="35" fill="url(#tape-grad)"/>
-      <circle cx="204" cy="182" r="35" fill="none" stroke="#78350f" stroke-width="1.2" opacity="0.7"/>
-      <!-- White Hub Gear -->
-      <circle cx="204" cy="182" r="21" fill="url(#reel-plastic)" stroke="#cbd5e1" stroke-width="1.5"/>
-      <!-- Center Spindle Hole -->
-      <circle cx="204" cy="182" r="8.5" fill="#090d16" stroke="#475569" stroke-width="2"/>
-      <!-- 6 Reel Teeth -->
-      <rect x="202" y="162" width="4" height="6.5" rx="1" fill="#64748b"/>
-      <rect x="202" y="195.5" width="4" height="6.5" rx="1" fill="#64748b"/>
-      <rect x="184" y="180" width="6.5" height="4" rx="1" fill="#64748b"/>
-      <rect x="217.5" y="180" width="6.5" height="4" rx="1" fill="#64748b"/>
-      <rect x="191" y="171" width="5.5" height="4" rx="1" transform="rotate(45 193 173)" fill="#64748b"/>
-      <rect x="212" y="189" width="5.5" height="4" rx="1" transform="rotate(45 214 191)" fill="#64748b"/>
-
-      <!-- Tape Spool 2 (Right / Take-up Reel) -->
-      <!-- Wound Tape Bulk (less tape on this side) -->
-      <circle cx="310" cy="182" r="29" fill="url(#tape-grad)"/>
-      <circle cx="310" cy="182" r="29" fill="none" stroke="#78350f" stroke-width="1.2" opacity="0.7"/>
-      <!-- White Hub Gear -->
-      <circle cx="310" cy="182" r="21" fill="url(#reel-plastic)" stroke="#cbd5e1" stroke-width="1.5"/>
-      <!-- Center Spindle Hole -->
-      <circle cx="310" cy="182" r="8.5" fill="#090d16" stroke="#475569" stroke-width="2"/>
-      <!-- 6 Reel Teeth -->
-      <rect x="308" y="162" width="4" height="6.5" rx="1" fill="#64748b"/>
-      <rect x="308" y="195.5" width="4" height="6.5" rx="1" fill="#64748b"/>
-      <rect x="290" y="180" width="6.5" height="4" rx="1" fill="#64748b"/>
-      <rect x="323.5" y="180" width="6.5" height="4" rx="1" fill="#64748b"/>
-      <rect x="297" y="171" width="5.5" height="4" rx="1" transform="rotate(45 299 173)" fill="#64748b"/>
-      <rect x="318" y="189" width="5.5" height="4" rx="1" transform="rotate(45 320 191)" fill="#64748b"/>
-
-      <!-- Magnetic Tape Guide & Bridge Path -->
-      <path d="M 170 214 L 204 206 L 310 206 L 344 214" stroke="#78350f" stroke-width="5" fill="none" opacity="0.95"/>
+      <!-- Amber cassette (loader drawing), larger than the window so only its middle shows -->
+      <g clip-path="url(#window-clip)"><rect x="126" y="80" width="262" height="154" fill="#1a1a1a"/>
+      <g transform="translate(107.0 73.0) scale(3.0)">
+        <rect x="1" y="1" width="98" height="62" rx="4" fill="#e5a00d" stroke="#b87f08" stroke-width="1.2"/>
+        <circle cx="5" cy="5" r="1.2" fill="#b87f08" stroke="#8c6006" stroke-width="0.4"/>
+        <circle cx="95" cy="5" r="1.2" fill="#b87f08" stroke="#8c6006" stroke-width="0.4"/>
+        <circle cx="5" cy="59" r="1.2" fill="#b87f08" stroke="#8c6006" stroke-width="0.4"/>
+        <circle cx="95" cy="59" r="1.2" fill="#b87f08" stroke="#8c6006" stroke-width="0.4"/>
+        <polygon points="18,63 24,53 76,53 82,63" fill="#b87f08" stroke="#8c6006" stroke-width="0.8"/>
+        <circle cx="28" cy="58" r="2.2" fill="#141414" stroke="#8c6006" stroke-width="0.5"/>
+        <circle cx="72" cy="58" r="2.2" fill="#141414" stroke="#8c6006" stroke-width="0.5"/>
+        <circle cx="50" cy="59" r="1" fill="#8c6006" stroke="#6d4b05" stroke-width="0.3"/>
+        <!-- TRACKSEERR label sticker (kept from the old logo) -->
+        <rect x="8" y="7" width="84" height="42" rx="2" fill="#f8fafc"/>
+        <rect x="8" y="7" width="84" height="3.1" rx="0.5" fill="#e5a00d"/>
+        <rect x="8" y="10.9" width="84" height="1.7" fill="#0284c7"/>
+        <text x="12" y="19.2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="6" font-weight="900" fill="#0f172a" letter-spacing="0.72">TRACKSEERR</text>
+        <rect x="80.5" y="13.4" width="7.4" height="6.6" rx="1.3" fill="#0f172a"/>
+        <text x="82.35" y="18.6" font-family="sans-serif" font-size="5.2" font-weight="900" fill="#f8fafc">A</text>
+        <text x="12" y="47.3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="3.5" font-weight="700" fill="#475569" letter-spacing="0.38">STEREO CASSETTE · CH-1</text>
+        <!-- Window, tape packs and spools -->
+        <rect x="22" y="21" width="56" height="22" rx="3" fill="#6b6b6b" stroke="#4f4f4f" stroke-width="0.8"/>
+        <rect x="24" y="23" width="52" height="18" rx="2" fill="#8a8a8a"/>
+        <line x1="46" y1="24.5" x2="46" y2="26.5" stroke="#333333" stroke-width="0.5"/>
+        <line x1="50" y1="24.5" x2="50" y2="27.5" stroke="#222222" stroke-width="0.6"/>
+        <line x1="54" y1="24.5" x2="54" y2="26.5" stroke="#333333" stroke-width="0.5"/>
+        <circle cx="35" cy="32" r="8.5" fill="#241a10" stroke="#150f09" stroke-width="0.6"/>
+        <circle cx="65" cy="32" r="6.5" fill="#241a10" stroke="#150f09" stroke-width="0.6"/>
+        <line x1="35" y1="40.5" x2="65" y2="38.5" stroke="#241a10" stroke-width="1"/>
+        <g>
+          <circle cx="35" cy="32" r="4.8" fill="#0a0a0a" stroke="#1f1f1f" stroke-width="0.3"/>
+          <line x1="30.4" y1="32" x2="39.6" y2="32" stroke="#6b6b6b" stroke-width="0.8"/>
+          <line x1="32.7" y1="28.02" x2="37.3" y2="35.98" stroke="#6b6b6b" stroke-width="0.8"/>
+          <line x1="32.7" y1="35.98" x2="37.3" y2="28.02" stroke="#6b6b6b" stroke-width="0.8"/>
+          <circle cx="35" cy="32" r="2.2" fill="#0a0a0a" stroke="#262626" stroke-width="0.3"/>
+          <line x1="33.5" y1="32" x2="36.5" y2="32" stroke="#6b6b6b" stroke-width="0.6"/>
+          <line x1="34.25" y1="30.7" x2="35.75" y2="33.3" stroke="#6b6b6b" stroke-width="0.6"/>
+          <line x1="34.25" y1="33.3" x2="35.75" y2="30.7" stroke="#6b6b6b" stroke-width="0.6"/>
+          <circle cx="35" cy="32" r="1" fill="#6b6b6b"/>
+        </g>
+        <g>
+          <circle cx="65" cy="32" r="4.8" fill="#0a0a0a" stroke="#1f1f1f" stroke-width="0.3"/>
+          <line x1="60.4" y1="32" x2="69.6" y2="32" stroke="#6b6b6b" stroke-width="0.8"/>
+          <line x1="62.7" y1="28.02" x2="67.3" y2="35.98" stroke="#6b6b6b" stroke-width="0.8"/>
+          <line x1="62.7" y1="35.98" x2="67.3" y2="28.02" stroke="#6b6b6b" stroke-width="0.8"/>
+          <circle cx="65" cy="32" r="2.2" fill="#0a0a0a" stroke="#262626" stroke-width="0.3"/>
+          <line x1="63.5" y1="32" x2="66.5" y2="32" stroke="#6b6b6b" stroke-width="0.6"/>
+          <line x1="64.25" y1="30.7" x2="65.75" y2="33.3" stroke="#6b6b6b" stroke-width="0.6"/>
+          <line x1="64.25" y1="33.3" x2="65.75" y2="30.7" stroke="#6b6b6b" stroke-width="0.6"/>
+          <circle cx="65" cy="32" r="1" fill="#6b6b6b"/>
+        </g>
+      </g></g>
 
       <!-- Smoked Glass Surface Overlay -->
       <rect x="126" y="80" width="262" height="154" rx="14" fill="url(#glass-gradient)"/>
