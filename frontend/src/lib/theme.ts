@@ -131,6 +131,7 @@ interface ContrastParams {
   top: number;
   p: number;
   boost: number;
+  glareSoftening: number;
 }
 
 const BRIGHTNESS_PARAMS: Record<BrightnessChoice, BrightnessParams> = {
@@ -140,9 +141,9 @@ const BRIGHTNESS_PARAMS: Record<BrightnessChoice, BrightnessParams> = {
 };
 
 const CONTRAST_PARAMS: Record<ContrastChoice, ContrastParams> = {
-  lower: { top: 0.92, p: 1.15, boost: 1 },
-  default: { top: 1, p: 1, boost: 1 },
-  higher: { top: 1, p: 0.8, boost: 1.15 },
+  lower: { top: 1, p: 1, boost: 1, glareSoftening: 0.08 },
+  default: { top: 1, p: 1, boost: 1, glareSoftening: 0 },
+  higher: { top: 1, p: 0.8, boost: 1.15, glareSoftening: 0 },
 };
 
 /** Map a token's HSL lightness through a continuous, strictly increasing curve. */
@@ -152,14 +153,15 @@ export function mapLightness(
   contrast: ContrastChoice,
 ): number {
   const { b, g } = BRIGHTNESS_PARAMS[brightness];
-  const { top, p, boost } = CONTRAST_PARAMS[contrast];
+  const { top, p, boost, glareSoftening } = CONTRAST_PARAMS[contrast];
   const surfaceSlope = g * boost;
   if (lightness < 0.3) {
     return clamp01(b + lightness * surfaceSlope);
   }
   const s = b + 0.3 * surfaceSlope;
   const u = (lightness - 0.3) / 0.7;
-  return clamp01(s + (top - s) * Math.pow(u, p));
+  const base = s + (top - s) * Math.pow(u, p);
+  return clamp01(base - glareSoftening * Math.pow(u, 4));
 }
 
 export function themeOverrides(

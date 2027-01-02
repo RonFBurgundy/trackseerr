@@ -187,6 +187,41 @@ describe('themeOverrides', () => {
     }
   });
 
+  it('no text grey gets darker than Default across all 9 combinations', () => {
+    const textGrays = (Object.keys(PALETTE) as PaletteToken[]).filter((token) => {
+      if (!token.startsWith('ink-') || token === 'ink-ff') {
+        return false;
+      }
+      const [r] = hexToRgb(PALETTE[token]);
+      return r / 255 >= 0.3;
+    });
+
+    for (const brightness of BRIGHTNESSES) {
+      const defaultOverrides = themeOverrides(brightness, 'default');
+      for (const contrast of CONTRASTS) {
+        const overrides = themeOverrides(brightness, contrast);
+        for (const token of textGrays) {
+          const [defR] = resolveTokenRgb(token, defaultOverrides);
+          const [curR] = resolveTokenRgb(token, overrides);
+          const maxDrop =
+            contrast === 'lower'
+              ? Math.ceil(0.08 * Math.pow((defR / 255 - 0.3) / 0.7, 4) * 255) + 1
+              : 0;
+          assert.ok(
+            curR >= defR - maxDrop,
+            `${brightness}/${contrast} darkened ${token}: ${defR} -> ${curR}`,
+          );
+        }
+      }
+    }
+  });
+
+  it('lower contrast keeps ink-8f at or above 143 with default brightness', () => {
+    const overrides = themeOverrides('default', 'lower');
+    const [r, g, b] = resolveTokenRgb('ink-8f', overrides);
+    assert.ok(r >= 143 && g >= 143 && b >= 143, `ink-8f was ${r} ${g} ${b}`);
+  });
+
   it('every override value is three space-separated integers', () => {
     const pattern = /^\d+ \d+ \d+$/;
     for (const brightness of BRIGHTNESSES) {
