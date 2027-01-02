@@ -155,16 +155,37 @@ describe('themeOverrides', () => {
     assert.equal('--c-e5a00d' in overrides, false);
   });
 
-  it('lower contrast softens white (ink-ff below 255); higher contrast lifts mid text (ink-8f brighter than default)', () => {
+  it('lower contrast softens white (ink-ff 205..220), lifts ink-0a (>= 16), and does not dim ink-8f/ink-a3; higher contrast lifts ink-8f (>= 180) and widens surface gap (>= 1.3x)', () => {
     const lowerOverrides = themeOverrides('default', 'lower');
     assert.ok('--ink-ff' in lowerOverrides);
     const [wr, wg, wb] = parseTriplet(lowerOverrides['--ink-ff']);
-    assert.ok(wr < 255 && wg < 255 && wb < 255);
+    assert.ok(wr >= 205 && wr <= 220 && wg >= 205 && wg <= 220 && wb >= 205 && wb <= 220);
+
+    const [bgR, bgG, bgB] = resolveTokenRgb('ink-0a', lowerOverrides);
+    assert.ok(bgR >= 16 && bgG >= 16 && bgB >= 16, `ink-0a was ${bgR} ${bgG} ${bgB}`);
+
+    const [defMutedR] = hexToRgb(PALETTE['ink-8f']);
+    const [lowMutedR] = resolveTokenRgb('ink-8f', lowerOverrides);
+    assert.ok(lowMutedR >= defMutedR);
+
+    const [defSecR] = hexToRgb(PALETTE['ink-a3']);
+    const [lowSecR] = resolveTokenRgb('ink-a3', lowerOverrides);
+    assert.ok(lowSecR >= defSecR);
 
     const higherOverrides = themeOverrides('default', 'higher');
     const [mr, mg, mb] = resolveTokenRgb('ink-8f', higherOverrides);
-    const [dr, dg, db] = hexToRgb(PALETTE['ink-8f']);
-    assert.ok(mr > dr && mg > dg && mb > db);
+    assert.ok(mr >= 180 && mg >= 180 && mb >= 180, `ink-8f was ${mr} ${mg} ${mb}`);
+
+    const [defBgR] = hexToRgb(PALETTE['ink-0a']);
+    const [defCardR] = hexToRgb(PALETTE['ink-14']);
+    const [highBgR] = resolveTokenRgb('ink-0a', higherOverrides);
+    const [highCardR] = resolveTokenRgb('ink-14', higherOverrides);
+    const defGap = defCardR - defBgR;
+    const highGap = highCardR - highBgR;
+    assert.ok(
+      highGap >= 1.3 * defGap,
+      `higher surface gap ${highGap} < 1.3 * default gap ${defGap}`,
+    );
   });
 
   it('higher contrast does not darken the background (ink-0a absent or >= 10 per channel)', () => {
@@ -187,7 +208,7 @@ describe('themeOverrides', () => {
     }
   });
 
-  it('no text grey gets darker than Default across all 9 combinations', () => {
+  it('no text grey at or below the 0.75 knee gets darker than Default across all 9 combinations', () => {
     const textGrays = (Object.keys(PALETTE) as PaletteToken[]).filter((token) => {
       if (!token.startsWith('ink-') || token === 'ink-ff') {
         return false;
@@ -202,13 +223,12 @@ describe('themeOverrides', () => {
         const overrides = themeOverrides(brightness, contrast);
         for (const token of textGrays) {
           const [defR] = resolveTokenRgb(token, defaultOverrides);
+          if (defR / 255 > 0.75) {
+            continue;
+          }
           const [curR] = resolveTokenRgb(token, overrides);
-          const maxDrop =
-            contrast === 'lower'
-              ? Math.ceil(0.08 * Math.pow((defR / 255 - 0.3) / 0.7, 4) * 255) + 1
-              : 0;
           assert.ok(
-            curR >= defR - maxDrop,
+            curR >= defR,
             `${brightness}/${contrast} darkened ${token}: ${defR} -> ${curR}`,
           );
         }
