@@ -125,6 +125,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 interface BrightnessParams {
   b: number;
   g: number;
+  pText: number;
 }
 
 interface ContrastParams {
@@ -135,9 +136,9 @@ interface ContrastParams {
 }
 
 const BRIGHTNESS_PARAMS: Record<BrightnessChoice, BrightnessParams> = {
-  default: { b: 0, g: 1 },
-  brighter: { b: 0.05, g: 1.2 },
-  brightest: { b: 0.1, g: 1.35 },
+  default: { b: 0, g: 1, pText: 1 },
+  brighter: { b: 0.035, g: 1.2, pText: 0.8 },
+  brightest: { b: 0.07, g: 1.35, pText: 0.65 },
 };
 
 const CONTRAST_PARAMS: Record<ContrastChoice, ContrastParams> = {
@@ -152,7 +153,7 @@ export function mapLightness(
   brightness: BrightnessChoice,
   contrast: ContrastChoice,
 ): number {
-  const { b, g } = BRIGHTNESS_PARAMS[brightness];
+  const { b, g, pText } = BRIGHTNESS_PARAMS[brightness];
   const { top, p, boost, glareSoftening } = CONTRAST_PARAMS[contrast];
   const surfaceSlope = g * boost;
   if (lightness < 0.3) {
@@ -160,7 +161,7 @@ export function mapLightness(
   }
   const s = b + 0.3 * surfaceSlope;
   const u = (lightness - 0.3) / 0.7;
-  const base = s + (top - s) * Math.pow(u, p);
+  const base = s + (top - s) * Math.pow(u, pText * p);
   return clamp01(base - glareSoftening * Math.pow(u, 4));
 }
 
