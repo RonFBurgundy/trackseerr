@@ -3,6 +3,7 @@ export * from './libraryFilters';
 export * from './trackCount';
 export * from './clipboard';
 export * from './uiScale';
+export * from './theme';
 export * from './openInMediaServer';
 export * from './spotifyHistoryParse';
 export * from './time';
