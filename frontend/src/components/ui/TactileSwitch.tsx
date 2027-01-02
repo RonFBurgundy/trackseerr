@@ -59,23 +59,19 @@ export const TactileSwitch: React.FC<TactileSwitchProps> = ({
           className={`tactile-switch relative inline-flex h-6 w-11 shrink-0 items-center rounded-[4px] border ${
             isDanger
               ? 'border-red-900/60 bg-c-150d0d'
+              : checked
+              ? 'border-amber/50 bg-ink-15'
               : 'border-ink-22 bg-ink-0d'
-          } p-0.5 transition-colors duration-100 ease-in-out group-focus-visible:border-amber ${
-            !isDanger && checked ? 'border-amber/50 bg-ink-15' : ''
-          }`}
+          } p-0.5 transition-colors duration-100 ease-in-out group-focus-visible:border-amber`}
         >
           <span
             className={`pointer-events-none inline-block h-4 w-5 transform rounded-[2px] border ${
               isDanger
                 ? 'border-red-800/60 bg-gradient-to-b from-c-2a1414 to-c-1c0d0d shadow-[0_1px_3px_rgba(0,0,0,0.5)] translate-x-0'
-                : 'border-ink-38 bg-gradient-to-b from-ink-2a to-ink-1c shadow-[0_1px_3px_rgba(0,0,0,0.5)]'
-            } transition-transform duration-100 ease-in-out ${
-              !isDanger && checked
+                : checked
                 ? 'translate-x-5 border-amber/80 bg-gradient-to-b from-amber to-c-c78605 shadow-[0_0_6px_rgb(var(--c-e5a00d)/0.5)]'
-                : !isDanger
-                ? 'translate-x-0'
-                : ''
-            }`}
+                : 'translate-x-0 border-ink-38 bg-gradient-to-b from-ink-2a to-ink-1c shadow-[0_1px_3px_rgba(0,0,0,0.5)]'
+            } transition-transform duration-100 ease-in-out`}
           >
             {isDanger ? (
               <span className="flex h-full w-full items-center justify-center">
